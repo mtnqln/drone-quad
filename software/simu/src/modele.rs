@@ -1,0 +1,340 @@
+//! Corps rigide à 6 degrés de liberté, moteurs du premier ordre, intégration RK4.
+//!
+//! Même modèle que `modele.py`. L'attitude reste en quaternion entre deux pas : le
+//! Python repasse par les angles d'Euler, ce qui coûte cher et revient au même.
+use crate::{
+    params::ParamsDrone,
+    params_generes::{GRAVITE_M_S2 as G, SIGNES_LACET, SIGNES_ROULIS, SIGNES_TANGAGE},
+    V3, V4,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Etat {
+    pub position: V3,
+    pub vitesse: V3,
+    /// Corps vers monde, unitaire, dans l'ordre w, x, y, z.
+    pub q: V4,
+    /// Vitesses angulaires du corps, rad/s.
+    pub omega: V3,
+    /// Poussée de M1 à M4, en newtons.
+    pub poussees: V4,
+    pub au_sol: bool,
+}
+
+impl Default for Etat {
+    fn default() -> Self {
+        Self {
+            position: [0.0; 3],
+            vitesse: [0.0; 3],
+            q: [1.0, 0.0, 0.0, 0.0],
+            omega: [0.0; 3],
+            poussees: [0.0; 4],
+            au_sol: true,
+        }
+    }
+}
+
+impl Etat {
+    /// En vol, immobile, poussée égale au poids. Angles roulis, tangage, lacet en rad.
+    pub fn stationnaire(p: &ParamsDrone, altitude: f64, angles: V3) -> Self {
+        Self {
+            position: [0.0, 0.0, altitude],
+            q: quaternion(angles),
+            poussees: [p.poids_n() / 4.0; 4],
+            au_sol: false,
+            ..Self::default()
+        }
+    }
+    /// Roulis, tangage, lacet (rad), ordre ZYX.
+    pub fn angles(&self) -> V3 {
+        let [w, x, y, z] = self.q;
+        [
+            (2.0 * (w * x + y * z)).atan2(1.0 - 2.0 * (x * x + y * y)),
+            (2.0 * (w * y - z * x)).clamp(-1.0, 1.0).asin(),
+            (2.0 * (w * z + x * y)).atan2(1.0 - 2.0 * (y * y + z * z)),
+        ]
+    }
+    /// Cosinus de l'angle entre l'axe des hélices et la verticale.
+    pub fn cos_inclinaison(&self) -> f64 {
+        1.0 - 2.0 * (self.q[1] * self.q[1] + self.q[2] * self.q[2])
+    }
+    pub fn est_fini(&self) -> bool {
+        let v = [self.position, self.vitesse, self.omega];
+        v.iter().flatten().chain(&self.q).all(|x| x.is_finite())
+    }
+    fn poser(&mut self) {
+        self.position[2] = 0.0;
+        self.vitesse = [0.0; 3];
+        self.omega = [0.0; 3];
+        if self.q[1] != 0.0 || self.q[2] != 0.0 {
+            self.q = quaternion([0.0, 0.0, self.angles()[2]]);
+        }
+        self.au_sol = true;
+    }
+}
+
+pub fn quaternion([roulis, tangage, lacet]: V3) -> V4 {
+    let (sr, cr) = (0.5 * roulis).sin_cos();
+    let (sp, cp) = (0.5 * tangage).sin_cos();
+    let (sy, cy) = (0.5 * lacet).sin_cos();
+    [
+        cy * cp * cr + sy * sp * sr,
+        cy * cp * sr - sy * sp * cr,
+        cy * sp * cr + sy * cp * sr,
+        sy * cp * cr - cy * sp * sr,
+    ]
+}
+
+fn unitaire(q: V4) -> V4 {
+    let n = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if n <= 0.0 || !n.is_finite() {
+        return [1.0, 0.0, 0.0, 0.0];
+    }
+    q.map(|x| x * (1.0 / n))
+}
+
+/// Axe vertical du corps exprimé dans le monde.
+fn axe_haut([w, x, y, z]: V4) -> V3 {
+    [
+        2.0 * (x * z + w * y),
+        2.0 * (y * z - w * x),
+        1.0 - 2.0 * (x * x + y * y),
+    ]
+}
+
+fn monde_vers_corps([w, x, y, z]: V4, v: V3) -> V3 {
+    let (x, y, z) = (-x, -y, -z);
+    let t = [
+        2.0 * (y * v[2] - z * v[1]),
+        2.0 * (z * v[0] - x * v[2]),
+        2.0 * (x * v[1] - y * v[0]),
+    ];
+    [
+        v[0] + w * t[0] + (y * t[2] - z * t[1]),
+        v[1] + w * t[1] + (z * t[0] - x * t[2]),
+        v[2] + w * t[2] + (x * t[1] - y * t[0]),
+    ]
+}
+
+fn plus<const N: usize>(a: [f64; N], k: f64, b: [f64; N]) -> [f64; N] {
+    std::array::from_fn(|i| a[i] + k * b[i])
+}
+
+fn rk4<const N: usize>(a: [f64; N], s6: f64, k: [[f64; N]; 4]) -> [f64; N] {
+    std::array::from_fn(|i| a[i] + s6 * (k[0][i] + 2.0 * k[1][i] + 2.0 * k[2][i] + k[3][i]))
+}
+
+#[derive(Clone, Copy)]
+pub struct ParamsPhysique {
+    pub masse: f64,
+    pub inertie: V3,
+    pub bras: f64,
+    pub poussee_max_moteur: f64,
+    pub poussee_max_chassis: f64,
+    pub tau_moteur: f64,
+    pub ratio_couple: f64,
+    pub trainee: f64,
+    pub amortissement: f64,
+    /// 1 pour un moteur sain, moins pour un moteur affaibli.
+    pub facteurs: V4,
+    pub vent: V3,
+    pub couple_parasite: V3,
+}
+
+impl ParamsPhysique {
+    pub fn nominal(p: &ParamsDrone) -> Self {
+        Self {
+            masse: p.masse_totale_kg,
+            inertie: p.inertie_kg_m2,
+            bras: p.bras_levier_xy_m,
+            poussee_max_moteur: p.poussee_max_moteur_n,
+            poussee_max_chassis: p.poussee_max_chassis_n,
+            tau_moteur: p.constante_temps_moteur_s,
+            ratio_couple: p.ratio_couple_poussee_m,
+            trainee: p.trainee_lineaire_n_s_m,
+            amortissement: p.amortissement_angulaire,
+            facteurs: [1.0; 4],
+            vent: [0.0; 3],
+            couple_parasite: [0.0; 3],
+        }
+    }
+    fn valides(&self) -> bool {
+        let positif = |x: f64| x.is_finite() && x > 0.0;
+        positif(self.masse)
+            && self.inertie.iter().all(|x| positif(*x))
+            && positif(self.bras)
+            && positif(self.poussee_max_moteur)
+            && positif(self.poussee_max_chassis)
+            && self.tau_moteur.is_finite()
+            && self.tau_moteur >= 0.0
+            && self.facteurs.iter().all(|x| x.is_finite() && *x >= 0.0)
+            && [self.ratio_couple, self.trainee, self.amortissement]
+                .iter()
+                .chain(&self.vent)
+                .chain(&self.couple_parasite)
+                .all(|x| x.is_finite())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Erreur {
+    /// Paramètre, durée ou pas de temps hors domaine.
+    Parametre,
+    /// Commande moteur non finie ou hors de [0, 1].
+    Commande,
+    /// L'état simulé n'est plus fini.
+    Divergence,
+}
+
+/// Le pas est fixé à la création, ce qui évite deux exponentielles par pas.
+#[derive(Clone, Copy)]
+pub struct Dynamique {
+    p: ParamsPhysique,
+    dt: f64,
+    /// Part de l'écart de poussée rattrapée en un demi-pas et en un pas.
+    reponse: [f64; 2],
+    etat: Etat,
+    force: V3,
+}
+
+impl Dynamique {
+    pub fn new(p: ParamsPhysique, etat: Etat, dt: f64) -> Result<Self, Erreur> {
+        if !p.valides() || !(dt.is_finite() && dt > 0.0) || !etat.est_fini() {
+            return Err(Erreur::Parametre);
+        }
+        let reponse = [0.5 * dt, dt].map(|s| {
+            if p.tau_moteur > 0.0 {
+                1.0 - (-s / p.tau_moteur).exp()
+            } else {
+                1.0
+            }
+        });
+        let mut etat = etat;
+        etat.poussees = etat.poussees.map(|f| f.clamp(0.0, p.poussee_max_chassis));
+        etat.position[2] = etat.position[2].max(0.0);
+        etat.au_sol &= etat.position[2] <= 0.0;
+        let mut d = Self {
+            p,
+            dt,
+            reponse,
+            etat,
+            force: [0.0; 3],
+        };
+        d.force = d.force_specifique();
+        Ok(d)
+    }
+    pub fn etat(&self) -> &Etat {
+        &self.etat
+    }
+    /// Ce que mesurerait un accéléromètre parfait, repère corps, m/s².
+    pub fn force(&self) -> V3 {
+        self.force
+    }
+
+    fn force_specifique(&self) -> V3 {
+        let (e, p) = (&self.etat, &self.p);
+        if e.au_sol {
+            return monde_vers_corps(e.q, [0.0, 0.0, G]);
+        }
+        let k = p.trainee / p.masse;
+        let air = monde_vers_corps(e.q, std::array::from_fn(|i| k * (e.vitesse[i] - p.vent[i])));
+        let poussee = e.poussees.iter().sum::<f64>() / p.masse;
+        [-air[0], -air[1], poussee - air[2]]
+    }
+
+    /// Dérivées de la vitesse, du quaternion et de la rotation.
+    fn derivees(&self, v: V3, q: V4, o: V3, poussee: f64, couple: V3) -> (V3, V4, V3) {
+        let p = &self.p;
+        let [w, x, y, z] = unitaire(q);
+        let haut = axe_haut([w, x, y, z]);
+        let inv = 1.0 / p.masse;
+        let mut a: V3 =
+            std::array::from_fn(|i| (haut[i] * poussee - p.trainee * (v[i] - p.vent[i])) * inv);
+        a[2] -= G;
+        let dq = [
+            0.5 * (-x * o[0] - y * o[1] - z * o[2]),
+            0.5 * (w * o[0] + y * o[2] - z * o[1]),
+            0.5 * (w * o[1] - x * o[2] + z * o[0]),
+            0.5 * (w * o[2] + x * o[1] - y * o[0]),
+        ];
+        let t = plus(couple, -p.amortissement, o);
+        let [ix, iy, iz] = p.inertie;
+        let d_o = [
+            (t[0] - (iz - iy) * o[1] * o[2]) / ix,
+            (t[1] - (ix - iz) * o[2] * o[0]) / iy,
+            (t[2] - (iy - ix) * o[0] * o[1]) / iz,
+        ];
+        (a, dq, d_o)
+    }
+
+    /// Somme des poussées et couple des moteurs, sans l'amortissement.
+    fn effort(&self, f: V4) -> (f64, V3) {
+        let p = &self.p;
+        let somme = |s: [f64; 4]| (0..4).map(|i| s[i] * f[i]).sum::<f64>();
+        let couple = [
+            p.bras * somme(SIGNES_ROULIS),
+            p.bras * somme(SIGNES_TANGAGE),
+            p.ratio_couple * somme(SIGNES_LACET),
+        ];
+        (f.iter().sum(), plus(couple, 1.0, p.couple_parasite))
+    }
+
+    /// Avance d'un pas avec des commandes constantes de 0 à 1.
+    pub fn pas(&mut self, commandes: V4) -> Result<(), Erreur> {
+        if !commandes.iter().all(|c| (0.0..=1.0).contains(c)) {
+            return Err(Erreur::Commande);
+        }
+        let (p, dt, e) = (self.p, self.dt, self.etat);
+        let max = p.poussee_max_moteur.min(p.poussee_max_chassis);
+        let cible: V4 = std::array::from_fn(|i| {
+            (commandes[i] * max * p.facteurs[i]).clamp(0.0, p.poussee_max_chassis)
+        });
+        // Entre deux valeurs bornées, la réponse exponentielle reste bornée.
+        let [f_mid, f_fin] = self.reponse.map(|r| {
+            std::array::from_fn::<f64, 4, _>(|i| e.poussees[i] + r * (cible[i] - e.poussees[i]))
+        });
+        self.etat.poussees = f_fin;
+
+        let (t_fin, c_fin) = self.effort(f_fin);
+        if e.au_sol
+            && e.position[2] <= 0.0
+            && e.vitesse[2] <= 0.0
+            && axe_haut(e.q)[2] * t_fin <= p.masse * G
+        {
+            self.etat.poser();
+            self.force = [0.0, 0.0, G];
+            return Ok(());
+        }
+        let (t0, c0) = self.effort(e.poussees);
+        let (t_mid, c_mid) = self.effort(f_mid);
+
+        let (v, q, o) = (e.vitesse, e.q, e.omega);
+        let h = 0.5 * dt;
+        let k1 = self.derivees(v, q, o, t0, c0);
+        let v1 = plus(v, h, k1.0);
+        let k2 = self.derivees(v1, plus(q, h, k1.1), plus(o, h, k1.2), t_mid, c_mid);
+        let v2 = plus(v, h, k2.0);
+        let k3 = self.derivees(v2, plus(q, h, k2.1), plus(o, h, k2.2), t_mid, c_mid);
+        let v3 = plus(v, dt, k3.0);
+        let k4 = self.derivees(v3, plus(q, dt, k3.1), plus(o, dt, k3.2), t_fin, c_fin);
+
+        let s = dt / 6.0;
+        self.etat.position = rk4(e.position, s, [v, v1, v2, v3]);
+        self.etat.vitesse = rk4(v, s, [k1.0, k2.0, k3.0, k4.0]);
+        let q_brut = rk4(q, s, [k1.1, k2.1, k3.1, k4.1]);
+        self.etat.omega = rk4(o, s, [k1.2, k2.2, k3.2, k4.2]);
+        // Contrôle avant normalisation, qui masquerait un quaternion infini.
+        if !self.etat.est_fini() || !q_brut.iter().all(|x| x.is_finite()) {
+            return Err(Erreur::Divergence);
+        }
+        self.etat.q = unitaire(q_brut);
+        if self.etat.position[2] <= 0.0 {
+            self.etat.poser();
+            self.force = [0.0, 0.0, G];
+        } else {
+            self.etat.au_sol = false;
+            self.force = self.force_specifique();
+        }
+        Ok(())
+    }
+}
