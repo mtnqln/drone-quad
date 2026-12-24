@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 24 December 2026, 21:15
+**Last update:** 24 December 2026, 22:10
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -17,15 +17,12 @@ Each agent commits (codex does not) in its own worktree. The orchestrator tests,
 
 | Issue | Worktree, branch | Next step |
 |---|---|---|
-| #87 tilt error in gusts | `tilt`, `software/tilt-error` | review, compare flights with main |
-| #54 then #96 CAD tools, chassis bench | `cad`, `chassis/cad-tools` then `chassis/bench-core` | review, then #55, #71, #97, #99 |
-| #121 motors stay low on the ground | `review`, `software/safe-ground` | review first, then #88 |
-| #123 age of the AI messages | `port`, `software/port-age` | review |
-| #32 software tests in CI | `ci`, `partage/ci-tests` | merge approved by the user |
-| #122 then #62 firmware faults, flight log memory | `flog`, `software/log-memory`, codex, brief `build/orchestration/i122.txt` | check registers and the pin map |
+| #97 strength and landing tests | `cad`, `chassis/bench-strength` | review, run `chassis/bench/test_runner.py`, merge, then #98, #100, #101 |
+| #134 mounts for several motor sizes | `moteurs`, `chassis/motor-versions` | review, run the bench on every version, again with strength once #97 is merged |
 
-After #62: one firmware task at a time, #91 (settings on the board), #76 (motor test), #64 (battery).
-Firmware crates for offline builds are in `software/build/cargo` of the worktrees `profile` and `flog`: keep one of them.
+**Next firmware task:** the rest of #91, the USB text commands (`software/firmware/src/hw/text.rs` is a stub). Until then no image can arm, motor test included, because the settings cannot be confirmed. Then #92.
+One firmware task at a time. Firmware crates for offline builds are in `software/build/cargo` of the worktree `flog`: keep it.
+The worktrees `chassis-0008` and `chassis-moteurs` belong to another session: do not touch them.
 
 ## Next wave
 The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is not copied here. When the user says "launch 3-4 agents", take that many issues of the first unfinished wave and follow "One issue, one agent, one pull request" in `ORCHESTRATOR.md`.
@@ -44,7 +41,8 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - Everything stays inside the project folder, no global installation.
 - Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
 - The software aims to replace Betaflight: safe, fast, simple to use (decision 0006).
-- PRs of #32, #33 and #72 may be merged once tested, although they change shared tools.
+- PRs of #33 and #72 may be merged once tested, although they change shared tools. The software tests now run on GitHub (#32).
+- 40 mm module holes on the small drone, and motor mounts in several versions, all tested by the bench (decision 0008).
 - The next chassis versions go through an automatic test bench (decision 0007).
 - Every strong agent gives its easy work to DeepSeek and Mistral, and says so in its report.
 - DeepSeek did well: give it heavier tasks, and several at once. Agents may start subagents.
@@ -57,7 +55,9 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 
 ## Lessons learned
 - A campaign with 0 failures proves only what it tests. Also try long flights and constant sensor errors, on the old and the new kernel, each with its own `CARGO_TARGET_DIR`.
-- CAD tools are not installed in the project. The chassis session ran them from its own temporary folder, `~/.claude/jobs/70b6aa09/tmp` (`venv/bin` and `bin` in PATH), which may disappear. Reinstall them in `build/` if needed.
+- CAD tools: `chassis/tools.sh` installs them in `build/cad-tools`.
+- Do not merge before every self-test has finished: #136 was merged while the bench self-test had been cut by a time limit (it passed later).
+- SSH has no key loaded: fetch and push through HTTPS with the `gh` login, as `build/orchestration/pr.sh` does (local script).
 - DeepSeek stopped at 20:52 on 24 December after about 10 heavy tasks: "Free usage limit reached". Try it again later, never pay and never take another `opencode` model.
 - An independent review with proof tests found 6 real defects that all other tests missed (#66). Do it again after each big step.
 - Read the code, not only the report. Review found three cases where the new kernel stopped the motors in flight, although all tests passed.
