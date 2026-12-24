@@ -9,9 +9,17 @@ A single-piece body and four propeller guards. Choices and limits: [`COMPTE_REND
 ## Printing
 | File | Content | Time | PLA+ |
 |---|---|---|---|
+| `motor_test.gcode` | **first print:** one motor mount (25xx/20xx in `versions/`) | 25 min | 4.3 g |
 | `petit_plateau_1.gcode` | body | 11 h 30 | 130 g |
 | `petit_plateau_2.gcode`, **run 2 times** | 2 guards | 1 h 50 | 23 g |
 | `petit_plateau_3.gcode`, optional | upper deck and camera mount | 1 h 40 | 16 g |
+
+Check with the real motor on `motor_test.gcode` before printing the body (use M3x8 without guard, or add a guard from plate 2 with M3x10):
+- **Diameter:** motor fits inside the pad outline (29 mm max; 32 mm on 25xx, 25 mm on 20xx).
+- **4 screws go in:** all 4 screws drop through the holes/slots and start cleanly in the motor threads.
+- **No winding contact:** turn each screw by hand. If it resists before its head touches the plastic, stop: it is too long and can damage the copper windings.
+- **Shaft turns free:** spin the bell by hand; the shaft and C-clip clear the centre hole without rubbing.
+- **Flat contact:** motor base sits flat on the seat with no gap or rocking.
 
 Bed leveling must already be saved on the printer. Remove the brim afterwards.
 

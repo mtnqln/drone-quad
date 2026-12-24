@@ -1,12 +1,13 @@
 """Small drone for the test bench. Format: chassis/bench/README.md"""
 DRONE='petit-drone'
-BUILD=[['src/frame.py'],['src/modules.py']]
+BUILD=[['src/frame.py'],['src/modules.py'],['src/motor_test.py']]
 PLATES={1:1,2:2,3:0}
 SLICER=['--brim-width','5']      # wide brim: arm ends are 145 mm from the centre
 T='src/test_modules.py'
 TESTS={'interf':dict(cmd=[T,'interf'],limits=['clearance.interference_volume']),
        'camera':dict(cmd=[T,'camera'],limits=['clearance.camera_ground']),
-       'around':dict(cmd=[T,'reste'],limits=['strength.material_around_module_holes'])}
+       'around':dict(cmd=[T,'reste'],limits=['strength.material_around_module_holes']),
+       'motor_test':dict(cmd=['src/test_motor_print.py'],limits=[])}
 def design():
     import math, cadquery as cq, frame as f, modules as m
     from common import Design,Part,Mount,spec
