@@ -7,6 +7,14 @@ name = "controle"
 version = "0.1.0"
 
 [[package]]
+name = "drivers"
+version = "0.1.0"
+dependencies = [
+ "controle",
+ "simu",
+]
+
+[[package]]
 name = "port"
 version = "1.0.0"
 dependencies = [

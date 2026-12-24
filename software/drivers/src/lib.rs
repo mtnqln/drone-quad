@@ -1,0 +1,8 @@
+#![no_std]
+#![forbid(unsafe_code)]
+//! Driver logic of the flight controller: radio, inertial sensor, motor frames and arming.
+//! No register of the microcontroller is used here. The board code gives bytes, times and a bus.
+//! Nothing allocates, nothing waits, and every call takes a bounded time.
+pub mod dshot;
+pub mod ibus;
+pub mod radio;
