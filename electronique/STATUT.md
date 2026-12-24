@@ -7,4 +7,3 @@
 
 Prochaine étape pour les deux drones, confirmer la révision GEPRC, le port i-BUS, les calibres et la télémétrie Bluejay (0004, 0006).
 Les prix d’agy restent à vérifier. Aucun achat.
-
