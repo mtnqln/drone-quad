@@ -45,3 +45,32 @@ pub const BANKS: [Bank; 2] = [
         outputs: [None, None, Some(3)],
     },
 ];
+
+// Bench assumption, not verified. Count magnets before using the filter.
+pub const MOTOR_POLES: u8 = 14;
+// TIM1_CH4 compare request, DMA2, RM0090 mapping not verified on board.
+pub const RX_TIMER: u32 = 1;
+pub const RX_STREAM: u32 = 4;
+pub const RX_CHANNEL: u32 = 6;
+pub const fn resources_ok() -> bool {
+    let mut i = 0;
+    while i < PINS.len() {
+        let mut j = 0;
+        while j < i {
+            if PINS[i].0 == PINS[j].0 && PINS[i].1 == PINS[j].1 {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    let [a, b] = BANKS;
+    CLOCK_TIMER != a.timer
+        && CLOCK_TIMER != b.timer
+        && a.timer != b.timer
+        && RX_TIMER == a.timer
+        && a.stream != b.stream
+        && a.stream != RX_STREAM
+        && b.stream != RX_STREAM
+}
+const _: () = assert!(resources_ok());

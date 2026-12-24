@@ -197,6 +197,14 @@ impl Controller {
     }
     /// Outer None requires recalibration. Inner None sends stop frames.
     pub fn step(&mut self, now: u64, s: Sample) -> Option<Option<[f32; 4]>> {
+        self.step_with_speed(now, s, None)
+    }
+    fn step_with_speed(
+        &mut self,
+        now: u64,
+        s: Sample,
+        rpm: Option<(u64, f32)>,
+    ) -> Option<Option<[f32; 4]>> {
         let request = self.gate.update(now, self.radio.request(now), true);
         let out = self.kernel.pas(
             Mesures {
@@ -204,7 +212,7 @@ impl Controller {
                 imu_us: s.date_us,
                 gyro: s.gyro,
                 accel: s.accel,
-                rpm: None,
+                rpm,
                 aide_demandee: false,
             },
             request,
@@ -273,6 +281,15 @@ impl Supervisor {
     }
 
     pub fn tick(&mut self, now: u64, sample: Option<Sample>, failed: bool) -> Output {
+        self.tick_with_speed(now, sample, failed, None)
+    }
+    pub fn tick_with_speed(
+        &mut self,
+        now: u64,
+        sample: Option<Sample>,
+        failed: bool,
+        rpm: Option<(u64, f32)>,
+    ) -> Output {
         let Some(s) = sample else { return self.stop() };
         let gap = self
             .last
@@ -294,7 +311,7 @@ impl Supervisor {
             }
             return Output { motors: None, feed };
         };
-        let Some(motors) = fc.step(now, s) else {
+        let Some(motors) = fc.step_with_speed(now, s, rpm) else {
             return self.stop();
         };
         // No ground sensor. Keep the flight flag through low throttle and descent.
@@ -319,3 +336,8 @@ impl Frames {
         self.0.is_some_and(|t| now.saturating_sub(t) > MAX_GAP)
     }
 }
+
+#[cfg(feature = "motors")]
+pub mod link;
+#[cfg(feature = "motors")]
+pub mod telemetry;

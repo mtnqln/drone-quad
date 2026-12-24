@@ -388,3 +388,22 @@ fn held_sample_is_never_a_healthy_watchdog_tick() {
     assert!(fc.tick(125, Some(reading(125)), false).feed);
     assert!(!fc.tick(250, Some(reading(125)), false).feed);
 }
+
+#[cfg(feature = "motors")]
+#[test]
+fn current_profile_keeps_commands_through_reply_loss() {
+    let mut baseline = Supervisor::default();
+    let mut bench = Supervisor::default();
+    for i in 1..=9100 {
+        let now = i * PERIOD;
+        for fc in [&mut baseline, &mut bench] {
+            pilot(fc, now, i >= 9001, i >= 9002);
+        }
+        let expected = baseline.tick(now, Some(reading(now)), false);
+        let speed = (i % 3 == 0).then_some((now, 3600.));
+        let out = bench.tick_with_speed(now, Some(reading(now)), false, speed);
+        assert_eq!(out.feed, expected.feed);
+        assert_eq!(out.motors, expected.motors);
+        assert_eq!(out.motors.is_some(), i >= 9001);
+    }
+}
