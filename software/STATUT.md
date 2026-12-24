@@ -64,3 +64,5 @@ PC tests (fake flash and fake USB) and all six F405 builds pass. Next, verify US
 
 **Issue 87, both drones** — The tilt error in gusts is smaller: 6 deg instead of 9 to 10 with a gyro bias of 0.01 rad/s, and
 1.9 deg after 3 s of rest on the ground with the motors off (simulation). Next, measure the real drag (#43) and the time on the board.
+
+**Low battery, both drones** — Added `software/vol/src/battery.rs` with per-drone 3S assumptions: arming refusal at rest, filtered warning, then one-way slowly growing throttle ceiling (`0.75` grand / `0.65` petit) that keeps hover and landing control. Wired in F405 firmware (`STATS[10]`, disarmed USB `battery`, 200 Hz raw log; ADC scale `11:1` unverified) and proven in weak-battery gust flights at 400 and 8000 Hz. Next, verify the real VBAT divider on the board without propellers and decide on in-flight pilot alert hardware/telemetry.

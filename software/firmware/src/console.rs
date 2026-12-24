@@ -1,5 +1,9 @@
 //! Text commands: bytes in, one answer per line. Driven over USB by `serial`.
-use crate::setup::{self, Refusal, Setup};
+use crate::{
+    board, profile,
+    setup::{self, Refusal, Setup},
+};
+use controle::battery::{BatteryFault, BatteryLevel, BatteryStatus};
 use core::fmt::{self, Write};
 use drivers::arming::State;
 use settings::{Flash, Settings};
@@ -44,6 +48,8 @@ pub struct Console {
     /// Text received while armed is dropped, up to the end of its line.
     skip: bool,
     armed: bool,
+    vbat_raw: u16,
+    battery: BatteryStatus,
     answer: Answer,
 }
 
@@ -56,11 +62,18 @@ impl Console {
             too_long: false,
             skip: false,
             armed: false,
+            vbat_raw: u16::MAX,
+            battery: BatteryStatus::default(),
             answer: Answer {
                 bytes: [0; ANSWER],
                 len: 0,
             },
         }
+    }
+
+    pub fn set_battery(&mut self, raw: u16, status: BatteryStatus) {
+        self.vbat_raw = raw;
+        self.battery = status;
     }
 
     pub fn setup(&self) -> Option<Setup> {
@@ -80,6 +93,14 @@ impl Console {
 
     /// Runs one complete line. `save` erases a sector: see `sectors`.
     pub fn line(&mut self, line: &[u8], armed: bool, flash: &mut impl Flash) -> &str {
+        if core::str::from_utf8(line).is_ok_and(|s| s.trim() == "battery") {
+            self.answer.len = 0;
+            return if self.write_battery().is_ok() {
+                self.answer.text()
+            } else {
+                "Error: the answer is too long.\n"
+            };
+        }
         let state = if armed { State::Armed } else { State::Disarmed };
         let directions = |s: &Settings| s.values().motors_reversed();
         // Work on a copy: a change that this firmware cannot apply is refused.
@@ -116,6 +137,49 @@ impl Console {
             return "Error: the answer is too long.\n";
         }
         self.answer.text()
+    }
+
+    fn write_battery(&mut self) -> fmt::Result {
+        let st = self.battery;
+        let volts = st.voltage_v.or_else(|| board::vbat_volts(self.vbat_raw));
+        write!(self.answer, "Battery: ")?;
+        if let Some(v) = volts {
+            let mv = (v * 100.0 + 0.5) as u32;
+            write!(self.answer, "{}.{:02} V", mv / 100, mv % 100)?;
+        } else {
+            write!(self.answer, "missing")?;
+        }
+        let level = match st.level {
+            BatteryLevel::Unknown => "unknown",
+            BatteryLevel::Normal => "normal",
+            BatteryLevel::Warning => "warning",
+            BatteryLevel::Limited => "limited",
+        };
+        write!(
+            self.answer,
+            " (raw {}, scale not verified), state: {level}",
+            self.vbat_raw
+        )?;
+        match st.fault {
+            BatteryFault::None => {}
+            BatteryFault::Missing => write!(self.answer, ", fault: missing")?,
+            BatteryFault::Frozen => write!(self.answer, ", fault: frozen")?,
+            BatteryFault::Absurd => write!(self.answer, ", fault: absurd")?,
+        }
+        if st.arm_refused {
+            let min = (profile::BATTERY.arm_min_v * 100.0 + 0.5) as u32;
+            write!(
+                self.answer,
+                ", arming refused (below {}.{:02} V)",
+                min / 100,
+                min % 100
+            )?;
+        }
+        if st.level == BatteryLevel::Limited {
+            let pct = (st.throttle_cap * 100.0 + 0.5) as u32;
+            write!(self.answer, ", throttle cap {pct}%")?;
+        }
+        writeln!(self.answer, ".")
     }
 
     /// Call once per loop, after the motors. Reads at most 64 bytes and runs at most one line.
