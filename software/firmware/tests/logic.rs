@@ -1,3 +1,5 @@
+mod common;
+use common::ready;
 use drivers::icm42688::Sample;
 use firmware::{board::*, *};
 #[test]
@@ -126,7 +128,7 @@ fn routes_and_completion() {
 #[test]
 fn controller_restart() {
     use drivers::arming::State;
-    let mut fc = Controller::new([0.; 3]).unwrap();
+    let mut fc = Controller::new([0.; 3], ready()).unwrap();
     assert!(matches!(fc.state(), State::Blocked(_)));
     for i in 1..=10 {
         assert!(fc.step(i * 125, sample(i - 1)).unwrap().is_none());
@@ -134,7 +136,7 @@ fn controller_restart() {
     assert!(fc.step(4250, sample(33)).is_none());
     assert!(fc.step(4375, sample(34)).is_none());
     assert!(matches!(
-        Controller::new([0.; 3]).unwrap().state(),
+        Controller::new([0.; 3], ready()).unwrap().state(),
         State::Blocked(_)
     ));
 }
@@ -162,7 +164,7 @@ fn frame(on: bool) -> [u8; 32] {
 }
 #[test]
 fn switch_high_at_boot_cannot_arm() {
-    let mut fc = Controller::new([0.; 3]).unwrap();
+    let mut fc = Controller::new([0.; 3], ready()).unwrap();
     for i in 1..=8301 {
         let now = i * 125;
         if i % 40 == 1 || i >= 8300 {
@@ -180,7 +182,7 @@ fn switch_high_at_boot_cannot_arm() {
 fn a_damaged_radio_byte_costs_one_frame_and_never_stops_the_run() {
     use drivers::radio::Link;
     for error in [1, 2, 4, 8] {
-        let mut fc = Controller::new([0.; 3]).unwrap();
+        let mut fc = Controller::new([0.; 3], ready()).unwrap();
         let mut line = Ring::new();
         let mut now = 125;
         let mut play = |line: &mut Ring, bytes: &[u8], damaged: Option<usize>| {
@@ -239,7 +241,7 @@ fn fault_matrix() {
     // Calibration, idle, rising edge, armed idle, flight, descent, cut.
     for phase in 0..7 {
         for fault in 0..5 {
-            let mut fc = Supervisor::default();
+            let mut fc = Supervisor::new(ready());
             let mut t = 0;
             let mut step = |on, high| {
                 t += PERIOD;
@@ -328,7 +330,7 @@ fn flight_limits_and_watchdog() {
         (2500, 2500, true),
         (2501, 2501, false),
     ] {
-        let mut fc = Supervisor::default();
+        let mut fc = Supervisor::new(ready());
         for i in 1..=9002 {
             let t = i * 125;
             pilot(&mut fc, t, i >= 9001, i == 9002);
@@ -357,7 +359,7 @@ fn flight_limits_and_watchdog() {
 #[test]
 fn kernel_stop_and_late_launch_require_a_new_edge_on_ground() {
     for flying in [false, true] {
-        let mut fc = Supervisor::default();
+        let mut fc = Supervisor::new(ready());
         for i in 1..=9002 {
             let t = i * 125;
             pilot(&mut fc, t, i >= 9001, flying && i == 9002);
@@ -384,7 +386,7 @@ fn kernel_stop_and_late_launch_require_a_new_edge_on_ground() {
 
 #[test]
 fn held_sample_is_never_a_healthy_watchdog_tick() {
-    let mut fc = Supervisor::default();
+    let mut fc = Supervisor::new(ready());
     assert!(fc.tick(125, Some(reading(125)), false).feed);
     assert!(!fc.tick(250, Some(reading(125)), false).feed);
 }
@@ -392,8 +394,8 @@ fn held_sample_is_never_a_healthy_watchdog_tick() {
 #[cfg(feature = "motors")]
 #[test]
 fn current_profile_keeps_commands_through_reply_loss() {
-    let mut baseline = Supervisor::default();
-    let mut bench = Supervisor::default();
+    let mut baseline = Supervisor::new(ready());
+    let mut bench = Supervisor::new(ready());
     for i in 1..=9100 {
         let now = i * PERIOD;
         for fc in [&mut baseline, &mut bench] {
@@ -429,7 +431,7 @@ fn tx_fifo_is_counted_once_per_stream() {
 
 #[test]
 fn continued_flight_progress_feeds_even_after_overruns() {
-    let mut fc = Supervisor::default();
+    let mut fc = Supervisor::new(ready());
     for i in 1..=9080 {
         let t = i * 125;
         pilot(&mut fc, t, i >= 9001, i >= 9002);

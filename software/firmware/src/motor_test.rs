@@ -1,11 +1,14 @@
 //! Turns one motor at a time at low power, without propellers. Replaces flying: no flight kernel here.
 //! Only a human runs this image.
-use crate::{Output, PERIOD};
+use crate::{
+    setup::{Refusal, Setup},
+    Output, PERIOD,
+};
 use controle::guard::{Mode, LOW_THROTTLE};
 use drivers::{
     arming::{Gate, State, RADIO_AGE_US},
     icm42688::{Sample, MAX_AGE_US},
-    radio::{Link, Mapping, Radio},
+    radio::{Link, Radio},
 };
 
 /// Power of the motor that turns, from 0 to 1. Assumption: enough to start, never measured.
@@ -13,7 +16,7 @@ pub const THROTTLE: f32 = 0.06;
 /// Choices. Every motor turns once, after a pause.
 pub const RUN_US: u64 = 1_000_000;
 pub const PAUSE_US: u64 = 2_000_000;
-/// M1 to M4, as in `MOTEURS_QUAD_X` of software/contrats.py. The wiring must follow it.
+/// M1 to M4, as in `MOTEURS_QUAD_X` of software/contrats.py. The `motor_outputs` setting must follow it.
 pub const ORDER: [&str; 4] = ["rear right", "front right", "rear left", "front left"];
 /// Out of range on purpose: DShot sends its stop value. Zero would turn slowly.
 pub const STOPPED: f32 = -1.;
@@ -25,19 +28,32 @@ pub static IMAGE: [u8; 16] = *b"motor-test image";
 pub struct MotorTest {
     gate: Gate,
     radio: Radio,
+    setup: Setup,
     last: Option<u64>,
     start: Option<u64>,
 }
 
 impl MotorTest {
-    pub fn new() -> Option<Self> {
+    pub fn new(setup: Setup) -> Option<Self> {
         core::hint::black_box((&IMAGE, &crate::profile::DRONE_NAME));
         Some(Self {
             gate: Gate::default(),
-            radio: Radio::new(Mapping::ASSUMED)?,
+            radio: Radio::new(setup.mapping)?,
+            setup,
             last: None,
             start: None,
         })
+    }
+
+    pub fn arming(&self) -> Result<(), Refusal> {
+        self.setup.arming
+    }
+
+    /// Same rule as the flight images. Does nothing while a motor may turn.
+    pub fn set_arming(&mut self, arming: Result<(), Refusal>) {
+        if !self.running() {
+            self.setup.arming = arming;
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -67,6 +83,7 @@ impl MotorTest {
         let age = sample.and_then(|s| now.checked_sub(s.date_us));
         let healthy = on_time && !failed && age.is_some_and(|a| a <= MAX_AGE_US);
         let radio = self.radio.request(now);
+        self.setup.hold(&mut self.gate);
         self.gate.update(now, radio, healthy, false);
         Output {
             motors: self.motors(now),
@@ -98,6 +115,6 @@ impl MotorTest {
         }
         let mut motors = [STOPPED; 4];
         *motors.get_mut(id)? = THROTTLE;
-        Some(motors)
+        Some(self.setup.pads(motors))
     }
 }

@@ -2,8 +2,12 @@
 //! AF choices from STM32F405xx datasheet, DMA2 update routes from RM0090.
 //! Board revision, routes and CW180 in our body axes are not verified.
 pub const HSE: u32 = 8_000_000;
+/// Same as the default of the `sensor` setting. The firmware uses the setting.
 pub const ROTATION: [[i8; 3]; 3] = [[-1, 0, 0], [0, -1, 0], [0, 0, 1]];
 pub type Pin = (u32, u32); // A=0, B=1, C=2
+/// The two last sectors of the 1 MiB flash, 128 KiB each: number and address (RM0090, from memory, not verified).
+/// `memory.x` keeps the image out of them.
+pub const SETTINGS_SECTORS: [(u32, u32); 2] = [(10, 0x080c_0000), (11, 0x080e_0000)];
 pub const PINS: [Pin; 11] = [
     (0, 8),
     (0, 9),

@@ -1,8 +1,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod board;
+pub mod console;
 pub mod profile;
 pub mod records;
+pub mod sectors;
+pub mod setup;
 use drivers::icm42688::Sample;
 pub const PLL_M: u32 = board::HSE / 1_000_000;
 pub const PLL_N: u32 = 336;
@@ -169,6 +172,11 @@ pub fn complete(flags: u32, control: u32, left: u32) -> bool {
 
 pub const WATCHDOG_RELOAD: u32 = 33;
 
+/// Only while the settings are erased: divider 64 (code 4), 5.5 to 15.4 s with 17 to 47 kHz LSI.
+/// Longer than one erase of 128 KiB (at most 2 s, or 4 s byte by byte; datasheet, not verified).
+pub const SAVE_DIVIDER: u32 = 4;
+pub const SAVE_RELOAD: u32 = 4095;
+
 pub fn tx_ok(flags: u32, control: u32, left: u32, finished: bool, fifo: &mut u32) -> bool {
     if finished && flags & 0x40 != 0 {
         *fifo = fifo.saturating_add(1);
@@ -183,22 +191,25 @@ pub fn tx_ok(flags: u32, control: u32, left: u32, finished: bool, fifo: &mut u32
 use controle::{guard::Mode, Mesures, Profil, Vol};
 use drivers::{
     arming::{Gate, State},
-    radio::{Mapping, Radio},
+    radio::Radio,
 };
+use setup::{Refusal, Setup};
 pub struct Controller {
     pub radio: Radio,
+    setup: Setup,
     gate: Gate,
     kernel: Vol<HZ>,
     latest: Option<controle::Sortie>,
 }
 impl Controller {
-    pub fn new(angles: [f32; 3]) -> Option<Self> {
+    pub fn new(angles: [f32; 3], setup: Setup) -> Option<Self> {
         let profil: Profil = profile::profil(angles);
         Some(Self {
             kernel: Vol::initialiser(profil)?,
             latest: None,
             gate: Gate::default(),
-            radio: Radio::new(Mapping::ASSUMED)?,
+            radio: Radio::new(setup.mapping)?,
+            setup,
         })
     }
     pub fn state(&self) -> State {
@@ -221,6 +232,7 @@ impl Controller {
         s: Sample,
         rpm: Option<(u64, f32)>,
     ) -> Option<Option<[f32; 4]>> {
+        self.setup.hold(&mut self.gate);
         let request = self.gate.update(now, self.radio.request(now), true, false);
         let out = self.kernel.pas(
             Mesures {
@@ -241,7 +253,7 @@ impl Controller {
         {
             return None;
         }
-        Some(motors)
+        Some(motors.map(|m| self.setup.pads(m)))
     }
 }
 
@@ -254,8 +266,8 @@ pub fn battery(raw: Option<[u16; 2]>) -> [u16; 2] {
     raw.unwrap_or([u16::MAX; 2])
 }
 
-#[derive(Default)]
 pub struct Supervisor {
+    setup: Setup,
     rest: Rest,
     controller: Option<Controller>,
     last: Option<u64>,
@@ -264,6 +276,7 @@ pub struct Supervisor {
 }
 #[derive(Default)]
 pub struct Output {
+    /// In the order of the board outputs, not of the kernel motors.
     pub motors: Option<[f32; 4]>,
     pub feed: bool,
     flight_progress: bool,
@@ -278,6 +291,30 @@ impl Output {
     }
 }
 impl Supervisor {
+    pub fn new(setup: Setup) -> Self {
+        Self {
+            setup,
+            rest: Rest::default(),
+            controller: None,
+            last: None,
+            flying: false,
+            cut: false,
+        }
+    }
+
+    pub fn arming(&self) -> Result<(), Refusal> {
+        self.setup.arming
+    }
+
+    /// After a text command. Starts again from the rest check, so the switch must go off then on.
+    /// Does nothing while armed: no command can change the settings then.
+    pub fn set_arming(&mut self, arming: Result<(), Refusal>) {
+        if self.setup.arming != arming && !self.armed() {
+            self.setup.arming = arming;
+            self.stop();
+        }
+    }
+
     pub fn armed(&self) -> bool {
         self.controller
             .as_ref()
@@ -304,7 +341,7 @@ impl Supervisor {
         });
         *self = Self {
             cut,
-            ..Self::default()
+            ..Self::new(self.setup)
         };
         Output::default()
     }
@@ -342,7 +379,7 @@ impl Supervisor {
         }
         let Some(fc) = &mut self.controller else {
             if let Some(angles) = self.rest.add(s) {
-                self.controller = Controller::new(angles);
+                self.controller = Controller::new(angles, self.setup);
             }
             return Output {
                 motors: None,
