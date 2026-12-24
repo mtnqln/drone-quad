@@ -111,3 +111,21 @@ fn wrong_drag_and_wind() {
         }
     }
 }
+
+/// With a quarter of the expected drag, a held tilt looks like a gyro bias. The bias must not be
+/// learned there, or the drone would still lean long after the sticks are released.
+#[test]
+fn held_tilt_is_not_learned_as_a_bias() {
+    for p in TOUS {
+        let mut e = hover(p, 60, 0.0);
+        e.physique.trainee *= 0.25;
+        let mut pilot = Pilote::new(p, Some(2.0));
+        pilot.manoeuvres[0] = Some(Manoeuvre {
+            debut_us: 5_000_000,
+            fin_us: 25_000_000,
+            axes: [0.3, 0.0, 0.0],
+        });
+        let b = fly(&e, 400, &pilot);
+        assert!(b.fin.cos_inclinaison() > 5_f64.to_radians().cos(), "{b:?}");
+    }
+}

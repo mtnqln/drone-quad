@@ -1,5 +1,5 @@
 partie: software
-version: 0.5.0
+version: 0.6.0
 maj: 2026-12-24
 resume: Vol intérieur sans GPS. Simulation uniquement.
 specs:
@@ -13,6 +13,8 @@ specs:
     filtre_coupe_bande: {valeur: premier_mode, unite: "-", statut: hypothese, source: "petit-drone/chassis.vibrations.premier_mode"}
     filtre_dynamique_regime: {valeur: "suivi_rpm_135.94_371.51_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Bande arrondie, désactivée si elle atteint la moitié de la cadence. Régime synthétique."}
     gaz_descente: {valeur: 0.195672, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Fraction de poussée en simulation, coupure après 3 s. Impact non maîtrisé."}
+    drag_over_mass: {valeur: 0.2852, unite: "1/s", statut: hypothese, source: "software/simu/src/params_generes.rs", note: "Linear drag / mass, used by the tilt estimate. Never measured."}
+    gyro_bias_max: {valeur: 0.02, unite: rad/s, statut: hypothese, source: "software/vol/src/observer.rs", note: "Largest roll and pitch bias that the kernel can learn. Yaw bias is not observable."}
     retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "Âge IMU ou retard supplémentaire du top. À confirmer sur banc."}
   ia:
     port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI testée en simulation uniquement, transport à définir"}

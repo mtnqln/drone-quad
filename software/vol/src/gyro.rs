@@ -36,6 +36,8 @@ impl GyroFilter {
     pub fn update(&mut self, gyro: [f32; 3]) -> Option<[f32; 3]> {
         self.filter::<HZ>(gyro)
     }
+    // Two callers: without this the call costs 10 ns per tick at 8 kHz on the PC.
+    #[inline(always)]
     pub(crate) fn filter<const F: u32>(&mut self, mut gyro: [f32; 3]) -> Option<[f32; 3]> {
         let dt = 1. / F as f32;
         let mut axes = self.axes;

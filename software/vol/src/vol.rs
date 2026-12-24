@@ -101,6 +101,26 @@ impl<const F: u32> Vol<F> {
             moteurs: [0.; 4],
         }
     }
+    /// The discrete filters keep their rate: on missed ticks, extend the last gyro without
+    /// making up an accelerometer reading. Gives the time left for the current sample, in µs.
+    #[cold]
+    #[inline(never)]
+    fn missed_ticks(&mut self, mut left: u64) -> Option<u64> {
+        let periode = 1_000_000 / F.max(1) as u64;
+        let (_, mut gyro, _) = self.imu?;
+        // The guard already refused a bad sample: keep it out of the filters.
+        if !gyro.iter().all(|x| x.abs() <= 35.) {
+            gyro = [0.; 3];
+        }
+        while left >= 2 * periode {
+            let filtered = self.filtre.filter::<F>(gyro)?;
+            for (s, x) in self.somme.iter_mut().zip(filtered) {
+                *s += x * periode as f32;
+            }
+            left -= periode;
+        }
+        Some(left)
+    }
     fn avancer(
         &mut self,
         m: Mesures,
@@ -122,28 +142,16 @@ impl<const F: u32> Vol<F> {
         // Bits, because a held NaN differs from itself.
         let bits = |v: [f32; 3]| v.map(f32::to_bits);
         if let Some((date, g, a)) = self.imu {
-            let same = bits(m.gyro) == bits(g) && bits(m.accel) == bits(a);
-            if m.imu_us < date || (m.imu_us == date && !same) {
+            let same = || bits(m.gyro) == bits(g) && bits(m.accel) == bits(a);
+            if m.imu_us < date || (m.imu_us == date && !same()) {
                 return None;
             }
         }
-        // Les filtres discrets gardent leur cadence. Sur les tops absents,
-        // prolonger la dernière entrée sans fabriquer de correction inertielle.
-        let mut reste = ecart;
-        if ecart >= 2 * periode {
-            let (_, mut ancien, _) = self.imu?;
-            // The guard already refused a bad sample: keep it out of the filters.
-            if !ancien.iter().all(|x| x.abs() <= 35.) {
-                ancien = [0.; 3];
-            }
-            while reste >= 2 * periode {
-                let filtre = self.filtre.filter::<F>(ancien)?;
-                for (s, x) in self.somme.iter_mut().zip(filtre) {
-                    *s += x * periode as f32;
-                }
-                reste -= periode;
-            }
-        }
+        let reste = if ecart >= 2 * periode {
+            self.missed_ticks(ecart)?
+        } else {
+            ecart
+        };
         self.imu = Some((m.imu_us, m.gyro, m.accel));
         let dt_us = ecart as u32;
         let input = Input {

@@ -1,6 +1,6 @@
 # Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
 partie: software
-version: 1.2.0
+version: 1.3.0
 maj: 2026-12-24
 resume: Noyau Rust en simulation uniquement, sans pilote matériel ni IA embarquée.
 specs:
@@ -14,6 +14,8 @@ specs:
     filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "simulation Rust, point de départ à confirmer"}
     filtre_dynamique_regime: {valeur: "suivi_rpm_43.28_117.32_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Bande arrondie, désactivée si elle atteint la moitié de la cadence. Régime synthétique."}
     gaz_descente: {valeur: 0.2601675, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Fraction de poussée en simulation, coupure après 3 s. Impact non maîtrisé."}
+    drag_over_mass: {valeur: 0.1344, unite: "1/s", statut: hypothese, source: "software/simu/src/params_generes.rs", note: "Linear drag / mass, used by the tilt estimate. Never measured."}
+    gyro_bias_max: {valeur: 0.02, unite: rad/s, statut: hypothese, source: "software/vol/src/observer.rs", note: "Largest roll and pitch bias that the kernel can learn. Yaw bias is not observable."}
     retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "Âge IMU ou retard supplémentaire du top. À confirmer sur banc."}
     timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Simulation Rust, gaz fixes par drone puis coupure moteurs"}
     strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Simulation Rust, coupure immédiate sur défaut IMU critique"}

@@ -10,18 +10,17 @@ cargo run --release -p simu -- scenarios        # vols types et pannes, à 400 H
 cargo run --release -p simu -- campagne 2000    # vols au hasard
 ```
 
-## Défauts connus du noyau
-Trouvés par la campagne du 24 décembre 2026 (40 000 vols) et gardés dans [`tests/vols.rs`](tests/vols.rs) :
-- **Radio perdue :** les gaz fixes de 0,25 peuvent faire monter le petit drone. Le grand descend trop vite.
-- **Vol incliné :** l'angle estimé devient faux, et le drone penche plus que demandé.
-- **Vibrations fortes :** le filtre de régime suit une plage trop étroite, et les moteurs peuvent saturer.
+## Defects found and fixed
+The first campaign (40 000 flights) found three defects, now covered by [`tests/vols.rs`](tests/vols.rs):
+lost radio, tilted flight and strong vibration. A constant gyro bias, which only shows in long flights,
+is covered by [`tests/gyro_bias.rs`](tests/gyro_bias.rs). A campaign with a failed flight ends with an error.
 
-Une campagne avec des vols ratés se termine donc en erreur, c'est normal pour l'instant.
+Known limits of the tilt estimate are listed in the [kernel README](../vol/README.md).
 
 ## Ce que valent les résultats
 - La physique est comparée au modèle Python sur des traces enregistrées (`reference/`). Écart maximal : 5e-13.
 - Les paramètres des drones viennent des interfaces de `partage/`. Un test échoue s'ils ne sont plus à jour. Pour les régénérer : `python3 -B software/simu/reference/generer_params.py --ecrire`.
 - Bruit, vibrations et dispersions sont des hypothèses sévères, pas des mesures.
-- Non simulés : effet de sol, batterie qui faiblit, moteur perdu.
+- Non simulés : rafales (le vent est constant), effet de sol, batterie qui faiblit, moteur perdu.
 
 Un vol réussi ici ne prouve pas qu'un vrai vol est sûr.

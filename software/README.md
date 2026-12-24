@@ -18,7 +18,7 @@ et [petit](petit-drone/profil.yaml) précisent les hypothèses d’inertie et le
 essais. Les délais radio et IA restent communs.
 
 Le [simulateur Rust](simu/README.md) est la référence de vol des deux drones
-depuis la [décision 0004](../partage/decisions/0004-reference-rust.md).
+depuis la [décision 0005](../partage/decisions/0005-reference-rust.md).
 Les essais incluent le [rejeu historique](simu/tests/rejeu.rs) à 400 Hz.
 Python reste utilisé pour vérifier les interfaces, la physique et les anciens modules.
 
