@@ -1,0 +1,500 @@
+# Chassis design limits for the future automatic test bench (issue 95).
+# Values are per drone. A current design result belongs in `reference`, not here.
+version: 1
+drone_keys: [grand-drone, petit-drone]
+limits:
+  # Strength
+  - id: strength.min_safety_factor
+    group: strength
+    rule: "Every structural load case shall reach the minimum safety factor agreed before design."
+    value: null
+    comparison: ">="
+    unit: "-"
+    status: a_definir
+    source:
+      - file: partage/decisions/0007-chassis-test-bench.md
+        section: Decision
+    proof: calculation
+  - id: strength.material_around_module_holes
+    group: strength
+    rule: "Keep at least 3.0 mm of material around every M3 module hole."
+    value: {grand-drone: 3.0, petit-drone: 3.0}
+    comparison: ">="
+    unit: mm
+    status: calcule
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Rerun by ./build.sh
+      - file: chassis/petit-drone/src/test_modules.py
+        section: "reste (matiere autour des trous M3)"
+    proof: calculation
+  - id: strength.screw_column_fill
+    group: strength
+    rule: "Print full-density material in at least 85 % of each screw column."
+    value: {grand-drone: 85, petit-drone: 85}
+    comparison: ">="
+    unit: "%"
+    status: calcule
+    source:
+      - file: chassis/commun/test_gcode.py
+        section: "controle (colonnes de vis pleines)"
+    proof: print
+  - id: strength.motor_base_temperature
+    group: strength
+    rule: "Keep the printed motor base at or below 50 °C."
+    value: {grand-drone: 50, petit-drone: 50}
+    comparison: "<="
+    unit: "°C"
+    status: hypothese
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.moteur.temperature_max_embase
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.moteur.temperature_max_embase
+    proof: real test
+
+  # Landing
+  - id: landing.design_load_factor
+    group: landing
+    rule: "The chassis shall carry a 5 g landing load with its maximum battery."
+    value: {grand-drone: 5, petit-drone: 5}
+    comparison: ">="
+    unit: g
+    status: calcule
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+      - file: chassis/petit-drone/VERIFICATION.md
+        section: Strength, run once on the final geometry
+    proof: calculation
+  - id: landing.min_survivable_drop_height
+    group: landing
+    rule: "The chassis shall survive the agreed drop test onto a hard floor."
+    value: null
+    comparison: ">="
+    unit: mm
+    status: a_definir
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+    proof: real test
+
+  # Vibration
+  - id: vibration.min_mode_separation
+    group: vibration
+    rule: "Keep the first natural mode at the agreed distance from the hover motor frequency band."
+    value: null
+    comparison: ">="
+    unit: Hz
+    status: a_definir
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.vibrations
+    proof: calculation
+
+  # Mass
+  - id: mass.max_battery_mass
+    group: mass
+    rule: "Design the chassis for a battery of at most the stated mass."
+    value: {grand-drone: 376, petit-drone: 120}
+    comparison: "<="
+    unit: g
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.batterie.masse_max_simulee
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.batterie.masse_max_simulee
+    proof: calculation
+  - id: mass.thrust_to_weight
+    group: mass
+    rule: "Provide a thrust-to-weight ratio of at least 2 at maximum all-up mass."
+    value: {grand-drone: 2, petit-drone: 2}
+    comparison: ">="
+    unit: "-"
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.modules.masse_max_centre
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.moteur.poussee_min_souhaitee
+    proof: calculation
+
+  # Clearance
+  - id: clearance.interference_volume
+    group: clearance
+    rule: "Parts, modules, screws and components shall not intersect."
+    value: {grand-drone: 0, petit-drone: 0}
+    comparison: "<="
+    unit: mm3
+    status: calcule
+    source:
+      - file: chassis/grand-drone/src/test_modules.py
+        section: interf
+      - file: chassis/petit-drone/src/test_modules.py
+        section: libre
+    proof: calculation
+  - id: clearance.camera_ground
+    group: clearance
+    rule: "Keep the lowest camera position at the stated minimum above the ground."
+    value: {grand-drone: 15, petit-drone: 8}
+    comparison: ">="
+    unit: mm
+    status: calcule
+    source:
+      - file: chassis/grand-drone/src/test_modules.py
+        section: camera
+      - file: chassis/petit-drone/src/test_modules.py
+        section: "camera (garde au sol camera >= 8 mm)"
+    proof: calculation
+  - id: clearance.propeller_diameter
+    group: clearance
+    rule: "Use propellers no larger than the stated diameter."
+    value: {grand-drone: 254, petit-drone: 127}
+    comparison: "<="
+    unit: mm
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.helice.diametre_max
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.helice.diametre_max
+    proof: calculation
+  - id: clearance.esc_stack_envelope
+    group: clearance
+    rule: "Fit the centre ESC and flight controller stack within 62 x 62 x 27 mm."
+    value: {grand-drone: [62, 62, 27], petit-drone: [62, 62, 27]}
+    comparison: "<="
+    unit: mm
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.esc.enveloppe_max_LxlxH
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.esc.enveloppe_max_LxlxH
+    proof: calculation
+
+  # Print
+  - id: print.bed_xy
+    group: print
+    rule: "Every printed part and plate shall fit within 225 mm on X and Y."
+    value: {grand-drone: 225, petit-drone: 225}
+    comparison: "<="
+    unit: mm
+    status: exigence
+    source:
+      - file: chassis/AGENTS.md
+        section: Fixed constraints
+    proof: print
+  - id: print.bed_z
+    group: print
+    rule: "Every printed part shall fit within the 280 mm Z height of the printer."
+    value: {grand-drone: 280, petit-drone: 280}
+    comparison: "<="
+    unit: mm
+    status: exigence
+    source:
+      - file: chassis/AGENTS.md
+        section: Fixed constraints
+    proof: print
+  - id: print.nozzle_diameter
+    group: print
+    rule: "The print profile shall use a 0.4 mm nozzle."
+    value: {grand-drone: [0.4], petit-drone: [0.4]}
+    comparison: in
+    unit: mm
+    status: exigence
+    source:
+      - file: chassis/AGENTS.md
+        section: Fixed constraints
+    proof: print
+  - id: print.max_overhang_angle
+    group: print
+    rule: "Print without supports, with no overhang steeper than 45° off the bed except small horizontal hole tops."
+    value: {grand-drone: 45, petit-drone: 45}
+    comparison: "<="
+    unit: deg
+    status: calcule
+    source:
+      - file: chassis/grand-drone/src/test_modules.py
+        section: "reste (surplombs)"
+      - file: chassis/petit-drone/src/test_modules.py
+        section: "reste (impression)"
+    proof: print
+  - id: print.max_overhang_area
+    group: print
+    rule: "Keep overhang area steeper than 45° off the bed below 60 mm2 per part."
+    value: {grand-drone: 60, petit-drone: 60}
+    comparison: "<="
+    unit: mm2
+    status: calcule
+    source:
+      - file: chassis/grand-drone/src/test_modules.py
+        section: "reste (surplombs)"
+      - file: chassis/petit-drone/src/test_modules.py
+        section: "reste (impression)"
+    proof: print
+  - id: print.max_flow
+    group: print
+    rule: "Extrude at no more than 12 mm3/s."
+    value: {grand-drone: 12, petit-drone: 12}
+    comparison: "<="
+    unit: mm3/s
+    status: calcule
+    source:
+      - file: chassis/commun/test_gcode.py
+        section: "controle (debit <= 12 mm3/s)"
+    proof: print
+  - id: print.max_hotend_temperature
+    group: print
+    rule: "Keep the nozzle temperature at or below 230 °C."
+    value: {grand-drone: 230, petit-drone: 230}
+    comparison: "<="
+    unit: "°C"
+    status: calcule
+    source:
+      - file: chassis/commun/test_gcode.py
+        section: "controle (temperatures)"
+    proof: print
+  - id: print.max_bed_temperature
+    group: print
+    rule: "Keep the bed temperature at or below 70 °C."
+    value: {grand-drone: 70, petit-drone: 70}
+    comparison: "<="
+    unit: "°C"
+    status: calcule
+    source:
+      - file: chassis/commun/test_gcode.py
+        section: "controle (temperatures)"
+    proof: print
+  - id: print.no_floating_islands
+    group: print
+    rule: "Every printed layer shall rest on the previous layer, with no island in free air."
+    value: {grand-drone: 0, petit-drone: 0}
+    comparison: "<="
+    unit: "-"
+    status: calcule
+    source:
+      - file: chassis/commun/test_gcode.py
+        section: "controle (aucun ilot dans le vide)"
+    proof: print
+
+  # Modules
+  - id: modules.hole_pattern
+    group: modules
+    rule: "All modules shall use the 12 M3 holes per plate in pairs spaced 70 mm apart."
+    value: {grand-drone: [70], petit-drone: [70]}
+    comparison: in
+    unit: mm
+    status: exigence
+    source:
+      - file: partage/decisions/0002-interface-modulaire.md
+        section: Decision
+    proof: calculation
+  - id: modules.center_max_mass
+    group: modules
+    rule: "Keep the upper-deck module mass at or below the stated limit, mount included."
+    value: {grand-drone: 275, petit-drone: 250}
+    comparison: "<="
+    unit: g
+    status: calcule
+    source:
+      - file: chassis/grand-drone/COMPTE_RENDU.md
+        section: Adding a module
+      - file: chassis/petit-drone/COMPTE_RENDU.md
+        section: Modules
+    proof: calculation
+  - id: modules.front_max_mass
+    group: modules
+    rule: "Keep the front module mass at or below the stated limit, mount included, with at most 150 g on the small upper deck."
+    value: {grand-drone: 150, petit-drone: 80}
+    comparison: "<="
+    unit: g
+    status: calcule
+    source:
+      - file: chassis/grand-drone/COMPTE_RENDU.md
+        section: Adding a module
+      - file: chassis/petit-drone/COMPTE_RENDU.md
+        section: Modules
+    proof: calculation
+  - id: modules.front_cog_x
+    group: modules
+    rule: "Place the centre of gravity of a front module no farther than the stated distance from the drone centre."
+    value: {grand-drone: 100, petit-drone: 95}
+    comparison: "<="
+    unit: mm
+    status: calcule
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+      - file: chassis/petit-drone/VERIFICATION.md
+        section: Strength, run once on the final geometry
+    proof: calculation
+
+  # Assembly
+  - id: assembly.motor_hole_patterns
+    group: assembly
+    rule: "The motor mount shall accept the listed hole-spacing patterns."
+    value: {grand-drone: [[16, 19]], petit-drone: [[16, 19], [16, 16]]}
+    comparison: in
+    unit: mm
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.moteur.entraxes_fixation
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.moteur.entraxes_compatibles
+    proof: calculation
+  - id: assembly.motor_max_diameter
+    group: assembly
+    rule: "Use motors no larger than the stated maximum diameter."
+    value: {grand-drone: 36, petit-drone: 29}
+    comparison: "<="
+    unit: mm
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.moteur.diametre_max
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.moteur.diametre_max
+    proof: calculation
+  - id: assembly.frame_screw_torque
+    group: assembly
+    rule: "Do not exceed 0.25 N·m on the large arm bolts or 0.2 N·m on the small upper-deck screws."
+    value: {grand-drone: 0.25, petit-drone: 0.2}
+    comparison: "<="
+    unit: "N·m"
+    status: calcule
+    source:
+      - file: chassis/grand-drone/COMPTE_RENDU.md
+        section: Limits
+      - file: chassis/petit-drone/README.md
+        section: Hardware
+    proof: calculation
+  - id: assembly.motor_screw_torque
+    group: assembly
+    rule: "Tighten the motor screws to no more than the stated torque."
+    value: {grand-drone: 0.12, petit-drone: 0.12}
+    comparison: "<="
+    unit: "N·m"
+    status: calcule
+    source:
+      - file: chassis/grand-drone/README.md
+        section: Hardware
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.moteur.couple_vis_max
+    proof: calculation
+  - id: assembly.motor_screw_engagement_min
+    group: assembly
+    rule: "Engage motor screws at least 3 mm into the motor threads."
+    value: {grand-drone: 3, petit-drone: 3}
+    comparison: ">="
+    unit: mm
+    status: calcule
+    source:
+      - file: chassis/petit-drone/src/test_modules.py
+        section: "interf (prise dans le moteur)"
+      - file: chassis/grand-drone/README.md
+        section: Assembly
+    proof: calculation
+  - id: assembly.motor_screw_engagement_max
+    group: assembly
+    rule: "Keep motor screw engagement at or below 4 mm so it does not touch the windings."
+    value: {grand-drone: 4, petit-drone: 4}
+    comparison: "<="
+    unit: mm
+    status: calcule
+    source:
+      - file: chassis/petit-drone/src/test_modules.py
+        section: "interf (prise dans le moteur)"
+      - file: chassis/grand-drone/README.md
+        section: Hardware
+    proof: calculation
+  - id: assembly.motor_thread_depth
+    group: assembly
+    rule: "The motor thread depth shall be at least the chosen screw engagement."
+    value: null
+    comparison: ">="
+    unit: mm
+    status: a_definir
+    source:
+      - file: partage/interfaces/electronique.yaml
+        section: specs.moteur.profondeur_filetage
+    proof: real test
+  - id: assembly.battery_envelopes
+    group: assembly
+    rule: "The battery bay shall accept each listed battery envelope."
+    value:
+      grand-drone: [[106, 35, 25], [116, 36, 30], [155, 48, 24]]
+      petit-drone: [[72, 36, 23], [80, 38, 30]]
+    comparison: in
+    unit: mm
+    status: calcule
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.batterie.enveloppes_validees_LxlxH
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.batterie.enveloppes_validees_LxlxH
+    proof: calculation
+
+# Results of the current versions. They are not requirements.
+reference:
+  - id: ref.safety_factor_motor_load
+    what: "Calculated safety factor under motor thrust load"
+    value: {grand-drone: 9, petit-drone: 5.6}
+    unit: "-"
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+      - file: chassis/petit-drone/VERIFICATION.md
+        section: Strength, run once on the final geometry
+    note: "Grand: 12 N at one arm. Small: 2 diagonal motors at 12 N; 8.6 at 4 motors at 8 N."
+  - id: ref.safety_factor_landing
+    what: "Calculated safety factor for a 5 g landing"
+    value: {grand-drone: 6.7, petit-drone: 3.8}
+    unit: "-"
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+      - file: chassis/petit-drone/VERIFICATION.md
+        section: Strength, run once on the final geometry
+    note: "Grand: 2 feet with 376 g battery. Small: 1 foot with side load; 5.3 on 2 feet."
+  - id: ref.drop_break_height
+    what: "Drop height onto a hard floor that breaks the chassis in calculation"
+    value: {grand-drone: 50, petit-drone: 50}
+    unit: mm
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+      - file: chassis/petit-drone/VERIFICATION.md
+        section: Strength, run once on the final geometry
+    note: "Both: about 5 cm. The large one at 0.5 m has a safety factor of 0.33, see its COMPTE_RENDU.md."
+  - id: ref.chassis_mass
+    what: "Calculated printed chassis mass"
+    value: {grand-drone: 375, petit-drone: 171}
+    unit: g
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.masse.chassis_imprime
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.masse.chassis_imprime
+    note: "Without screws or modules; not weighed."
+  - id: ref.first_vibration_mode
+    what: "Calculated first vibration mode of the current design"
+    value: {grand-drone: 70, petit-drone: 45}
+    unit: Hz
+    source:
+      - file: chassis/grand-drone/VERIFICATION.md
+        section: Run once, scripts outside the repo
+      - file: chassis/petit-drone/VERIFICATION.md
+        section: Strength, run once on the final geometry
+    note: "Grand range 63 to 77 Hz with PLA+ stiffness; small with 250 g upper deck and 20 g camera."
+  - id: ref.ground_clearance_plate
+    what: "Calculated ground clearance under the bottom plate"
+    value: {grand-drone: 20, petit-drone: 46}
+    unit: mm
+    source:
+      - file: partage/interfaces/chassis.yaml
+        section: specs.geometrie.garde_au_sol
+      - file: partage/interfaces/petit-drone/chassis.yaml
+        section: specs.geometrie.garde_au_sol
