@@ -44,7 +44,7 @@ A version prints another mount, so three limits may have their own value in `lim
 
 ## Add a test
 1. Write a script that uses `Report` of `common.py`: `measure(limit id, value, name)` for a number, `check(name, yes or no)` for the rest, `done()` at the end.
-2. Add it to `COMMON` in [`run.py`](run.py) with the limits it proves, and remove its line from `PENDING`. Waiting today: vibration (#98).
+2. Add it to `COMMON` in [`run.py`](run.py) with the limits it proves, and remove its line from `PENDING`. All tests of decision 0007 are now in `COMMON`.
 
 ## Strength
 [`strength/test_strength.py`](strength/test_strength.py) reads the CAD, the solid zones and the print profile. It gives one safety factor per case, with the place and the direction. `--size 5` changes the mesh, `--all` lists every direction, `--solid` removes the infill.
@@ -100,3 +100,39 @@ Safety factors. "Published" is the closest case of `VERIFICATION.md`. "Tension o
 - **Gap in thrust:** here the drone is free and there is no motor torque; the old calculation held one arm.
 - **Mesh:** between 4 and 9.5 mm (large) and 4.5 and 9 mm (small), landing factors move by at most 15 %, about 3 % between the two finest for the large drone, except thrust, which still falls from 13.6 to 11.6 (stress at the edge of the motor contact). Read thrust factors as +/- 20 %. The "tension only" columns of the large drone use elements of 7 mm.
 - **Printed mass found by the model:** 370 g and 172 g, published 375 g and 171 g.
+
+## Vibration
+[`vibration/test_vibration.py`](vibration/test_vibration.py) computes the lowest 12 natural frequencies (free in the air) without modules and with the maximum centre and front modules, plus the extra motors of the active family in [`motors.yaml`](../motors.yaml). `--size 6` changes the mesh, `--solid` removes the infill, `--modes 12` sets the mode count.
+
+**Solver:** [`vibration/modal.py`](vibration/modal.py) reuses the gmsh/scikit-fem mesh, infill and patches of `strength/`. Each unique solid is factored once as `K + s M` (consistent mass, 10 Hz negative shift) with CHOLMOD; screw joints and carried point masses are solved by exact Schur complement inside shift-invert `scipy.sparse.linalg.eigsh`. Each load case updates only the small interface matrix.
+
+**Proof:** `vibration/verify.py` compares free bars with exact formulas. `test_runner.py` runs it and refuses more than 3 % at 3 mm elements.
+
+| Free bar of 200 x 12 x 6 mm, frequency error | 8 mm | 5 mm | 3 mm |
+|---|---|---|---|
+| Bending weak / strong / torsion | 0.28 / 1.27 / 3.90 % | 0.29 / 1.28 / 1.12 % | 0.31 / 1.28 / 0.73 % |
+| Bending, 15 % infill between 1 mm skins | 0.73 % | 0.53 % | 0.99 % |
+| Two halves tied together (bending / torsion) | 0.28 / 3.09 % | 0.29 / 0.18 % | 0.32 / 0.29 % |
+| Carried centre mass equal to bar mass | 0.12 % | 0.14 % | 0.17 % |
+
+**Assumptions:** same PLA+ `hypothese` as Strength (2500 MPa nominal, 2000 to 3000 MPa range by exact `sqrt(E)` scaling, Poisson 0.35, 1.24 g/cm³). Carried components and guards are lumped as point masses at their centres of mass. Not modelled: damping, rotational inertia of modules/guards, motor-rotor gyroscopic effect, flexible standoffs, blade-pass harmonics.
+
+**Verdict:** `vibration.min_mode_separation` has no value (`a_definir`), so separations from the hover band are reported and not judged (conservative across PLA+ 2000–3000 MPa). Disconnected frames (first mode below 1 Hz) are rejected. `examples/bad_vibration.py` puts its first mode inside the hover band (0 Hz separation) and is rejected when a separation limit is set.
+
+### Results, 2026-12-24
+First mode `f1` at 2500 MPa (2000–3000 MPa range), separation from `vibrations.rotation_stationnaire` (66–80 Hz large, 180–220 Hz small), and modes falling inside the hover band.
+
+| Drone / version | Motor | Without modules `f1` | With modules `f1` | Separation | Modes in hover | Published `f1` (error) |
+|---|---|---|---|---|---|---|
+| Large 22xx | A2212 (52 g) | 77.2 Hz (69.0–84.5) | 72.4 Hz front / 77.2 centre | 0.0 Hz | 72.4, 77.0, 77.2 Hz | 72 Hz ESC-centre (+7.2 %), 70 (+10.3 %), 68 (+13.5 %) |
+| Large 22xx | AIR2216II (64 g) | 72.4 Hz (64.7–79.3) | - | 0.0 Hz | 72.4 Hz | - |
+| Large 28xx | 2810 / 2812 / 2806.5 | 72.5 / 69.7 / 76.7 Hz | 71.8 Hz front (2810) | 0.0 Hz | 69.7–76.7 Hz | - |
+| Small 22xx | RS2205 (30 g) | 46.0 Hz (41.1–50.4) | 46.0 centre / 45.9 front | 129.6 Hz | 193.9–219.2 Hz (no mod) | 45 Hz (+2.2 %); mode 2: 69.4 vs 68 (+2.1 %) |
+| Small 22xx | Velox V2306 (32.6 g) | 45.1 Hz (40.3–49.4) | - | 130.6 Hz | - | - |
+| Small 25xx | XING2 2506 (43.6 g) | 41.4 Hz (37.0–45.4) | 41.4 Hz | 134.6 Hz | 194.2–219.6 Hz (no mod) | - |
+| Small 20xx | ECO II 2004 (18 g) | 51.0 Hz (45.6–55.8) | 51.0 centre / 50.9 front | 124.2 Hz | 201.6–203.6 Hz (no mod) | - |
+
+- **Software filter coverage:** large RPM filter (`43.28–117.32 Hz`, 8000 Hz loop) covers hover (`66–80 Hz`) and all overlapping modes (`69.7–77.2 Hz`); fixed notch (`68 Hz`) does not span the full range. Small RPM filter (`135.94–371.51 Hz`) covers hover (`180–220 Hz`) and overlapping modes (`193.9–219.6 Hz`), but loop rate is `a_definir` (Nyquist not verified).
+- **Mesh:** between 10 and 8 mm (large) and 10 and 6 mm (small), mode 1 moves by less than 0.6 %.
+- **Gap vs published:** large +7.2 % vs 72 Hz (linear 15 % infill stiffness is an upper bound on cubic infill); small modes 1–2 within 2.2 %, modes 3–6 are 18–24 % higher because guards are lumped as point masses instead of meshed hoops.
+- **Proposed interface updates (not edited by this bench):** large `plage_premier_mode` `[64.7, 84.5]` Hz (`[62.3, 84.5]` across all motors); small `plage_premier_mode` `[41.1, 50.4]` Hz (`[37.0, 55.8]` across 25xx/20xx).
