@@ -1,10 +1,8 @@
 #![forbid(unsafe_code)]
 //! Adaptateur du simulateur local. Une trame texte par pas, aucun matériel.
 use controle::{
-    attitude::EstimateurAttitude,
-    cascade::Cascade,
-    guard::{Guard, Input, Mode, Request, HZ},
-    gyro::{GyroFilter, DT},
+    guard::{Mode, Request, HZ},
+    Mesures, Profil, Vol,
 };
 use std::io::{self, BufRead, Write};
 
@@ -31,10 +29,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let &[freq, x, y, z] = args.as_slice() else {
         return Err("Fréquence et trois angles attendus".into());
     };
-    let mut filter = GyroFilter::new(freq).ok_or("Fréquence invalide")?;
-    let mut estimator = EstimateurAttitude::new([x, y, z]).ok_or("Attitude initiale invalide")?;
-    let mut guard = Guard::default();
-    let mut pid = Cascade::default();
+    let mut vol = Vol::<HZ>::initialiser(Profil {
+        frequence: freq,
+        angles: [x, y, z],
+        bande: None,
+    })
+    .ok_or("Profil invalide")?;
     let mut out = io::stdout().lock();
     for (index, line) in io::stdin().lock().lines().enumerate() {
         let line = line?;
@@ -70,31 +70,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let healthy = flag(valid)?
             && micros(imu_t) == Some(t)
             && gyro.iter().chain(&accel).all(|v| v.is_finite());
-        let input = Input {
+        let decision = vol.pas(
+            Mesures {
+                temps_us: t as u64,
+                imu_us: t as u64,
+                rpm: None,
+                aide_demandee: flag(requested)?,
+                gyro: if healthy { gyro } else { [f32::NAN; 3] },
+                accel,
+            },
             radio,
             assist,
-            assist_requested: flag(requested)?,
-            gyro: if healthy { gyro } else { [f32::NAN; 3] },
-            accel,
-        };
-        let decision = guard.step(input);
-        let filtered = if input.valid_imu() {
-            let filtered = filter.update(gyro).ok_or("Gyro invalide")?;
-            estimator
-                .update(filtered, accel, DT)
-                .ok_or("Attitude invalide")?;
-            filtered
-        } else {
-            [0.; 3]
-        };
-        let [a, b, c] = estimator.angles();
-        let [m1, m2, m3, m4] = if let Some(req) = decision.request {
-            pid.step(req.axes, [a, b], filtered, req.throttle, DT)
-                .ok_or("Entrée PID incorrecte")?
-        } else {
-            pid.reset();
-            [0.; 4]
-        };
+        );
+        let [a, b, c] = decision.angles;
+        let [m1, m2, m3, m4] = decision.moteurs;
+        let filtered = decision.gyro;
         let state = match decision.mode {
             Mode::Idle => "desarme",
             Mode::Pilot => "arme",

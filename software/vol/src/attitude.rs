@@ -87,6 +87,16 @@ impl EstimateurAttitude {
         if dt <= 0. || !dt.is_finite() || !accel.iter().all(|v| v.is_finite()) {
             return None;
         }
+        let gain = self.alpha.map_or_else(|| dt / (self.tau + dt), |a| 1. - a);
+        self.integrer(gyro, accel, dt, gain)
+    }
+    pub(crate) fn integrer(
+        &mut self,
+        gyro: [f32; 3],
+        accel: [f32; 3],
+        dt: f32,
+        gain: f32,
+    ) -> Option<[f32; 3]> {
         let mut next = self.angles;
         let mut residual = self.residual;
         for ((angle, error), rate) in next.iter_mut().zip(&mut residual).zip(gyro) {
@@ -109,7 +119,6 @@ impl EstimateurAttitude {
         // Arrondi des composantes puis du carré au seuil de 0,5 g.
         let low = ((0.5 * G) * (0.5 * G)).next_down().next_down();
         if (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
-            let gain = self.alpha.map_or_else(|| dt / (self.tau + dt), |a| 1. - a);
             for (i, measure) in [atan2(y, z), atan2(-x, hypot(y, z))]
                 .into_iter()
                 .enumerate()

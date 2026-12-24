@@ -50,6 +50,17 @@ impl Cascade {
         {
             return None;
         }
+        self.control(target, tilt, gyro, throttle, dt, 1. / dt)
+    }
+    pub(crate) fn control(
+        &mut self,
+        target: [f32; 3],
+        tilt: [f32; 2],
+        gyro: [f32; 3],
+        throttle: f32,
+        dt: f32,
+        hz: f32,
+    ) -> Option<[f32; 4]> {
         let mut i = self.integral;
         let mut effort = [0.; 3];
         for axis in 0..3 {
@@ -71,7 +82,7 @@ impl Cascade {
             };
             let derivative = self
                 .previous
-                .map_or(0., |prev| (gyro[axis] - prev[axis]) / dt);
+                .map_or(0., |prev| (gyro[axis] - prev[axis]) * hz);
             effort[axis] = kp * error + ki * i[axis] - kd * derivative;
         }
         let result = mix(throttle, effort)?;
