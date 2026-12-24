@@ -8,8 +8,8 @@ bloquant: true
 ---
 ## Besoin
 Avant de commander les moteurs et les ESC, renseigner dans `electronique.yaml` :
-- `moteur.profondeur_filetage` : les M3x8 entrent de 3.4 mm (2.9 avec rondelle) et ne doivent pas toucher le bobinage ;
-- `esc.dimensions_LxlxH` : 68 x 25 mm au plus sur le bras.
+- `moteur.profondeur_filetage` : les M3x8 entrent de 3.4 mm, sans rondelle (lamage trop juste), et ne doivent pas toucher le bobinage ;
+- `esc.dimensions_LxlxH` : remplacé par la demande 0008, l'ESC passe au centre.
 
 ## Réponse
 Grand drone, hypothèses du 24 décembre 2026. La profondeur des A2212 reste inconnue.

@@ -1,8 +1,8 @@
-"""Controles de l'interface modulaire. Lancer depuis build/ : python3 ../src/test_modules.py [interf|camera|reste] (sans argument: tout)"""
+"""Controles de l'interface modulaire. Lancer depuis build/ : python3 ../src/test_modules.py [interf|camera|reste|pile] (sans argument: tout)"""
 import sys,math,numpy as np,cadquery as cq,trimesh
 import frame as f
 from modules import *
-Q=sys.argv[1:] or ['interf','camera','reste']
+Q=sys.argv[1:] or ['interf','camera','reste','pile']
 T=P['plate_t'];ZT=T+P['arm_h'];ok=True
 def chk(n,c,v=''):
     global ok; ok&=bool(c); print(('OK   ' if c else 'ECHEC'),n,v)
@@ -106,5 +106,24 @@ if 'reste' in Q:
         q=o.val().tessellate(.02,.1);t=trimesh.Trimesh([v.toTuple() for v in q[0]],q[1])
         k=(t.face_normals[:,2]<-math.sin(math.radians(45))-1e-3)&(t.triangles_center[:,2]>.05)
         zz=t.triangles_center[k][:,2]; chk(f'{n}: surplomb > 45 deg hors lit',t.area_faces[k].sum()<60,f'{t.area_faces[k].sum():.1f} mm2 (voutes des trous horizontaux 3.4 mm); etanche {t.is_watertight}')
+if 'pile' in Q:
+    print('--- pile centrale: ESC 4 en 1 + controleur 30.5, sous l etage')
+    L,HP,LV=62,27,30; pile=bb(-L/2,L/2,-L/2,L/2,Z0,Z0+HP); etg=comp([col,et])
+    v4=comp([cyl(x,y,1.5,ZT,ZT+LV) for x,y in f.FC]); tetes=comp([cyl(x,y,3.5,ZT-3.5,ZT) for x,y in f.FC])   # M3x30 par le dessous
+    ec=comp([cyl(x,y,3.5,z,z+3.5) for x,y in MOD_PTS[:4] for z in(ZT-3.5,)])
+    def lib(n,a,b): v=vol(a,b); chk(n,v<.01,f'{v:.3f}')
+    lib(f'enveloppe {L}x{L}x{HP} / plaques+bras+etage+vis de bras',pile,comp([struct,etg,bras_vis]))
+    chk('marge sous l etage >= 3 mm',ZE-(Z0+HP)>=3,f'{ZE-Z0-HP} mm'); chk(f'vis M3x{LV}: bout sous l etage',ZE-(ZT+LV)>=3,f'{ZE-ZT-LV} mm')
+    lib('vis M3x30 / plaque haute+etage',v4,comp([top,etg])); lib('tetes / plaque+bras+vis etage',tetes,comp([struct,ec]))
+    for l,w,h in((106,35,25),(116,36,30),(155,48,24)):
+        lib(f'tetes / batterie {l}x{w}x{h}+sangle 2 mm',tetes,bb(-l/2,l/2,-w/2-2,w/2+2,T,T+h+2))
+    # 3 fils 18 AWG par bras: nappe 8x3 sur le bras, entre les boulons, puis a cote de l entretoise
+    def fils(q):
+        n=comp([bb(98,200,-4,4,ZT,ZT+3),bb(95,98,-4,4,ZT,Z0+3),bb(60,98,-4,4,Z0,Z0+3)]).rotate((0,0,0),(0,0,1),45)
+        return comp([n,bb(39.5,47.5,18,46,Z0,Z0+3),bb(31,47.5,18,28,Z0,Z0+3)]).rotate((0,0,0),(0,0,1),90*q)
+    F=comp([fils(q) for q in range(4)]); xt=bb(-68,-59,-8.5,8.5,T,Z0+20); cond=bb(-14,14,32,45,Z0,Z0+13)
+    lib('fils moteurs / tout',F,comp([struct,etg,bras_vis,pile])); lib('condensateur 13x28 / tout',cond,comp([struct,etg,bras_vis,pile,F]))
+    for l,w,h in((106,35,25),(116,36,30)): lib(f'XT60 par la fenetre arriere / tout, batterie {l}',xt,comp([struct,etg,bras_vis,pile,F,cond,bb(-l/2,l/2,-w/2,w/2,T,T+h)]))
+    lg=(200-60)+4+(46-18)+(47.5-31); print(f'   trajet moteur (r=200) -> bord de l enveloppe: environ {lg:.0f} mm')
 print('BILAN','TOUT OK' if ok else 'ECHEC')
 sys.exit(not ok)

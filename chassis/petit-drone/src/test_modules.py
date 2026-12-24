@@ -66,6 +66,9 @@ def cam(t):
     e=e.union(cq.Workplane('XY').box(10.8,10.8,6.8,centered=(True,True,False)).translate((0,y0+14.4,-7.9)))
     return m.monte_cam(e.union(cq.Workplane('XY').box(19.61,5.71,2.75,centered=(True,False,False)).translate((0,y0+23.862-5.71,0))),t)
 if 'interf' in Q:
+    pile=bb(-31,31,-31,31,0,27); v4=comp([cyl(FC,1.5,-T,26),cyl(FC,3.2,-T-3.5,-T)])      # ESC 4 en 1 + controleur, vis M3x30 par le dessous
+    libre('pile centrale 62x62x27 / corps+protections+etage+helices',pile,comp([struct,et,col,hel,hel0])); chk('pile et vis M3x30 sous l etage >= 3 mm',ZE-27>=3 and ZE-26>=3,f'{ZE-27} mm')
+    libre('vis de la pile / corps+batterie+sangle+etage',v4,comp([cor,bat['80x38x30'],san['80x38x30'],et,col]))
     print('--- interferences')
     libre('protections / corps',pro,cor); libre('vis moteur M3x10 / corps+protections (trous alignes)',vmot,struct)
     libre('vis moteur M3x8 / corps (sans protections)',comp([cyl(VM,1.5,-P['seat_t'],8-P['seat_t'])]),cor)
