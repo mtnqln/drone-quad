@@ -1,12 +1,13 @@
 repere,quantite,besoin,modele,prix_unitaire_eur,lien,date_prix,statut,remarque
-moteur,4,"2212, 920 à 1000 KV, M3 entraxes 16 et 19 mm",,,,,a_choisir,"2 sens horaires et 2 antihoraires si l'axe est fileté"
-helice,4,"10x4.5, 2 CW et 2 CCW",,,,,a_choisir,"prévoir des rechanges"
-esc,4,"30 A, 68x25 mm au plus",,,,,a_choisir,
-batterie,1,"3S 11.1 V, 2200 mAh minimum",,,,,a_choisir,"voir chassis.batterie"
-chargeur,1,"LiPo 3S avec équilibrage",,,,,a_choisir,
-distribution,1,"distribution de puissance et régulateur 5 V",,,,,a_choisir,"dépend des cartes"
-controleur_vol,1,"voir demande 0002",,,,,a_choisir,
-centrale_inertielle,1,"si absente du contrôleur de vol",,,,,a_choisir,
-radio,1,"émetteur et récepteur",,,,,a_choisir,
-visserie,1,"voir chassis/README.md",,,,,a_choisir,"16 M3x50, 16 M3x8, 4 M2.5x16, écrous et rondelles"
-sangles,2,"20 mm de large",,,,,a_choisir,
+moteur,4,"2212, 920 à 1000 KV, M3 entraxes 16 et 19 mm",A2212 1000KV,7.50,,2026-12-24,propose,2 sens horaires et 2 antihoraires si l'axe est fileté; prix estime
+helice,8,"10x4.5, 2 CW et 2 CCW",1045 (2 CW + 2 CCW),1.25,,2026-12-24,propose,prévoir des rechanges; prix estime
+esc,4,"30 A, 68x25 mm au plus",30A BLHeli_S 2-4S,8.75,,2026-12-24,propose,prix estime
+batterie,1,"3S 11.1 V, 2200 mAh minimum",LiPo 3S 2200mAh XT60,25,https://www.flashrc.com/fr/batteries-de-propulsion-avions-rc/25816-batterie-black-lithium-3s-111v-2200mah-45c-prise-xt60-a2pro.html,2026-12-24,propose,voir chassis.batterie
+chargeur,1,LiPo 3S avec équilibrage,iMax B6,40,https://www.amazon.fr/%C3%A9quilibr%C3%A9-num%C3%A9rique-Accessoire-t%C3%A9l%C3%A9commande-%C3%89quilibreur/dp/B09KGVXZJD,2026-12-24,propose,
+distribution,1,distribution de puissance et régulateur 5 V,fils en etoile + XT60 (pas de carte),10,,2026-12-24,propose,dépend des cartes; prix estime
+controleur_vol,1,voir demande 0002,SpeedyBee F405 V5 (seul),55,https://www.nextfpv.com/products/speedybee-f405-v5-30x30-flight-controller,2026-12-24,propose,
+centrale_inertielle,1,si absente du contrôleur de vol,integree au controleur de vol,0,,2026-12-24,propose,
+radio,1,émetteur et récepteur,FlySky FS-i6X + FS-iA6B,65,,2026-12-24,propose,prix estime
+visserie,1,voir chassis/README.md,"M3x50, M3x8, nylstop, rondelles",12,,2026-12-24,propose,"16 M3x50, 16 M3x8, 4 M2.5x16, écrous et rondelles; prix estime"
+sangles,2,20 mm de large,sangle 20 mm + colliers,3,,2026-12-24,propose,prix estime
+securite,1,alarme de tension LiPo et sac ignifuge,alarme LiPo + sac,10,,2026-12-24,propose,prix estime

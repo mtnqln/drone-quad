@@ -7,7 +7,7 @@ Quadricoptère de 440 mm imprimé en 3D : batterie 3S d'au moins 2200 mAh, Raspb
 | Partie | État |
 |---|---|
 | [`chassis/`](chassis/) | v2 conçue et simulée, pas encore imprimée |
-| [`electronique/`](electronique/) | à démarrer |
+| [`electronique/`](electronique/) | [liste d'achat](electronique/ACHATS.md) proposée (environ 300 €), rien de commandé |
 | [`software/`](software/) | à démarrer |
 
 Les parties échangent par [`partage/`](partage/) : dimensions, contraintes, questions et décisions. **Humains et agents commencent par [`AGENTS.md`](AGENTS.md).**

@@ -12,3 +12,6 @@ Avant de commander les moteurs et les ESC, renseigner dans `electronique.yaml` :
 - `esc.dimensions_LxlxH` : 68 x 25 mm au plus sur le bras.
 
 ## Réponse
+Réponse partielle (2026-12-24), la demande reste ouverte :
+- `esc.dimensions_LxlxH` : 45 x 24 x 11 mm (`hypothese`, fiches vendeurs), dans l'enveloppe de 68 x 25 mm.
+- `moteur.profondeur_filetage` : aucune fiche trouvée ne la donne. À mesurer à réception d'un moteur.
