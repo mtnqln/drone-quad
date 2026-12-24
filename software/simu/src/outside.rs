@@ -11,7 +11,7 @@ use crate::{
     params::ParamsDrone,
     pilote::Pilote,
 };
-use port::{Port, BUDGET};
+use port::Port;
 use std::{
     collections::VecDeque,
     io::{self, BufRead, Write},
@@ -184,12 +184,9 @@ impl<const F: u32, L: Lien> Controleur for Dehors<F, L> {
     }
 
     fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, _aide: Option<Consigne>) -> Sortie {
-        let n = self.tampon.len().min(BUDGET);
-        let mut bloc = [0u8; BUDGET];
-        for (case, octet) in bloc.iter_mut().zip(self.tampon.drain(..n)) {
-            *case = octet;
-        }
-        self.port.pas(m.temps_us, &bloc[..n]);
+        // The port needs the whole queue to drop what is too old.
+        let used = self.port.pas(m.temps_us, self.tampon.make_contiguous());
+        self.tampon.drain(..used);
         let aide = self.port.aide(m.temps_us).map(|r| Consigne {
             age_us: r.age_us,
             active: r.enabled,
