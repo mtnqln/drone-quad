@@ -179,6 +179,7 @@ pub struct Motors {
     capturing: bool,
 }
 impl Motors {
+    #[cfg(not(feature = "motor-test"))]
     pub fn rpm(&self, now: u64) -> Option<(u64, f32)> {
         self.speeds.mean(now)
     }

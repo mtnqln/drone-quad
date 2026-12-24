@@ -40,14 +40,23 @@ if [ "$mode" = firmware ] || [ "$mode" = test ]; then
         images="$CARGO_TARGET_DIR/$target/release"
         # One folder per image: an interrupted build never leaves an image under a wrong name.
         for drone in $drones; do
-            rm -f "$images/firmware-$drone" "$images/firmware-$drone-motors"
+            rm -f "$images/firmware-$drone" "$images/firmware-$drone-motors" "$images/firmware-$drone-motor-test"
             cargo test --offline --locked --features "$drone"
             cargo test --offline --locked --features "$drone,motors"
-            for motors in "" motors; do
-                name="firmware-$drone${motors:+-motors}"
-                cargo build --offline --locked --release --target "$target" --features "$drone,$motors" --target-dir "$CARGO_TARGET_DIR/$name"
+            cargo test --offline --locked --features "$drone,motor-test"
+            for kind in "" motors motor-test; do
+                name="firmware-$drone${kind:+-$kind}"
+                cargo build --offline --locked --release --target "$target" --features "$drone,$kind" --target-dir "$CARGO_TARGET_DIR/$name"
+                # The motor test is only in its own image, and the flight kernel is not in that one.
+                content="$CARGO_TARGET_DIR/$name/$target/release/firmware"
+                wanted=EstimateurAttitude banned="motor-test image"
+                if [ "$kind" = motor-test ]; then wanted="motor-test image" banned=EstimateurAttitude; fi
+                if ! grep -q "$wanted" "$content" || grep -q "$banned" "$content"; then
+                    echo "Wrong content in $name" >&2
+                    exit 1
+                fi
                 mkdir -p "$images"
-                cp "$CARGO_TARGET_DIR/$name/$target/release/firmware" "$images/$name"
+                cp "$content" "$images/$name"
             done
         done
     )

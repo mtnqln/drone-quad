@@ -6,6 +6,8 @@ publish = false
 
 [features]
 motors = []
+# Bench image that turns one motor at a time and cannot fly. Off by default.
+motor-test = ["motors"]
 grand-drone = []
 petit-drone = []
 

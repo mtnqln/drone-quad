@@ -47,6 +47,8 @@ that path and measure full firmware timing on a board without propellers.
 **Issues 122 and 62, both drones** — PC tests cover DShot FIFO handling, late flight ticks and the 200 Hz [firmware log](firmware/README.md). The SPI2 pins come from the public pin map. Next, check watchdog timing, DMA and flash recovery without propellers.
 **Issue 129, both drones** — The log finds its end with few reads and is ready in 1.1 to 2.2 s by calculation, instead of 131 s.
 Tests with a fake memory cover empty, full, torn and damaged layouts. Next, measure it on the board.
+**Issue 76, both drones** — A separate [motor test image](firmware/README.md#motor-test-by-a-human-only) turns one motor at a time and cannot fly.
+PC tests cover each stop. Next, a human runs it without propellers and confirms the order, the directions and the 6 % power.
 
 **Issue 121, both drones** — The motors stay off or low on the ground: radio loss before the first
 raised throttle cuts, start is refused above 0.4 rad of tilt or with the assist switch on, and switch off

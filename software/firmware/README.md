@@ -5,13 +5,25 @@ Each image is made for one drone. Its settings come from the simulation. Do not 
 
 With Rust 1.98.1, the thumbv7em-none-eabihf target and cached crates, run
 `./software/drone firmware petit-drone` from the root (or `grand-drone`, or nothing for both).
-It runs PC tests and builds two release ELFs per drone in `software/target/thumbv7em-none-eabihf/release/`.
+It runs PC tests and builds three release ELFs per drone in `software/target/thumbv7em-none-eabihf/release/`.
 Without a drone, a direct `cargo build` fails on purpose. The [settings](src/profile.rs) are compared
 with the interfaces by a test.
 
 - `firmware-DRONE` drives all four motor pads low from early initialization. No output driver is linked.
 - `firmware-DRONE-motors` enables the `motors` feature. It can spin motors. Check first with the ESC disconnected.
   It requires bidirectional DShot300 ESCs. The current profiles leave the tracking filter disabled.
+- `firmware-DRONE-motor-test` turns one motor at a time and cannot fly. See below.
+
+## Motor test, by a human only
+
+1. **Remove all propellers.** Fix the frame to the table and keep hands and wires away. Never tested on a board.
+2. Flash `firmware-DRONE-motor-test`. Turn on the transmitter: throttle down, switch off. Wait 2 seconds, then turn the switch on.
+3. Each motor turns alone for 1 s at 6 % power, after 2 s of rest: rear right, front right, rear left, front left.
+4. Seen from above, rear right and front left turn clockwise, the two others counter-clockwise. Write down what you see.
+5. To stop: switch off. It also stops if you raise the throttle, lose the radio (0.1 s without news), the sensor fails, or after 12 s. Switch off then on to start again.
+6. Wrong order or direction? Unplug the battery, correct the wiring or the ESC setting, and test again. Do not fly.
+
+The power and times are assumptions, named in [motor_test.rs](src/motor_test.rs). This image has no flight kernel and no flight log.
 
 [Board table](src/board.rs) uses facts from the [public pin map](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h).
 HSE is 8 MHz. TIM2 runs at 1 MHz. One polling loop uses 125 µs boundaries.
@@ -71,7 +83,7 @@ statistics and watchdog bookkeeping. The mean restarts after 2³²−1 samples.
 
 ## Flight log for both drones
 
-On in all four images. The pins of SPI2 come from the public pin map: SCK PB13, MISO PB14, MOSI PB15, CS PB12.
+On in the four flight images, not in the motor test. The pins of SPI2 come from the public pin map: SCK PB13, MISO PB14, MOSI PB15, CS PB12.
 Set `FLASH_PINS` in [board.rs](src/board.rs) to `None` to turn the log off. Nothing below was checked on a board.
 A fault of the memory only stops the log. A memory already full of old flights records nothing until it is erased.
 

@@ -19,7 +19,10 @@ mod flight {
         hw::init()?;
         let mut imu = Icm42688::new(Config::new(HZ, Rotation::new(ROTATION)?)?);
         let mut bus = hw::Spi::default();
+        #[cfg(not(feature = "motor-test"))]
         let mut controller = Supervisor::default();
+        #[cfg(feature = "motor-test")]
+        let mut controller = motor_test::MotorTest::new()?;
         let mut adc = hw::Adc::default();
         let mut frames = Frames::default();
         let mut clock = Time::default();
@@ -38,9 +41,14 @@ mod flight {
             }
         }
         let mut load = Load::default();
+        // The log records flights only.
+        #[cfg(not(feature = "motor-test"))]
         let mut spi2 = hw::flash::Spi2::new();
+        #[cfg(not(feature = "motor-test"))]
         let mut memory = flash::Flash::<{ flash::CAPACITY }>::default();
+        #[cfg(not(feature = "motor-test"))]
         let mut recorder = records::Recorder::default();
+        #[cfg(not(feature = "motor-test"))]
         let mut log_state = u32::from(spi2.is_some());
         hw::shorten_watchdog()?;
         hw::start_rx();
@@ -60,15 +68,22 @@ mod flight {
             controller.read_radio(now, hw::receive);
             bus.failed = false;
             let sample = imu.poll(&mut bus, now).ok();
-            #[cfg(feature = "motors")]
+            #[cfg(all(feature = "motors", not(feature = "motor-test")))]
             let rpm = motors.rpm(now);
             #[cfg(not(feature = "motors"))]
             let rpm = None;
+            #[cfg(not(feature = "motor-test"))]
             let out = controller.tick_with_speed(
                 now,
                 if frames.expired(now) { None } else { sample },
                 bus.failed,
                 rpm,
+            );
+            #[cfg(feature = "motor-test")]
+            let out = controller.tick(
+                now,
+                if frames.expired(now) { None } else { sample },
+                bus.failed,
             );
             #[cfg(feature = "motors")]
             let (sent, on_schedule) = {
@@ -81,6 +96,7 @@ mod flight {
                 frames.sent(now);
             }
             let raw = battery(adc.read());
+            #[cfg(not(feature = "motor-test"))]
             if let Some(spi) = &mut spi2 {
                 let age = hw::micros().wrapping_sub(now as u32);
                 if age <= 85 {
@@ -109,7 +125,11 @@ mod flight {
             let fifo = motors.fifo;
             #[cfg(not(feature = "motors"))]
             let fifo = 0;
-            hw::publish(&load, raw, fifo, recorder.dropped(), log_state);
+            #[cfg(not(feature = "motor-test"))]
+            let (dropped, log_state) = (recorder.dropped(), log_state);
+            #[cfg(feature = "motor-test")]
+            let (dropped, log_state) = (0, 0);
+            hw::publish(&load, raw, fifo, dropped, log_state);
             let end = clock.read(hw::micros());
             let timely = on_schedule && healthy(now, end, elapsed);
             if !timely {
