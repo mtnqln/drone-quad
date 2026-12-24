@@ -1,0 +1,212 @@
+use controle::guard::{Mode, Request};
+use drivers::arming::{Gate, Reason, State, RADIO_AGE_US, RADIO_US};
+
+const STEP: u64 = 2500;
+fn radio(enabled: bool, throttle: f32) -> Option<Request> {
+    Some(Request {
+        age_us: 0,
+        enabled,
+        axes: [0.; 3],
+        throttle,
+    })
+}
+struct Bench {
+    gate: Gate,
+    t: u64,
+    kernel: Mode,
+    imu: bool,
+}
+impl Bench {
+    fn new() -> Self {
+        Self {
+            gate: Gate::default(),
+            t: 0,
+            kernel: Mode::Idle,
+            imu: true,
+        }
+    }
+    /// One loop. The fake kernel gives 0.3 as soon as it receives an enabled request.
+    fn step(&mut self, r: Option<Request>) -> Option<[f32; 4]> {
+        self.t += STEP;
+        let seen = self.gate.update(self.t, r, self.imu);
+        let on = seen.is_some_and(|r| r.enabled);
+        if seen.is_some() && matches!(self.kernel, Mode::Idle | Mode::Pilot) {
+            self.kernel = if on { Mode::Pilot } else { Mode::Idle };
+        }
+        let motors = if matches!(self.kernel, Mode::Pilot | Mode::Descent) {
+            [0.3; 4]
+        } else {
+            [0.; 4]
+        };
+        self.gate.motors(self.kernel, motors)
+    }
+    fn wait(&mut self, r: Option<Request>, us: u64) {
+        for _ in 0..us / STEP {
+            assert_eq!(self.step(r), None);
+        }
+    }
+    fn armed() -> Self {
+        let mut b = Self::new();
+        b.wait(radio(false, 0.), RADIO_US + STEP);
+        assert_eq!(b.step(radio(true, 0.)), Some([0.3; 4]));
+        assert_eq!(b.gate.state(), State::Armed);
+        b
+    }
+}
+
+#[test]
+fn normal_arming_and_immediate_stop() {
+    let mut b = Bench::armed();
+    for _ in 0..1000 {
+        assert_eq!(b.step(radio(true, 0.6)), Some([0.3; 4]));
+    }
+    assert_eq!(b.step(radio(false, 0.6)), None);
+    assert_eq!(b.gate.state(), State::Disarmed);
+    // A second start at once is allowed, the radio was good the whole time.
+    assert_eq!(b.step(radio(true, 0.)), Some([0.3; 4]));
+}
+
+#[test]
+fn a_switch_already_on_at_power_up_never_arms() {
+    let mut b = Bench::new();
+    b.wait(radio(true, 0.), 5_000_000);
+    assert_eq!(b.gate.state(), State::Blocked(Reason::SwitchNotOff));
+    b.step(radio(false, 0.));
+    assert_eq!(b.gate.state(), State::Disarmed);
+}
+
+#[test]
+fn each_missing_condition_blocks_until_the_switch_is_off() {
+    for reason in [Reason::Throttle, Reason::Imu, Reason::Radio, Reason::Kernel] {
+        let mut b = Bench::new();
+        let wait = if reason == Reason::Radio {
+            RADIO_US - 2 * STEP
+        } else {
+            RADIO_US
+        };
+        b.wait(radio(false, 0.), wait);
+        b.imu = reason != Reason::Imu;
+        if reason == Reason::Kernel {
+            b.kernel = Mode::Stop;
+            b.step(radio(false, 0.));
+        }
+        let throttle = if reason == Reason::Throttle {
+            0.051
+        } else {
+            0.05
+        };
+        assert_eq!(b.step(radio(true, throttle)), None);
+        assert_eq!(b.gate.state(), State::Blocked(reason));
+        // The condition comes back, the switch stays on: still no motor.
+        b.imu = true;
+        b.kernel = Mode::Idle;
+        b.wait(radio(true, 0.), 3_000_000);
+        assert_eq!(b.gate.state(), State::Blocked(reason));
+        b.step(radio(false, 0.));
+        assert!(b.step(radio(true, 0.05)).is_some(), "{reason:?}");
+    }
+}
+
+#[test]
+fn not_a_number_throttle_does_not_arm() {
+    let mut b = Bench::new();
+    b.wait(radio(false, 0.), RADIO_US + STEP);
+    assert_eq!(b.step(radio(true, f32::NAN)), None);
+    assert_eq!(b.gate.state(), State::Blocked(Reason::Throttle));
+}
+
+#[test]
+fn the_radio_time_starts_again_after_a_gap() {
+    for gap in [
+        None,
+        radio(false, 0.).map(|r| Request {
+            age_us: RADIO_AGE_US + 1,
+            ..r
+        }),
+    ] {
+        let mut b = Bench::new();
+        b.wait(radio(false, 0.), RADIO_US);
+        b.wait(gap, STEP);
+        b.wait(radio(false, 0.), RADIO_US - STEP);
+        b.step(radio(true, 0.));
+        assert_eq!(b.gate.state(), State::Blocked(Reason::Radio));
+    }
+}
+
+#[test]
+fn an_old_frame_neither_arms_nor_unlocks() {
+    let old = |enabled| {
+        radio(enabled, 0.).map(|r| Request {
+            age_us: RADIO_AGE_US + 1,
+            ..r
+        })
+    };
+    let mut b = Bench::new();
+    b.wait(old(false), STEP);
+    assert_eq!(b.gate.state(), State::Blocked(Reason::SwitchNotOff));
+    b.wait(radio(false, 0.), RADIO_US + STEP);
+    b.wait(old(true), STEP);
+    assert_eq!(b.gate.state(), State::Disarmed);
+}
+
+#[test]
+fn faults_in_flight_stay_until_the_switch_is_off() {
+    for (kernel, reason) in [
+        (Mode::Stop, Reason::KernelStop),
+        (Mode::Cut, Reason::RadioLost),
+        (Mode::Idle, Reason::KernelStop),
+    ] {
+        let mut b = Bench::armed();
+        // The kernel changes its mind after the request.
+        assert!(
+            b.gate
+                .update(b.t + STEP, radio(true, 0.5), true)
+                .unwrap()
+                .enabled
+        );
+        assert_eq!(b.gate.motors(kernel, [0.3; 4]), None);
+        assert_eq!(b.gate.state(), State::Blocked(reason));
+        b.t += STEP;
+        b.wait(radio(true, 0.), 2_000_000);
+        b.step(radio(false, 0.));
+        assert_eq!(b.gate.state(), State::Disarmed);
+    }
+    let mut b = Bench::armed();
+    b.imu = false;
+    assert_eq!(b.step(radio(true, 0.5)), None);
+    b.imu = true;
+    b.wait(radio(true, 0.), 2_000_000);
+    assert_eq!(b.gate.state(), State::Blocked(Reason::Imu));
+}
+
+#[test]
+fn radio_loss_in_flight_is_left_to_the_kernel() {
+    let mut b = Bench::armed();
+    b.kernel = Mode::Descent;
+    for _ in 0..400 {
+        assert_eq!(b.step(None), Some([0.3; 4]));
+    }
+    b.kernel = Mode::Pilot;
+    assert_eq!(b.step(radio(true, 0.5)), Some([0.3; 4]));
+}
+
+#[test]
+fn bad_motor_values_are_a_fault() {
+    for bad in [f32::NAN, f32::INFINITY, -0.01, 1.01] {
+        let mut b = Bench::armed();
+        b.gate.update(b.t + STEP, radio(true, 0.5), true);
+        assert_eq!(b.gate.motors(Mode::Pilot, [0.3, 0.3, bad, 0.3]), None);
+        assert_eq!(b.gate.state(), State::Blocked(Reason::Motors));
+    }
+}
+
+#[test]
+fn the_kernel_never_sees_an_enabled_request_before_arming() {
+    let mut g = Gate::default();
+    for i in 0..2000 {
+        let r = g.update(i * STEP, radio(true, 0.), true).unwrap();
+        assert!(!r.enabled);
+        g.motors(Mode::Idle, [0.; 4]);
+    }
+    assert!(g.update(0, None, true).is_none());
+}
