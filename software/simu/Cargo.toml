@@ -1,0 +1,9 @@
+[package]
+name = "simu"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Simulateur du drone : physique, capteurs, pannes, scénarios, aide et campagnes de vols."
+
+[dependencies]
+controle = { path = "../vol" }

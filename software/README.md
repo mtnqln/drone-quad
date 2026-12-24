@@ -28,3 +28,4 @@ et un accéléromètre. Aucune IA embarquée en V1. En simulation, l’IA propos
 des consignes et le pilote garde la priorité. Aucun matériel validé pour le vol.
 
 Le [port IA](port/README.md) reçoit les commandes d'une future IA, dans n'importe quel langage.
+Le [simulateur Rust](simu/README.md) fait voler ce noyau des milliers de fois et liste ses défauts connus.
