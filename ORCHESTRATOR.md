@@ -29,6 +29,24 @@ gh issue comment N --body "Taken by codex, branch software/topic."
 gh issue edit N --remove-label ready --add-label "in progress"
 ```
 
+## One issue, one agent, one pull request
+The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). Each issue gives the goal, the only folders to write in, the steps, the end condition and what blocks it. The label says who can take it: `agent: helper` (DeepSeek, Mistral), `agent: medium` (Gemini), `agent: strong` (codex, Claude).
+
+1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
+2. **Claim** each one, lock its folders, create its worktree and its branch.
+3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
+   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. Easy parts go to a helper (copy of the helper section). Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step if you can, never push or merge. Too big or blocked? Stop and say how to split it. Final answer: what is done, checks run with results, doubts, 15 lines at most.
+4. **Review and test** the result, then open the pull request with `Closes #N` and merge it after CI.
+5. **Unblock** what was waiting: replace `blocked` with `ready` when every blocker is closed. Update the roadmap, then take the next issue.
+
+A new idea or a problem found on the way becomes a new issue, never an extra in the same pull request. Issues marked `needs human` wait for the user.
+
+```bash
+# blocked issues whose blockers are all closed
+gh issue list -L 200 --label blocked --json number,body --jq '.[]|"\(.number) \(.body|capture("Blocked by:\\*\\* (?<b>[^\n]*)").b)"' \
+  | while read -r n b; do o=0; for d in $(grep -oE '[0-9]+' <<<"$b"); do [ "$(gh issue view $d --json state --jq .state)" = OPEN ] && o=1; done; [ $o = 0 ] && echo "ready: #$n"; done
+```
+
 ## Split work according to limits
 Check before each launch and at the end of each task:
 
