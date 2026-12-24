@@ -39,5 +39,5 @@ class Example(unittest.TestCase):
     def test_thin_wall_is_rejected(self):
         r=run.bench(BENCH/'examples/bad_thin_wall.py',say=lambda s:None)
         self.assertFalse(r['accepted']); self.assertEqual([(f['test'],f['name']) for f in r['failures']],[('print','frame: smallest wall')])
-        self.assertIn('0.30 mm',r['failures'][0]['detail']); self.assertIn('ESTIMATE',(Path(r['out'])/'report.md').read_text())
+        self.assertIn('0.3 mm',r['failures'][0]['detail']); self.assertIn('ESTIMATE',(Path(r['out'])/'report.md').read_text())
 if __name__=='__main__': unittest.main()
