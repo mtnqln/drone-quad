@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 24 December 2026, 18:55
+**Last update:** 24 December 2026, 19:05
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -15,24 +15,25 @@ That sentence is the approval to start the wave below. Do this:
 ## Open work to finish first
 | Work | State | Next step |
 |---|---|---|
-| Flight defects, #23 | codex's work is on branch `software/defauts-vol`, tests pass, **not merged**: a gyro bias now tilts the drone without limit | follow the 4 next steps in the last comment of #23. Best agent: codex |
+| Firmware part 1, #27: i-BUS, DShot, IMU driver, arming, no board needed | a Claude Code agent works in worktree `drivers`, branch `software/drivers`, one local commit per finished module | if it stopped: `git log origin/main..software/drivers`, finish the missing modules, review, merge |
 
 ## Next wave
 These tasks do not touch the same files.
 
 | Agent | Task | Folder | Condition |
 |---|---|---|---|
-| codex | Firmware, #27: start with the parts that need no board (i-BUS, DShot frames, IMU driver, scheduler) | new crate `software/firmware/` | #23 merged |
-| agy, Gemini | ESC note, #34, then translate electronics, #30. Brief: `build/orchestration/elec-en.txt` | `electronique/` and its interfaces | none |
-| agy, Claude model | Translate the chassis documents, #30 | `chassis/` | none |
+| codex | Firmware part 2, #27: boot, clocks, 8 kHz timer, pins, watchdog, CPU load. It compiles without the board, but only the board proves it | new crate `software/firmware/` | part 1 merged |
 | Claude Code | Software tests in CI, #32, and the ESC message, #33 | `.github/`, `outils/` | the user approves both PRs |
+| agy, Gemini | Translate `software/` documents, #30. It is good and cheap at this: about 1 to 6 % of its 5 h quota per part | `software/**/*.md` | no other agent in `software/` |
+| agy, Claude model | Review the firmware PR, read only | none | part 1 or 2 open |
 
-Later: translate `software/` and `partage/` (#30), remove the old Python code (#31).
+Later: French comments in the CAD code (needs a rebuild to prove identical parts), `partage/decisions/`, `AGENTS.md` and `ORCHESTRATOR.md` (#30).
 
 ## Waiting for the user
 - Print the small drone. Advice given: buy the motors first, measure one, print a single mount as a test.
 - Choose the small drone motors, #25. Advice given: Velox V2306. An agent must first confirm its diameter (29 mm max).
-- Approve the removal of the Python code, #31, once #23 is merged.
+- Approve the removal of the old Python code, #31. #23 is merged, so nothing blocks it.
+- Measure the air drag once the drones are built, #43. The attitude estimate depends on it.
 - Choose the link between the AI and the drone, #29. Not urgent.
 
 ## Decisions already made by the user
@@ -51,6 +52,7 @@ Later: translate `software/` and `partage/` (#30), remove the old Python code (#
 - A chassis value can make the simulator files stale. Regenerate them with the two scripts in `software/simu/reference/`.
 - A CAD file edited after the last build needs a new build before publishing.
 - agy stops when its quota runs out and loses the current step. Give it short tasks and check its files.
+- Read the Claude Code quota with `claude -p "/usage"`. The user wants everything saved and stopped when 15 to 20 % is left: run a background check that ends at 80 % used.
 
 ## Keep this file useful
 Update it after each merge, before a break and when a quota runs low. Replace old lines instead of adding a history: Git keeps it. 80 lines at most, no secrets, no personal data.
