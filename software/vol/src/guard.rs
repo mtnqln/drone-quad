@@ -62,8 +62,8 @@ pub struct Decision {
 pub struct Guard {
     mode: Mode,
     previous: Option<[f32; 3]>,
-    repeats: u16,
-    lost_ticks: u32,
+    repeats: u32,
+    perte_us: u32,
 }
 
 impl Guard {
@@ -80,13 +80,23 @@ impl Guard {
     }
     /// Chaque appel représente exactement un pas simulé.
     pub fn step(&mut self, input: Input) -> Decision {
-        self.at::<HZ>(input, input.radio_valide(), input.valid_imu())
+        self.at(
+            input,
+            input.radio_valide(),
+            input.valid_imu(),
+            0.25,
+            2500,
+            2500,
+        )
     }
-    pub(crate) fn at<const F: u32>(
+    pub(crate) fn at(
         &mut self,
         input: Input,
         radio: Option<Request>,
         imu_valide: bool,
+        gaz_descente: f32,
+        dt_us: u32,
+        periode: u32,
     ) -> Decision {
         use Mode::*;
         if !imu_valide {
@@ -103,20 +113,23 @@ impl Guard {
             return self.inactive(Idle);
         }
         self.repeats = if self.previous == Some(input.gyro) {
-            self.repeats.saturating_add(1)
+            self.repeats.saturating_add(dt_us)
         } else {
-            1
+            periode
         };
         self.previous = Some(input.gyro);
         // 50 ms de mesures identiques, soit 20 pas à 400 Hz comme vol/securite.py.
-        if u32::from(self.repeats) >= F / 20 {
+        if self.repeats >= 50_000 {
             return self.inactive(Stop);
         }
         let Some(pilot) = radio else {
-            if self.lost_ticks >= 3 * F {
+            if self.mode == Descent {
+                self.perte_us += dt_us;
+            }
+            if self.perte_us >= 3_000_000 {
                 return self.inactive(Cut);
             }
-            self.lost_ticks += 1;
+
             self.mode = Descent;
             return Decision {
                 mode: Descent,
@@ -125,11 +138,11 @@ impl Guard {
                     age_us: 0,
                     enabled: true,
                     axes: [0.; 3],
-                    throttle: 0.25,
+                    throttle: gaz_descente,
                 }),
             };
         };
-        self.lost_ticks = 0;
+        self.perte_us = 0;
         self.mode = Pilot;
         let [x, y, z] = pilot.axes;
         let neutral = x.abs() <= 0.04 && y.abs() <= 0.04 && z.abs() <= 0.08;

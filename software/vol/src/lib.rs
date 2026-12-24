@@ -15,6 +15,7 @@ pub mod frames;
 pub mod guard;
 pub mod gyro;
 pub mod notch;
+mod observer;
 pub mod rate;
 
 use notch::RpmNotch;

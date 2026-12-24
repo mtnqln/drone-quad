@@ -83,7 +83,9 @@ impl Cascade {
             let derivative = self
                 .previous
                 .map_or(0., |prev| (gyro[axis] - prev[axis]) * hz);
-            effort[axis] = kp * error + ki * i[axis] - kd * derivative;
+            // Limiter la contribution des pics de vibration sans ajouter de retard.
+            // Seuil de simulation vérifié par la campagne et le banc de phase.
+            effort[axis] = kp * error + ki * i[axis] - (kd * derivative).clamp(-0.065, 0.065);
         }
         let result = mix(throttle, effort)?;
         self.previous = Some(gyro);

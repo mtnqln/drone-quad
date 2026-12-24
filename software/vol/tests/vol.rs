@@ -4,6 +4,8 @@ use controle::{
 };
 fn profil() -> Profil {
     Profil {
+        gaz_descente: 0.25,
+        drag: 0.13,
         angles: [0.; 3],
         frequence: 45.,
         bande: Some([60., 90.]),
@@ -34,7 +36,7 @@ fn pannes() {
         assert_eq!(v.pas(m(0), Some(r()), None).mode, Mode::Pilot);
         let mut x = m(125);
         match k {
-            0 => x = m(126),
+            0 => x = m(124),
             1 => x.imu_us = 0,
             _ => x.accel[1] = f32::NAN,
         }
@@ -176,15 +178,15 @@ fn capteur_lent_accepte() {
         assert_eq!(v.pas(x, Some(r()), None).mode, Mode::Pilot);
     }
 }
-fn redressement<const F: u32>() -> f32 {
+fn at_rest<const F: u32>(start: f32, seconds: u64) -> f32 {
     let mut v = Vol::<F>::initialiser(Profil {
-        angles: [0.2, 0., 0.],
+        angles: [start, 0., 0.],
         bande: None,
         ..profil()
     })
     .unwrap();
     let mut angle = 0.;
-    for i in 0..u64::from(F) {
+    for i in 0..u64::from(F) * seconds {
         let mut x = m(i * 1_000_000 / u64::from(F));
         x.gyro = [(i % 2) as f32 * 1e-6; 3];
         x.rpm = None;
@@ -193,21 +195,134 @@ fn redressement<const F: u32>() -> f32 {
     angle
 }
 #[test]
-fn attitude_identique_a_toute_cadence() {
-    // L'accéléromètre corrige avec une constante de 2 s : 0,2 · exp(-1/2) après 1 s.
-    let attendu = 0.2 * (-0.5_f32).exp();
-    for angle in [
-        redressement::<400>(),
-        redressement::<1000>(),
-        redressement::<2000>(),
-        redressement::<4000>(),
-        redressement::<8000>(),
-    ] {
+fn same_attitude_at_every_rate() {
+    // A flat accelerometer slowly brings a wrong start angle back to zero.
+    for start in [0.2, 0.05] {
+        let expected = at_rest::<400>(start, 1);
         assert!(
-            (angle - attendu).abs() < 2e-4,
-            "{angle} au lieu de {attendu}"
+            (0.3 * start..0.98 * start).contains(&expected),
+            "{expected}"
         );
+        for angle in [
+            at_rest::<1000>(start, 1),
+            at_rest::<2000>(start, 1),
+            at_rest::<4000>(start, 1),
+            at_rest::<8000>(start, 1),
+        ] {
+            assert!((angle - expected).abs() < 2e-4, "{angle} not {expected}");
+        }
+        let end = at_rest::<400>(start, 60);
+        assert!(end.abs() < 2e-3, "{end}");
     }
+}
+/// Rest on the ground, constant bias. Gives the last output.
+fn biased(bias: [f32; 3], armed: bool, seconds: u64) -> Sortie {
+    let mut v = Vol::<400>::initialiser(Profil {
+        bande: None,
+        ..profil()
+    })
+    .unwrap();
+    let mut radio = r();
+    radio.enabled = armed;
+    let mut last = None;
+    for i in 0..400 * seconds {
+        let mut x = m(i * 2500);
+        x.gyro = bias.map(|b| b + (i % 2) as f32 * 1e-6);
+        x.rpm = None;
+        last = Some(v.pas(x, Some(radio), None));
+    }
+    last.unwrap()
+}
+#[test]
+fn bias_learned_before_arming() {
+    for armed in [false, true] {
+        let s = biased([0.01, -0.008, 0.005], armed, 60);
+        assert_eq!(s.mode, if armed { Mode::Pilot } else { Mode::Idle });
+        assert!(s.gyro[0].abs() < 2e-4 && s.gyro[1].abs() < 2e-4);
+        assert!(s.angles[0].abs() < 2e-3 && s.angles[1].abs() < 2e-3);
+        // The yaw bias cannot be seen: it stays in the output.
+        assert!((s.gyro[2] - 0.005).abs() < 1e-5);
+    }
+}
+#[test]
+fn learned_bias_is_bounded() {
+    // 0.02 rad/s at most is learned, so the rest of a larger bias stays in the output.
+    let s = biased([0.03, -0.03, 0.], true, 120);
+    assert!((s.gyro[0] - 0.01).abs() < 1e-4, "{:?}", s.gyro);
+    assert!((s.gyro[1] + 0.01).abs() < 1e-4, "{:?}", s.gyro);
+}
+#[test]
+fn shock_barely_moves_the_estimate() {
+    let mut v = Vol::<400>::initialiser(Profil {
+        bande: None,
+        ..profil()
+    })
+    .unwrap();
+    let mut worst = 0_f32;
+    for i in 0..4000 {
+        let mut x = m(i * 2500);
+        x.gyro = [(i % 2) as f32 * 1e-6; 3];
+        x.rpm = None;
+        if (400..408).contains(&i) {
+            x.accel = [100., -100., 100.];
+        }
+        let a = v.pas(x, Some(r()), None).angles;
+        worst = worst.max(a[0].abs()).max(a[1].abs());
+    }
+    assert!((1e-4..0.06).contains(&worst), "{worst}");
+}
+#[test]
+fn held_measurement_counts_once() {
+    // One acceleration out of two ticks, against a new one with half the time constant weight.
+    let run = |held: bool| {
+        let mut v = Vol::<400>::initialiser(Profil {
+            bande: None,
+            ..profil()
+        })
+        .unwrap();
+        let mut a = 0.;
+        for i in 0..40 {
+            let mut x = m(i * 2500);
+            x.rpm = None;
+            x.gyro = [(i / 2 % 2) as f32 * 1e-6; 3];
+            x.accel = [0., 0.05, 9.81];
+            if held {
+                x.imu_us = i / 2 * 5000;
+            }
+            a = v.pas(x, Some(r()), None).angles[0];
+        }
+        a
+    };
+    let (new, held) = (run(false), run(true));
+    assert!(held > 0. && held < 0.8 * new, "{held} {new}");
+}
+#[test]
+fn invalid_drag() {
+    for drag in [0., -0.1, 1.1, f32::NAN, f32::INFINITY] {
+        assert!(Vol::<400>::initialiser(Profil { drag, ..profil() }).is_none());
+    }
+}
+#[test]
+fn bad_imu_on_the_ground_does_not_lock() {
+    // Disarmed, a bad sample that is held, then a missed tick, must not need a restart.
+    let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+    let mut off = r();
+    off.enabled = false;
+    for (t, date, bad) in [
+        (0, 0, false),
+        (125, 125, true),
+        (250, 125, true),
+        (625, 625, false),
+        (750, 750, false),
+    ] {
+        let mut x = m(t);
+        x.imu_us = date;
+        if bad {
+            x.gyro = [f32::NAN; 3];
+        }
+        assert_eq!(v.pas(x, Some(off), None).mode, Mode::Idle, "{t}");
+    }
+    assert_eq!(v.pas(m(875), Some(r()), None).mode, Mode::Pilot);
 }
 #[test]
 fn regime_perdu_sans_a_coup() {
@@ -226,5 +341,67 @@ fn regime_perdu_sans_a_coup() {
                 s.gyro
             );
         }
+    }
+}
+#[test]
+fn retard_borne() {
+    for (top, date, mode) in [
+        (250, 200, Mode::Pilot),
+        (2625, 125, Mode::Pilot),
+        (2626, 2626, Mode::Stop),
+        (2625, 124, Mode::Stop),
+        (250, 251, Mode::Stop),
+        (0, 0, Mode::Stop),
+    ] {
+        let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+        v.pas(m(0), Some(r()), None);
+        let mut x = m(top);
+        x.imu_us = date;
+        assert_eq!(v.pas(x, Some(r()), None).mode, mode, "{top} {date}");
+    }
+}
+#[test]
+fn maintien_sans_redater() {
+    let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+    for i in 0..=21 {
+        let mut x = m(0);
+        x.temps_us = i * 125;
+        assert_eq!(
+            v.pas(x, Some(r()), None).mode,
+            if i <= 20 { Mode::Pilot } else { Mode::Stop }
+        );
+    }
+}
+#[test]
+fn pas_manques() {
+    let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+    for i in 0..400 {
+        let mut x = m(i * 2500);
+        x.gyro = [0., 0., 1. + (i % 2) as f32 * 0.0001];
+        x.rpm = None;
+        let s = v.pas(x, Some(r()), None);
+        assert_eq!(s.mode, Mode::Pilot);
+        if i == 399 {
+            assert!((s.angles[2] - 1.).abs() < 0.02);
+        }
+    }
+}
+#[test]
+fn coupure_sur_temps_ecoule() {
+    let mut v = Vol::<1000>::initialiser(profil()).unwrap();
+    v.pas(m(0), Some(r()), None);
+    for i in 1..=1001 {
+        let s = v.pas(m(i * 3000), None, None);
+        assert_eq!(s.mode, if i == 1001 { Mode::Cut } else { Mode::Descent });
+    }
+}
+#[test]
+fn gaz_invalides() {
+    for gaz_descente in [0., 1., -0.1, f32::NAN, f32::INFINITY] {
+        assert!(Vol::<400>::initialiser(Profil {
+            gaz_descente,
+            ..profil()
+        })
+        .is_none());
     }
 }

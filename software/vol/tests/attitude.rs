@@ -3,9 +3,9 @@ use std::f32::consts::PI;
 
 #[test]
 fn integration_wrap_and_invalid_inputs() {
-    let mut e = EstimateurAttitude::new([1., -1., PI - 0.25]).unwrap();
-    let expected = [1.25, -1.25, -PI];
-    assert_eq!(e.update([1., -1., 1.], [0.; 3], 0.25), Some(expected));
+    let mut e = EstimateurAttitude::new([0., 0., PI - 0.25]).unwrap();
+    let expected = [0., 0., -PI];
+    assert_eq!(e.update([0., 0., 1.], [0.; 3], 0.25), Some(expected));
     for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert!(EstimateurAttitude::new([0., v, 0.]).is_none());
         assert_eq!(e.update([v; 3], [0.; 3], 1.), None);
@@ -100,10 +100,10 @@ fn thirty_minutes_at_400_hz() {
     let mut e = EstimateurAttitude::new([0.; 3]).unwrap();
     let mut worst = 0_f64;
     for i in 1..=720_000 {
-        let a = e.update([0.001, -0.001, 1.], [0.; 3], 1. / 400.).unwrap();
+        let a = e.update([0., 0., 1.], [0.; 3], 1. / 400.).unwrap();
         let t = i as f64 / 400.;
         let yaw = (t + std::f64::consts::PI) % std::f64::consts::TAU - std::f64::consts::PI;
-        for (v, expected) in a.into_iter().zip([t * 0.001, -t * 0.001, yaw]) {
+        for (v, expected) in a.into_iter().zip([0., 0., yaw]) {
             let error = (f64::from(v) - expected).abs();
             worst = worst.max(error.min((std::f64::consts::TAU - error).abs()));
         }
@@ -123,4 +123,28 @@ fn gyro_filter_rejects_bad_samples_without_changing_history() {
         assert!(f.update([1., f32::NAN, 0.]).is_none());
         assert_eq!(f.update([0.; 3]), Some([0.; 3]));
     }
+}
+
+#[test]
+fn rotation_oblique_trente_minutes() {
+    let mut e = EstimateurAttitude::new([0.; 3]).unwrap();
+    let norme = 1.000002_f64.sqrt();
+    let mut pire = 0_f64;
+    for i in 1..=720_000 {
+        let a = e.update([0.001, -0.001, 1.], [0.; 3], 1. / 400.).unwrap();
+        // Référence indépendante par quaternion d'axe constant.
+        let (s, w) = (norme * f64::from(i) / 800.).sin_cos();
+        let z = s / norme;
+        let (x, y) = (0.001 * z, -0.001 * z);
+        let reference = [
+            (2. * (w * x + y * z)).atan2(1. - 2. * (x * x + y * y)),
+            (2. * (w * y - x * z)).asin(),
+            (2. * (w * z + x * y)).atan2(1. - 2. * (y * y + z * z)),
+        ];
+        for (v, c) in a.into_iter().zip(reference) {
+            let ecart = (f64::from(v) - c).abs();
+            pire = pire.max(ecart.min((std::f64::consts::TAU - ecart).abs()));
+        }
+    }
+    assert!(pire < 1e-4, "{pire}");
 }

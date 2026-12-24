@@ -30,6 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Fréquence et trois angles attendus".into());
     };
     let mut vol = Vol::<HZ>::initialiser(Profil {
+        gaz_descente: 0.25,
+        drag: 0.13,
         frequence: freq,
         angles: [x, y, z],
         bande: None,

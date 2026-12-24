@@ -2,7 +2,6 @@
 use crate::{params::ParamsDrone, V3, V4};
 use controle::{
     guard::{self, Request},
-    notch::RpmNotch,
     Profil, Vol,
 };
 
@@ -68,23 +67,31 @@ impl Controleur for Fixe {
 /// Le noyau embarqué (`software/vol`), en f32, à `F` tours par seconde.
 pub struct Noyau<const F: u32>(Vol<F>);
 
-/// Bande du filtre de régime : celle du banc pour le grand drone, la plage estimée pour le
-/// petit, comme `./software/drone`. Aucune si elle dépasse la moitié de la cadence.
+/// Le régime varie comme la racine de la poussée. Plage de gaz de l'aide.
+/// On désactive le suivi si la plage franchit Nyquist.
 pub fn bande_regime(p: &ParamsDrone, hz: u32) -> Option<[f32; 2]> {
-    let plage = p.rotation_stationnaire_hz.map(|x| x as f32);
-    let [a, b] = RpmNotch::DEFAULT_HZ;
-    let bande = if a <= plage[0] && plage[1] <= b {
-        [a, b]
-    } else {
-        plage
-    };
+    let [a, b] = p.rotation_stationnaire_hz;
+    let eq = p.commande_equilibre();
+    let bande = [
+        (a * (0.15 / eq).sqrt()) as f32,
+        (b * (0.75 / eq).sqrt()) as f32,
+    ];
     (bande[1] < hz as f32 * 0.5).then_some(bande)
 }
 
 impl<const F: u32> Noyau<F> {
     pub fn new(p: &ParamsDrone, angles: V3) -> Option<Self> {
+        Self::avec_descente(
+            p,
+            angles,
+            if p.nom == "grand-drone" { 0.746 } else { 0.744 },
+        )
+    }
+    pub fn avec_descente(p: &ParamsDrone, angles: V3, fraction: f64) -> Option<Self> {
         Vol::initialiser(Profil {
+            gaz_descente: (p.commande_equilibre() * fraction) as f32,
             angles: angles.map(|x| x as f32),
+            drag: (p.trainee_lineaire_n_s_m / p.masse_totale_kg) as f32,
             frequence: p.filtre_coupe_bande_hz as f32,
             bande: bande_regime(p, F),
         })

@@ -82,6 +82,7 @@ fn lancer_campagne(vols: usize, base: u64) -> bool {
     for p in TOUS {
         for hz in CADENCES {
             let debut = Instant::now();
+            ok &= simu::campagne::incidents_temps(p, hz);
             let r = campagne(p, hz, base, vols, fils);
             let duree = debut.elapsed().as_secs_f64();
             let echecs: Vec<_> = r.iter().filter(|r| r.echec.is_some()).collect();
@@ -91,6 +92,12 @@ fn lancer_campagne(vols: usize, base: u64) -> bool {
                 p.nom,
                 echecs.len()
             );
+            let montee = r
+                .iter()
+                .filter_map(|r| r.bilan.ok())
+                .map(|b| b.montee_sans_radio)
+                .fold(0., f64::max);
+            println!("    Gain transitoire maximal en descente {montee:.4} m");
             // Une ligne par couple incident et échec : aucun type d'échec n'en cache un autre.
             for i in INCIDENTS {
                 let mut reste: Vec<_> = echecs.iter().filter(|r| r.incident == i).collect();

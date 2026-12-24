@@ -32,6 +32,8 @@ fn main() {
 }
 fn essai<const F: u32>(bande: Option<[f32; 2]>) {
     let mut v = Vol::<F>::initialiser(Profil {
+        gaz_descente: 0.25,
+        drag: 0.13,
         angles: [0.; 3],
         frequence: 45.,
         bande,

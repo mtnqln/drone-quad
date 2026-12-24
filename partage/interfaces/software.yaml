@@ -1,6 +1,6 @@
 # Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
 partie: software
-version: 1.1.0
+version: 1.3.0
 maj: 2026-12-24
 resume: Noyau Rust en simulation uniquement, sans pilote matériel ni IA embarquée.
 specs:
@@ -11,10 +11,14 @@ specs:
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "software/README.md"}
     pile_logicielle: {valeur: "Rust", unite: "-", statut: exigence, source: "partage/decisions/0003-controle-rust.md", note: "Rust demandé, no_std retenu pour le noyau"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
-    filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "modèle Python, point de départ à confirmer"}
-    filtre_dynamique_regime: {valeur: "suivi_rpm_60_90_hz", unite: "-", statut: hypothese, source: "software/vol/src/notch.rs", note: "Simulation Rust, régime mécanique synthétique. Télémétrie réelle en attente."}
-    timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Simulation Python uniquement, passage en descente contrôlée puis coupure moteurs"}
-    strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Simulation Python uniquement, coupure immédiate sur défaut IMU critique"}
+    filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "simulation Rust, point de départ à confirmer"}
+    filtre_dynamique_regime: {valeur: "suivi_rpm_43.28_117.32_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Bande arrondie, désactivée si elle atteint la moitié de la cadence. Régime synthétique."}
+    gaz_descente: {valeur: 0.2601675, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Fraction de poussée en simulation, coupure après 3 s. Impact non maîtrisé."}
+    drag_over_mass: {valeur: 0.1344, unite: "1/s", statut: hypothese, source: "software/simu/src/params_generes.rs", note: "Linear drag / mass, used by the tilt estimate. Never measured."}
+    gyro_bias_max: {valeur: 0.02, unite: rad/s, statut: hypothese, source: "software/vol/src/observer.rs", note: "Largest roll and pitch bias that the kernel can learn. Yaw bias is not observable."}
+    retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "Âge IMU ou retard supplémentaire du top. À confirmer sur banc."}
+    timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Simulation Rust, gaz fixes par drone puis coupure moteurs"}
+    strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Simulation Rust, coupure immédiate sur défaut IMU critique"}
   ia:
     port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI testée en simulation uniquement, transport à définir"}
     ordinateurs: {valeur: 0, unite: "-", statut: hypothese, source: "software/README.md"}
