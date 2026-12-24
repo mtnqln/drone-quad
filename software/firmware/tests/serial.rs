@@ -5,7 +5,9 @@ use firmware::{
     board::{FLASH_PINS, PINS, USB_AF, USB_PINS},
     console::{Console, RESTART},
     sectors::Sectors,
-    serial::{can_serve, device_mode_forced, motor_pins_free, Port, Text, FINISH_US, OUT, PACKET, TRIES},
+    serial::{
+        can_serve, device_mode_forced, motor_pins_free, Port, Text, FINISH_US, OUT, PACKET, TRIES,
+    },
     setup::Refusal,
     *,
 };
@@ -163,7 +165,10 @@ fn a_long_answer_leaves_in_packets_and_the_next_line_waits() {
     b.steps(false, 100);
     let all = String::from_utf8(b.usb.seen.clone()).unwrap();
     let (list, rest) = all.split_at(all.rfind("arm = 5\n").unwrap());
-    assert!(list.starts_with("roll = ") && list.contains("Type list"), "{list}");
+    assert!(
+        list.starts_with("roll = ") && list.contains("Type list"),
+        "{list}"
+    );
     assert!(rest.starts_with("arm = 5\n") && !rest.contains("roll ="));
 }
 
@@ -175,7 +180,11 @@ fn nothing_touches_usb_while_armed() {
     b.usb.calls.clear();
     b.text
         .step(true, false, &mut b.usb, &mut b.console, &mut b.flash);
-    assert_eq!(b.usb.calls, ["connect"], "disconnect even without time left");
+    assert_eq!(
+        b.usb.calls,
+        ["connect"],
+        "disconnect even without time left"
+    );
     assert!(!b.usb.connected);
     for _ in 0..10_000 {
         assert!(!b.step(true));
@@ -253,7 +262,10 @@ fn a_computer_that_never_reads_only_blocks_the_text() {
     b.usb.reading = true;
     b.steps(false, 100);
     let seen = String::from_utf8(std::mem::take(&mut b.usb.seen)).unwrap();
-    assert!(seen.starts_with("roll = ") && seen.contains("Changed."), "{seen}");
+    assert!(
+        seen.starts_with("roll = ") && seen.contains("Changed."),
+        "{seen}"
+    );
     assert_eq!(b.max_tilt(), "max_tilt = 20");
 }
 
@@ -389,7 +401,10 @@ fn the_longest_answer_and_the_restart_text_fit() {
     b.usb.reading = true;
     assert!(b.text.finish(&mut b.usb, || 0));
     let seen = String::from_utf8(b.usb.seen.clone()).unwrap();
-    assert!(seen.starts_with("roll = ") && seen.ends_with(RESTART), "{seen}");
+    assert!(
+        seen.starts_with("roll = ") && seen.ends_with(RESTART),
+        "{seen}"
+    );
     assert!(seen.len() <= OUT);
 }
 
@@ -418,9 +433,7 @@ fn usb_has_its_own_pins_and_leaves_the_motor_pins_alone() {
     }
     // PA8 is SOF, PA9 is VBUS sensing and PA10 is ID of the USB core; all three are motor pads.
     assert!(
-        PINS[..4].contains(&(0, 8))
-            && PINS[..4].contains(&(0, 9))
-            && PINS[..4].contains(&(0, 10))
+        PINS[..4].contains(&(0, 8)) && PINS[..4].contains(&(0, 9)) && PINS[..4].contains(&(0, 10))
     );
     let novbussens = 1 << 21;
     let pwrdwn = 1 << 16;
@@ -475,6 +488,8 @@ fn finish_handles_microsecond_rollover() {
 fn a_panic_drives_the_motor_pads_low() {
     let hw = include_str!("../src/hw/mod.rs");
     assert!(hw.contains("fn panic(_: &core::panic::PanicInfo) -> ! {\n    halt()\n}"));
-    assert!(hw.contains("pub fn halt() -> ! {\n    cortex_m::interrupt::disable();\n    inactive();"));
+    assert!(
+        hw.contains("pub fn halt() -> ! {\n    cortex_m::interrupt::disable();\n    inactive();")
+    );
     assert!(hw.contains("for &p in &PINS[..4] {\n        level(p, false);\n        mode(p, 1)"));
 }

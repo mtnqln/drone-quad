@@ -98,8 +98,7 @@ impl Usb {
         OTG_GLOBAL.field(GCCFG, 0xf << 18, 1 << 21);
         // Force device mode (FDMOD 30 = 1) and clear FHMOD (29), HNPCAP (9), SRPCAP (8).
         OTG_GLOBAL.field(GUSBCFG, 1 << 29 | 1 << 9 | 1 << 8, 1 << 30);
-        if !motor_pins_free(OTG_GLOBAL.read(GCCFG))
-            || !device_mode_forced(OTG_GLOBAL.read(GUSBCFG))
+        if !motor_pins_free(OTG_GLOBAL.read(GCCFG)) || !device_mode_forced(OTG_GLOBAL.read(GUSBCFG))
         {
             return None;
         }

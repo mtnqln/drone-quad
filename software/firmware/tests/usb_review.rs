@@ -98,8 +98,13 @@ impl ReviewBench {
         }
     }
     fn step(&mut self, armed: bool) -> bool {
-        self.text
-            .step(armed, true, &mut self.usb, &mut self.console, &mut self.flash)
+        self.text.step(
+            armed,
+            true,
+            &mut self.usb,
+            &mut self.console,
+            &mut self.flash,
+        )
     }
     fn steps(&mut self, armed: bool, n: usize) -> usize {
         (0..n).filter(|_| self.step(armed)).count()
@@ -154,7 +159,12 @@ fn bytes_sent_without_dtr_never_run_when_dtr_rises() {
     assert_eq!(b.steps(false, 10), 0);
     assert!(b.usb.seen.is_empty());
     b.usb.dtr = true;
-    assert_eq!(b.steps(false, 20), 0, "queued no-DTR command ran: {:?}", b.usb.seen);
+    assert_eq!(
+        b.steps(false, 20),
+        0,
+        "queued no-DTR command ran: {:?}",
+        b.usb.seen
+    );
     assert!(b.usb.seen.is_empty());
     assert_eq!(b.max_tilt(), "max_tilt = 50");
 }
@@ -303,12 +313,18 @@ fn damaged_sector_save_refusal_answer_matches_restart() {
         if !protected {
             assert!(after[0].contains("must be checked"), "{after:?}");
         }
-        assert!(answer.starts_with("Error: The memory did not save"), "{answer}");
+        assert!(
+            answer.starts_with("Error: The memory did not save"),
+            "{answer}"
+        );
         assert!(
             !answer.contains("Type save to try again."),
             "contradicts restart: {answer}"
         );
-        assert!(answer.contains("lost") && answer.ends_with(RESTART), "{answer}");
+        assert!(
+            answer.contains("lost") && answer.ends_with(RESTART),
+            "{answer}"
+        );
     }
 }
 
@@ -415,12 +431,18 @@ fn ground_overrun_recovers_after_single_miss_but_periodic_overruns_block_arming(
         }
         assert!(tick(&mut fc, 2 * PERIOD, false).is_none());
     }
-    assert!(tick(&mut fc, PERIOD, true).is_none(), "must not arm after periodic overruns");
+    assert!(
+        tick(&mut fc, PERIOD, true).is_none(),
+        "must not arm after periodic overruns"
+    );
     // Once overruns stop, 1.1 s (8800+ ticks) of clean disarmed slots lets it arm normally.
     for _ in 0..9000 {
         assert!(tick(&mut fc, PERIOD, false).is_none());
     }
-    assert!(tick(&mut fc, PERIOD, true).is_some(), "single overrun must not lock drone");
+    assert!(
+        tick(&mut fc, PERIOD, true).is_some(),
+        "single overrun must not lock drone"
+    );
 }
 
 /// Q7 & Q8: CR, LF, and CR LF all run one command cleanly, and README example commands work.
@@ -437,9 +459,3 @@ fn line_endings_and_readme_commands_work() {
         .starts_with("Changed."));
     assert!(b.say("reset\n").starts_with("Back to the defaults."));
 }
-
-
-
-
-
-

@@ -96,7 +96,9 @@ impl Console {
                 self.answer,
                 "Error: The memory did not save the settings. Unsaved changes are lost. After restart, check list, redo changes, confirm and save. If it fails again, do not fly."
             );
-        } else if directions(&next).contains(&true) && directions(&next) != directions(&self.settings) {
+        } else if directions(&next).contains(&true)
+            && directions(&next) != directions(&self.settings)
+        {
             self.answer.len = 0;
             result = writeln!(
                 self.answer,
