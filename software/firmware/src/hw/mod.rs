@@ -2,6 +2,7 @@
 //! Only USART2 has an IRQ owner. Fault handlers never return.
 use firmware::{board::*, *};
 use stm32f4::stm32f405 as chip;
+pub mod flash;
 mod inputs;
 pub use inputs::{lost, receive, start_rx, Adc, Spi};
 #[cfg(feature = "motors")]
@@ -106,15 +107,15 @@ pub fn cycles() -> u32 {
 }
 pub fn shorten_watchdog() -> Option<()> {
     WD.write(0, 0x5555);
-    WD.write(8, 31); // nominal 4 ms with 32 kHz LSI, not verified
+    WD.write(8, WATCHDOG_RELOAD);
     WD.wait(12, 3, 0, 100_000)
 }
 pub fn feed() {
     WD.write(0, 0xaaaa)
 }
 // Debugger snapshots. Only main writes, no Rust readers.
-static mut STATS: [u32; 6] = [0; 6];
-pub fn publish(load: &Load, raw: [u16; 2]) {
+static mut STATS: [u32; 9] = [0; 9];
+pub fn publish(load: &Load, raw: [u16; 2], fifo: u32, dropped: u32, log_state: u32) {
     unsafe {
         core::ptr::addr_of_mut!(STATS).write_volatile([
             load.max,
@@ -123,6 +124,9 @@ pub fn publish(load: &Load, raw: [u16; 2]) {
             raw[1].into(),
             0,
             lost(),
+            fifo,
+            dropped,
+            log_state,
         ])
     }
 }

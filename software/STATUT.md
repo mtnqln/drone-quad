@@ -43,3 +43,5 @@ flights per drone. The campaign passed 2000 flights per drone and rate.
 See [reproduction steps](vol/README.md#estimate-one-8-khz-tick-on-cortex-m4f).
 Large-angle reduction can still reach software division. Next, check
 that path and measure full firmware timing on a board without propellers.
+
+**Issues 122 and 62, both drones** — PC tests cover DShot FIFO handling, late flight ticks and the 200 Hz [firmware log](firmware/README.md). The SPI2 pins come from the public pin map. Next, check watchdog timing, DMA and flash recovery without propellers.

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod board;
 pub mod profile;
+pub mod records;
 use drivers::icm42688::Sample;
 pub const PLL_M: u32 = board::HSE / 1_000_000;
 pub const PLL_N: u32 = 336;
@@ -166,6 +167,19 @@ pub fn complete(flags: u32, control: u32, left: u32) -> bool {
     flags & 0xb40 == 0x800 && control & 1 == 0 && left == 0
 }
 
+pub const WATCHDOG_RELOAD: u32 = 33;
+
+pub fn tx_ok(flags: u32, control: u32, left: u32, finished: bool, fifo: &mut u32) -> bool {
+    if finished && flags & 0x40 != 0 {
+        *fifo = fifo.saturating_add(1);
+    }
+    if finished {
+        complete(flags & !0x40, control, left)
+    } else {
+        flags & 0x300 == 0 && control & 1 == 0 && left == 0
+    }
+}
+
 use controle::{guard::Mode, Mesures, Profil, Vol};
 use drivers::{
     arming::{Gate, State},
@@ -175,12 +189,14 @@ pub struct Controller {
     pub radio: Radio,
     gate: Gate,
     kernel: Vol<HZ>,
+    latest: Option<controle::Sortie>,
 }
 impl Controller {
     pub fn new(angles: [f32; 3]) -> Option<Self> {
         let profil: Profil = profile::profil(angles);
         Some(Self {
             kernel: Vol::initialiser(profil)?,
+            latest: None,
             gate: Gate::default(),
             radio: Radio::new(Mapping::ASSUMED)?,
         })
@@ -218,6 +234,7 @@ impl Controller {
             request,
             None,
         );
+        let out = self.latest.insert(out);
         let motors = self.gate.motors(out.mode, out.moteurs);
         if matches!(out.mode, Mode::Stop | Mode::Cut)
             || matches!(out.mode, Mode::Pilot | Mode::Descent) && motors.is_none()
@@ -243,18 +260,30 @@ pub struct Supervisor {
     controller: Option<Controller>,
     last: Option<u64>,
     flying: bool,
+    cut: bool,
 }
 #[derive(Default)]
 pub struct Output {
     pub motors: Option<[f32; 4]>,
     pub feed: bool,
+    flight_progress: bool,
 }
 impl Output {
+    pub fn watchdog(&self, timely: bool, missed: bool, work_us: u64) -> bool {
+        self.can_feed(timely, missed) || (self.flight_progress && work_us <= MAX_GAP)
+    }
+
     pub fn can_feed(&self, timely: bool, missed: bool) -> bool {
         timely && !missed && self.feed
     }
 }
 impl Supervisor {
+    pub fn armed(&self) -> bool {
+        self.controller
+            .as_ref()
+            .is_some_and(|fc| fc.state() == State::Armed)
+    }
+
     pub fn read_radio(&mut self, now: u64, next: impl FnMut() -> Option<u8>) {
         if let Some(fc) = &mut self.controller {
             fc.read_radio(now, next);
@@ -270,7 +299,13 @@ impl Supervisor {
     }
 
     fn stop(&mut self) -> Output {
-        *self = Self::default();
+        let cut = self.controller.as_ref().map_or(self.cut, |fc| {
+            fc.latest.as_ref().is_some_and(|out| out.mode == Mode::Cut)
+        });
+        *self = Self {
+            cut,
+            ..Self::default()
+        };
         Output::default()
     }
 
@@ -309,7 +344,11 @@ impl Supervisor {
             if let Some(angles) = self.rest.add(s) {
                 self.controller = Controller::new(angles);
             }
-            return Output { motors: None, feed };
+            return Output {
+                motors: None,
+                feed,
+                flight_progress: false,
+            };
         };
         let Some(motors) = fc.step_with_speed(now, s, rpm) else {
             return self.stop();
@@ -321,7 +360,11 @@ impl Supervisor {
                     .radio
                     .request(now)
                     .is_none_or(|r| r.throttle > 0.05 || r.age_us > 500_000));
-        Output { motors, feed }
+        Output {
+            motors,
+            feed,
+            flight_progress: self.flying && !failed && age == Some(PERIOD),
+        }
     }
 }
 
@@ -337,6 +380,7 @@ impl Frames {
     }
 }
 
+pub mod flash;
 #[cfg(feature = "motors")]
 pub mod link;
 #[cfg(feature = "motors")]

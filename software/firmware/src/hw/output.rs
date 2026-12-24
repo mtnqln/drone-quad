@@ -35,13 +35,18 @@ pub fn init() {
     }
 }
 #[inline(never)]
-pub fn send_dshot(motors: Option<[f32; 4]>, start: u32, boundary: u32) -> Option<bool> {
+pub fn send_dshot(
+    motors: Option<[f32; 4]>,
+    start: u32,
+    boundary: u32,
+    fifo: &mut u32,
+) -> Option<bool> {
     for (i, b) in BANKS.iter().enumerate() {
         let t = timer(b);
         let s = stream(b);
         // Streams 1 and 5 share flag positions in low and high status words.
         let flags = if b.stream == 1 { 0 } else { 4 };
-        if DMA.read(s) & 1 != 0 || DMA.read(flags) & 0x340 != 0 || DMA.read(s + 4) != 0 {
+        if !tx_ok(DMA.read(flags), DMA.read(s), DMA.read(s + 4), false, fifo) {
             return None;
         }
         t.write(0, 0);
@@ -93,7 +98,7 @@ pub fn send_dshot(motors: Option<[f32; 4]>, start: u32, boundary: u32) -> Option
                 return None;
             }
         }
-        if !complete(DMA.read(flags), DMA.read(s), DMA.read(s + 4)) {
+        if !tx_ok(DMA.read(flags), DMA.read(s), DMA.read(s + 4), true, fifo) {
             return None;
         }
     }
@@ -168,6 +173,7 @@ fn answer(id: usize, boundary: u32) -> Option<f32> {
 }
 #[derive(Default)]
 pub struct Motors {
+    pub fifo: u32,
     link: Link,
     speeds: Speeds,
     capturing: bool,
@@ -179,7 +185,7 @@ impl Motors {
     pub fn update(&mut self, values: Option<[f32; 4]>, start: u32, now: u64) -> Option<Frame> {
         if self.link.due(now) {
             restore()?;
-            if !send_dshot(values, start, now as u32)? {
+            if !send_dshot(values, start, now as u32, &mut self.fifo)? {
                 return Some(Frame::Late);
             }
             let id = self.link.sent(now);

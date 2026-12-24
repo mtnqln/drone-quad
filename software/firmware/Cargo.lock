@@ -104,8 +104,13 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "drivers",
+ "flight-log",
  "stm32f4",
 ]
+
+[[package]]
+name = "flight-log"
+version = "0.1.0"
 
 [[package]]
 name = "nb"
