@@ -3,6 +3,7 @@
 #   ./build.sh            genere et teste
 #   ./build.sh --publier  puis remplace cao/, impression/ et docs/
 set -euo pipefail
+tools="$("$(dirname "$0")/../tools.sh" --path)"; export PATH="$tools:$PATH"     # installs the CAD tools the first time
 cd "$(dirname "$0")"; mkdir -p build cao impression docs; cd build
 python3 ../src/frame.py
 python3 ../src/modules.py
