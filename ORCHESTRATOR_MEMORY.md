@@ -42,6 +42,7 @@ Later: translate `AGENTS.md` (#30, the user approves it).
 - Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured.
 - Two free helpers for easy, guided tasks, also from the other agents: DeepSeek (`opencode`), use it a lot, and Mistral 5 Nano (`vibe`), burn its small quota first. Rules in `ORCHESTRATOR.md`.
+- Gemini: alternate between Helium, cheaper, by default, and Neon for harder tasks.
 - The AI sends requests through the port. It never drives the motors.
 - Work is spread over days to save quotas: start agents only when the user asks.
 - Everything is in English, except the main `README.md` and the messages to the user, which are in French.
