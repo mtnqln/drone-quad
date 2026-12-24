@@ -8,6 +8,9 @@ cd software
 cargo run --release -p simu -- demo             # one flight per drone
 cargo run --release -p simu -- scenarios        # model flights and failures, at 400 Hz and 8 kHz
 cargo run --release -p simu -- campagne 2000    # random flights
+cargo run --release -p simu -- gusts 2000       # same, with gusts, used battery and motor curve
+cargo run --release -p simu -- study 8          # one minute flights, worst of 8 seeds
+cargo run --release -p simu -- replay-gusts grand-drone 400 3763908561
 ```
 
 ## Defects found and fixed
@@ -17,10 +20,33 @@ is covered by [`tests/gyro_bias.rs`](tests/gyro_bias.rs). A campaign with a fail
 
 Known limits of the tilt estimate are listed in the [kernel README](../vol/README.md).
 
+## Gusts, battery and motor curve
+Off by default. All values are assumptions, written in [`src/effects.rs`](src/effects.rs): 1.5 m/s RMS of random wind,
+single gusts up to 5 m/s, a 3S battery that drops from 12.6 V to 10.5 V, and a motor curve half quadratic.
+
+Worst of 8 seeds, 60 s flights, wind 0 to 6 m/s, 400 and 8000 Hz. No flight touched the ground,
+and the motors were at a limit for 0.02 s at most. A battery at 20 % with the motor curve changes these values by less than 0.2°.
+
+| Air | Gyro bias | Sticks | Grand: true tilt / estimate error | Petit: true tilt / estimate error |
+|---|---|---|---|---|
+| constant wind | 0.01 rad/s | released | 3.8° / 3.6° | 2.8° / 2.5° |
+| gusts | 0 | released | 7.3° / 7.4° | 4.7° / 4.6° |
+| gusts | 0.01 rad/s | released | 8.9° / 8.1° | 9.5° / 7.7° |
+| gusts | 0 | held at 17° | 22.5° / 6.7° | 20.7° / 5.4° |
+| gusts | 0.01 rad/s | held at 17° | 21.7° / 8.9° | 26.7° / 10.4° |
+
+Weak points of the kernel, not fixed, locked by the `known_limit_*` tests in [`tests/gust_flights.rs`](tests/gust_flights.rs):
+- **Gusts with a gyro bias.** The tilt error grows up to 10.4°, against 2.5° without gusts (petit).
+- **Descent without radio.** The throttle is fixed. From 5 m, the drone hits the ground at 7.1 m/s (grand) or 6.9 m/s (petit)
+  with a battery at 20 % and the motor curve, against 4.6 and 4.1 m/s. Setting the throttle with the real curve gives 5.9 and 5.5 m/s.
+- **Frozen assistant.** It holds a constant throttle for up to 1 s. With weak motors the drone falls from 2 m to the ground:
+  20 (grand) and 3 (petit) flights out of 2000. So `gusts 2000` ends with an error. No other kind of failure.
+
 ## What the results are worth
 - Physics is compared to the Python model on recorded traces (`reference/`). Maximum difference: 5e-13.
 - The drone parameters come from the interfaces in `partage/`. A test fails if they are no longer up to date. To regenerate them: `python3 -B software/simu/reference/generer_params.py --ecrire`.
 - Noise, vibrations and spreads are severe hypotheses, not measurements.
-- Not simulated: gusts (wind is constant), ground effect, weakening battery, lost motor.
+- Not simulated: torque of the wind on the frame, gusts that differ between propellers, ground effect, lost motor.
+- The virtual pilot sees the true altitude and knows the motor curve. A human does this less well.
 
 A successful flight here does not prove that a real flight is safe.

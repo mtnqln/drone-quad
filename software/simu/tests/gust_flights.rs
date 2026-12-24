@@ -1,0 +1,165 @@
+//! The kernel in gusts, with a used battery and a motor curve. `known_limit_*` tests lock a
+//! weakness that is not fixed: if one fails after a kernel change, read the new value first.
+use simu::{
+    campagne::{campaign, play_gusts, Bilan, Echec, Incident},
+    controleur::Mode,
+    effects::{Battery, Gusts, Power},
+    modele::Erreur,
+    params_generes::{GRAND_DRONE, PETIT_DRONE, TOUS},
+    study::{descent, worst, Case},
+};
+
+/// Without optimisation only the fast rate is flown.
+const RATES: &[u32] = if cfg!(debug_assertions) {
+    &[400]
+} else {
+    &[400, 8000]
+};
+
+fn case(drone: &'static simu::params::ParamsDrone, hz: u32) -> Case {
+    Case {
+        drone,
+        hz,
+        held: false,
+        wind: 6.0,
+        gusts: Some(Gusts::STRONG),
+        power: None,
+        bias: 0.0,
+    }
+}
+
+/// Known answers of the power model, and refusal of invalid values.
+#[test]
+fn power_model() {
+    let full = Power::severe(1.0);
+    let mut b = Battery::new(full).unwrap();
+    // No load, full battery: only the curve is left.
+    assert_eq!(
+        b.step([0.0, 0.5, 1.0, 1.0], 0.0, 1.0),
+        [0.0, 0.375, 1.0, 1.0]
+    );
+    assert_eq!(b.charge(), 1.0);
+    // Full load: 10 % less voltage, 19 % less thrust. Empty after 180 s.
+    assert!((b.step([1.0; 4], 1.0, 90.0)[0] - 0.81).abs() < 1e-12);
+    assert!((b.charge() - 0.5).abs() < 1e-12);
+    b.step([1.0; 4], 1.0, 100.0);
+    assert_eq!(b.charge(), 0.0);
+    // Empty without load: 10.5 V out of 12.6 V.
+    assert!((b.step([1.0; 4], 0.0, 1.0)[0] - (10.5_f64 / 12.6).powi(2)).abs() < 1e-12);
+    for curve in [0.0, 0.5, 1.0] {
+        let p = Power { curve, ..full };
+        let u = p.command_for(0.35);
+        assert!(((1.0 - curve) * u + curve * u * u - 0.35).abs() < 1e-12);
+    }
+    for bad in [
+        Power { curve: 1.1, ..full },
+        Power::severe(f64::NAN),
+        Power {
+            full_thrust_s: 0.0,
+            ..full
+        },
+        Power {
+            load_drop: 1.0,
+            ..full
+        },
+    ] {
+        assert_eq!(Battery::new(bad).err(), Some(Erreur::Parametre));
+    }
+}
+
+/// One minute, 6 m/s of wind with gusts, also with a battery at 20 % and a motor curve.
+#[test]
+fn gusts_never_crash_a_drone_with_a_good_gyro() {
+    for drone in TOUS {
+        for &hz in RATES {
+            for held in [false, true] {
+                for power in [None, Some(Power::severe(0.2))] {
+                    let c = Case {
+                        held,
+                        power,
+                        ..case(drone, hz)
+                    };
+                    let w = worst(&c, 8);
+                    assert_eq!(w.lost, 0, "{w:?}");
+                    assert!(w.error.0.to_degrees() < 9.0, "{w:?}");
+                    let tilt = if held { 25.0 } else { 9.0 };
+                    assert!(w.tilt.0.to_degrees() < tilt, "{w:?}");
+                    assert!(w.saturated_s.0 < 0.1, "{w:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Same judge as the normal campaign. The only accepted failure is the known limit below.
+#[test]
+fn gust_campaign() {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    for drone in TOUS {
+        for &hz in RATES {
+            for r in campaign(drone, hz, 1, 500, threads, play_gusts) {
+                let known = r.incident == Incident::AideFigee && r.echec == Some(Echec::Chute);
+                assert!(r.echec.is_none() || known, "{} {hz} Hz {r:?}", drone.nom);
+            }
+        }
+    }
+}
+
+/// A frozen assistant asks for a plausible constant throttle (0.35) for up to 1 s. With weaker
+/// motors this is less than the weight. The kernel has no altitude, so it obeys, and the drone
+/// touches the ground from 2 m. It then flies again under the pilot.
+#[test]
+fn known_limit_frozen_assistant_with_weak_motors() {
+    for (drone, seed, speed) in [
+        (&GRAND_DRONE, 3_763_908_561, 3.7),
+        (&PETIT_DRONE, 4_220_803_424, 0.0),
+    ] {
+        let r = play_gusts(drone, 400, seed);
+        let b: Bilan = r.bilan.unwrap();
+        assert_eq!(
+            (r.incident, r.echec),
+            (Incident::AideFigee, Some(Echec::Chute))
+        );
+        assert_eq!(b.mode, Mode::Pilote);
+        assert!(b.impact.unwrap() < -speed, "{b:?}");
+    }
+}
+
+/// Gusts and a gyro bias of 0.01 rad/s together: the observer bounds its correction, and the
+/// gusts use most of this bound. Without gusts the same flight stays under 2.5 deg.
+#[test]
+fn known_limit_gusts_and_gyro_bias() {
+    for &hz in RATES {
+        let c = Case {
+            held: true,
+            bias: 0.01,
+            ..case(&PETIT_DRONE, hz)
+        };
+        let b = c.fly(3_782_962_452);
+        assert!(b.impact.is_none() && b.mode == Mode::Pilote);
+        let error = b.erreur_angle_max.to_degrees();
+        assert!((9.0..12.0).contains(&error), "{error}");
+        assert!((24.0..29.0).contains(&b.inclinaison_max.to_degrees()));
+        let calm = Case { gusts: None, ..c }.fly(3_782_962_452);
+        assert!(calm.erreur_angle_max.to_degrees() < 2.5, "{calm:?}");
+    }
+}
+
+/// The descent throttle is fixed. It ignores the battery and the motor curve, so the drone hits
+/// the ground faster. Setting it with the real curve gives back a part of the loss.
+#[test]
+fn known_limit_fixed_descent_throttle() {
+    for drone in TOUS {
+        let speed = |power, tuned| {
+            let b = descent(drone, 5.0, power, tuned).unwrap();
+            assert_eq!(b.mode, Mode::Coupure);
+            assert!(b.montee_sans_radio < 0.01);
+            -b.impact.unwrap()
+        };
+        let weak = Some(Power::severe(0.2));
+        let (ideal, present, tuned) = (speed(None, false), speed(weak, false), speed(weak, true));
+        assert!((4.0..4.7).contains(&ideal), "{ideal}");
+        assert!((6.7..7.4).contains(&present), "{present}");
+        assert!(ideal < tuned && tuned < 6.1, "{tuned}");
+    }
+}
