@@ -76,9 +76,11 @@ class Model:
         self.motors=[ring(s['motor_part'],x,y,z,*s['motor_ring']) for x,y,z in s['motors']]; self.feet=[ring(s['foot_part'],x,y,z,0,r) for x,y,z,r in s['feet']]
         for one,two,x,y,z,i,o in s.get('joints',[]): a.tie(ring(one,x,y,z,i,o),ring(two,x,y,z,i,o))
         # masses. Each one is held by one surface
-        m={k:v[0] for k,v in d.masses.items()}; self.items=[(q,(m.pop('motors',0)+m.pop('propellers',0))/len(self.motors),np.array([x,y,z+d.motor_height/2])) for q,(x,y,z) in zip(self.motors,s['motors'])]
+        m={k:v[0] for k,v in d.masses.items()}; each=(m.pop('motors',0)+m.pop('propellers',0))/len(self.motors); self.items=[(q,each,np.array([x,y,z+d.motor_height/2])) for q,(x,y,z) in zip(self.motors,s['motors'])]
         self.hold={k:self.support(k,v) for k,v in s['carried'].items()}
         self.items.append((self.hold['stack'],sum(m.values()),np.array(s['carried']['stack']['centre'])))
+        lost=sum(v[0] for v in d.masses.values())-sum(w for _,w,_ in self.items)
+        if abs(lost)>.01: raise RuntimeError(f'{lost:.1f} g of the drone are not loaded')
         for n,part in d.parts.items():       # printed parts outside the structure, such as guards: on the nearest motor
             if n in s['parts']: continue
             for q in part.placed: c=middle(q); i=int(np.argmin([math.dist(c[:2],p[:2]) for p in s['motors']])); g=q.val().Volume()*P['density']; self.items.append((self.motors[i],g,c)); self.printed+=g
