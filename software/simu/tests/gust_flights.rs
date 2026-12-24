@@ -3,13 +3,13 @@
 use simu::{
     aide::{Aide, Genre},
     boucle::{simuler, Essai, Tour},
-    campagne::{campaign, play_gusts, Bilan, Incident},
+    campagne::{campaign, graine_du_vol, observer, play_gusts, Bilan, Incident},
     controleur::{Consigne, Controleur, Mesures, Mode, Noyau, Sortie},
     effects::{Battery, Gusts, Power},
     modele::{Erreur, Etat},
     params::ParamsDrone,
     params_generes::{GRAND_DRONE, PETIT_DRONE, TOUS},
-    pilote::Pilote,
+    pilote::{Manoeuvre, Pilote},
     study::{descent, worst, Case},
 };
 
@@ -209,23 +209,131 @@ fn good_assistant_lands() {
     }
 }
 
-/// Gusts and a gyro bias of 0.01 rad/s together: the observer bounds its correction, and the
-/// gusts use most of this bound. Without gusts the same flight stays under 2.5 deg.
+/// Gusts and a gyro bias together, for a drone that starts in the air and never saw its bias.
+/// The observer used to bound its correction and reached 10.4 deg (bias 0.01, petit-drone).
+/// 5 deg is out of reach here: a filter that knows the exact gusts, drag and size of the bias
+/// still reaches 5.8 deg on these seeds. The test below starts from the ground.
 #[test]
-fn known_limit_gusts_and_gyro_bias() {
-    for &hz in RATES {
-        let c = Case {
-            held: true,
-            bias: 0.01,
-            ..case(&PETIT_DRONE, hz)
-        };
-        let b = c.fly(3_782_962_452);
-        assert!(b.impact.is_none() && b.mode == Mode::Pilote);
-        let error = b.erreur_angle_max.to_degrees();
-        assert!((9.0..12.0).contains(&error), "{error}");
-        assert!((24.0..29.0).contains(&b.inclinaison_max.to_degrees()));
-        let calm = Case { gusts: None, ..c }.fly(3_782_962_452);
-        assert!(calm.erreur_angle_max.to_degrees() < 2.5, "{calm:?}");
+fn gusts_and_gyro_bias_without_rest() {
+    for drone in TOUS {
+        for &hz in RATES {
+            for (bias, in_gusts, in_calm) in [(0.01, 6.5, 2.5), (0.02, 9.0, 5.0)] {
+                for held in [false, true] {
+                    let gusts = Case {
+                        held,
+                        bias,
+                        ..case(drone, hz)
+                    };
+                    let calm = Case {
+                        gusts: None,
+                        ..gusts
+                    };
+                    for (c, limit) in [(gusts, in_gusts), (calm, in_calm)] {
+                        let w = worst(&c, 8);
+                        println!("{} {hz} {bias} {held} {w:?}", drone.nom);
+                        assert!(w.lost == 0 && w.error.0.to_degrees() < limit, "{w:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The radio keeps the motors off until this date.
+struct Rest<C>(C, u64);
+
+impl<C: Controleur> Controleur for Rest<C> {
+    fn pas(&mut self, m: &Mesures, r: Option<Consigne>, a: Option<Consigne>) -> Sortie {
+        let active = m.temps_us >= self.1;
+        self.0.pas(m, r.map(|r| Consigne { active, ..r }), a)
+    }
+}
+
+/// Three seconds on the ground with the motors off, then one minute of flight.
+/// `change` receives the flight and the sign of the bias of each axis.
+fn after_rest(c: &Case, seed: u64, change: impl Fn(&mut Essai, &mut Pilote, [f64; 3])) -> Bilan {
+    const REST: u64 = 3_000_000;
+    let (mut e, mut pilot) = c.trial(seed);
+    let signs = [3, 4, 5].map(|bit| if seed >> bit & 1 == 1 { 1.0 } else { -1.0 });
+    e.depart = Etat::default();
+    e.duree_us += REST;
+    e.capteurs.biais_gyro = signs.map(|s| s * c.bias);
+    change(&mut e, &mut pilot, signs);
+    pilot.gaz_bas_us = REST + 100_000;
+    for m in pilot.manoeuvres.iter_mut().flatten() {
+        m.debut_us += REST;
+        m.fin_us += REST;
+    }
+    fn fly<const F: u32>(e: &Essai, pilot: &Pilote) -> Bilan {
+        let mut kernel = Rest(Noyau::<F>::new(e.drone, [0.0; 3]).unwrap(), REST);
+        observer(e, F, &mut kernel, pilot, None).unwrap()
+    }
+    let b = match c.hz {
+        400 => fly::<400>(&e, &pilot),
+        _ => fly::<8000>(&e, &pilot),
+    };
+    assert!(b.impact.is_none() && b.mode == Mode::Pilote, "{seed} {b:?}");
+    b
+}
+
+/// The real use: the drone rests before takeoff and learns its bias there. Other seeds than the
+/// study, all signs of the bias, a wrong drag, a long turn and an accelerometer bias.
+#[test]
+fn gusts_and_gyro_bias_after_a_rest() {
+    let turn = |start: u64, end: u64, axes| {
+        Some(Manoeuvre {
+            debut_us: start * 1_000_000,
+            fin_us: end * 1_000_000,
+            axes,
+        })
+    };
+    // Drag factor, accelerometer bias (m/s2), long turns.
+    let cases = [
+        (1.0, 0.0, false),
+        (0.5, 0.0, false),
+        (1.5, 0.0, false),
+        (1.0, 0.0, true),
+        (1.0, 0.1, false),
+    ];
+    for drone in TOUS {
+        for &hz in RATES {
+            for bias in [0.01, 0.02] {
+                for (drag, accel, turns) in cases {
+                    let c = Case {
+                        held: true,
+                        bias,
+                        ..case(drone, hz)
+                    };
+                    let fly = |seed| {
+                        let b = after_rest(&c, seed, |e, pilot, [x, y, _]| {
+                            e.physique.trainee *= drag;
+                            e.capteurs.biais_accel = [accel * x, accel * y, 0.0];
+                            if turns {
+                                pilot.manoeuvres = [
+                                    turn(3, 25, [0.3, 0.0, 1.5]),
+                                    turn(30, 50, [-0.2, 0.2, -1.5]),
+                                    None,
+                                    None,
+                                ];
+                            }
+                        });
+                        (b.erreur_angle_max.to_degrees(), seed)
+                    };
+                    let worst = std::thread::scope(|s| {
+                        [0, 1, 2, 3, 4, 5, 6, 7]
+                            .map(|i| s.spawn(move || fly(graine_du_vol(7, i))))
+                            .map(|flight| flight.join().unwrap())
+                            .into_iter()
+                            .fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a })
+                    });
+                    println!(
+                        "{} {hz} {bias} k {drag} a {accel} {turns} {worst:?}",
+                        drone.nom
+                    );
+                    assert!(worst.0 < 5.0, "{worst:?}");
+                }
+            }
+        }
     }
 }
 

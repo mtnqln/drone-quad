@@ -295,7 +295,10 @@ impl<const F: u32> Vol<F> {
                 let fresh = self.correction_us != Some(m.imu_us);
                 self.correction_us = Some(m.imu_us);
                 let rates = self.somme.map(|x| x * weight);
-                let updated = self.attitude.update(rates, fresh.then_some(m.accel), dt);
+                let rest = d.mode == Mode::Idle;
+                let updated = self
+                    .attitude
+                    .update(rates, fresh.then_some(m.accel), dt, rest);
                 if d.request.is_none() {
                     // The update fails when vertical. In the hand this must not lock the stop.
                     self.tilted |= updated.is_none();
