@@ -31,7 +31,7 @@ For the receiver, two choices outside the total: move it from one drone to the o
 
 ## Check before buying
 - RS2205: the listing also says "14*17mm". Ask the seller to confirm 16 × 19 mm. Short wires (77 mm) need extending, and bullet connectors need desoldering.
-- Velox: diameter not confirmed.
+- Velox V2306 V3 2550KV — **not verified** ([report](../releves/2026-12-24-velox-v2306-v3.md)): `16 × 16 mm M3` pattern and `M5` shaft (4 mm inner) fit; outer diameter `27.9 mm` (≤ 29 mm) seen only in two search snippets (not verified on maker page, only in images on DFR); M3 thread depth, circlip clearance, and live numeric stock ≥ 4 / price on Drone-FPV-Racer are *not verified*.
 - Confirm diameter ≤ 29 mm, circlip clearance in 8.9 mm, and useful thread depth of 3.5 mm with prop guards or 4 mm without.
 - Confirm the propeller hub and the 127 mm maximum diameter.
 - Check 3S thrust and the current of all four motors with these props before picking the battery (39 A continuous, 78 A burst). More margin for 0.65 €: [LemonRC 1300 mAh 35C](https://breizh-modelisme.com/products/batterie-lipo-3s-lemonrc-1300mah-11-1v-35c-xt60-15711).
