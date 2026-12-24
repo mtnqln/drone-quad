@@ -1,6 +1,7 @@
 # GEPRC TAKER F405 bench firmware
 
 **No board tests. Only a human may flash. Remove all propellers before first power.** Steps: [FLASHING.md](FLASHING.md).
+Bench tests without propellers: [BENCH.md](BENCH.md).
 Each image is made for one drone. Its settings come from the simulation. Do not fly it.
 **No image can arm yet:** arming needs saved [settings](#settings), and the USB text port is not written.
 
