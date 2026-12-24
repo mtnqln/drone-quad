@@ -405,3 +405,52 @@ fn gaz_invalides() {
         .is_none());
     }
 }
+
+#[test]
+fn late_idle_requires_a_new_start() {
+    let off = Request {
+        enabled: false,
+        ..r()
+    };
+    let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+    assert_eq!(v.pas(m(0), Some(off), None).mode, Mode::Idle);
+    for (t, req, mode) in [
+        (2626, r(), Mode::Stop),
+        (2751, r(), Mode::Stop),
+        (2876, Request { age_us: 300, ..off }, Mode::Stop),
+        (3001, off, Mode::Idle),
+        (
+            3126,
+            Request {
+                throttle: 0.06,
+                ..r()
+            },
+            Mode::Idle,
+        ),
+        (3251, r(), Mode::Stop),
+        (3376, off, Mode::Idle),
+        (3501, Request { age_us: 125, ..r() }, Mode::Stop),
+        (3626, off, Mode::Idle),
+        (3751, r(), Mode::Pilot),
+    ] {
+        let s = v.pas(m(t), Some(req), None);
+        assert_eq!(s.mode, mode, "{t}");
+        if mode != Mode::Pilot {
+            assert_eq!(s.moteurs, [0.; 4]);
+        }
+    }
+}
+#[test]
+fn late_active_stays_stopped_even_after_off() {
+    for descent in [false, true] {
+        let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+        v.pas(m(0), Some(r()), None);
+        v.pas(m(125), (!descent).then(r), None);
+        for (t, enabled) in [(2751, false), (2876, false), (3001, true)] {
+            assert_eq!(
+                v.pas(m(t), Some(Request { enabled, ..r() }), None).mode,
+                Mode::Stop
+            );
+        }
+    }
+}

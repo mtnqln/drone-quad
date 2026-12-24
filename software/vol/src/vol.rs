@@ -35,6 +35,10 @@ pub struct Sortie {
     /// Faux si la mesure de régime manque ou sort de la bande : le filtre de régime est sauté.
     pub regime_suivi: bool,
 }
+enum Restart {
+    WaitOff(u64),
+    WaitOn(u64),
+}
 pub struct Vol<const F: u32> {
     garde: Guard,
     gaz_descente: f32,
@@ -49,6 +53,7 @@ pub struct Vol<const F: u32> {
     correction_us: Option<u64>,
     radio_precedente: Option<(i64, [f32; 3])>,
     panne: bool,
+    late_idle: Option<Restart>,
 }
 impl<const F: u32> Vol<F> {
     // Moyenne du gyro sur une fenêtre entière, sans perdre les rotations intermédiaires.
@@ -83,6 +88,7 @@ impl<const F: u32> Vol<F> {
             correction_us: None,
             radio_precedente: None,
             panne: false,
+            late_idle: None,
         })
     }
     pub fn pas(&mut self, m: Mesures, radio: Option<Request>, aide: Option<Request>) -> Sortie {
@@ -92,6 +98,9 @@ impl<const F: u32> Vol<F> {
             }
             self.panne = true;
         }
+        self.stopped()
+    }
+    fn stopped(&self) -> Sortie {
         Sortie {
             mode: Mode::Stop,
             assisted: false,
@@ -134,8 +143,7 @@ impl<const F: u32> Vol<F> {
             Some(t) => m.temps_us.checked_sub(t)?,
             None => periode,
         };
-        if !(periode..=periode + 2500).contains(&ecart) || m.temps_us.checked_sub(m.imu_us)? > 2500
-        {
+        if ecart < periode || m.temps_us.checked_sub(m.imu_us)? > 2500 {
             return None;
         }
         self.capteurs.precedent = Some(m.temps_us);
@@ -147,13 +155,15 @@ impl<const F: u32> Vol<F> {
                 return None;
             }
         }
-        let reste = if ecart >= 2 * periode {
-            self.missed_ticks(ecart)?
-        } else {
-            ecart
-        };
-        self.imu = Some((m.imu_us, m.gyro, m.accel));
-        let dt_us = ecart as u32;
+        if ecart > periode + 2500 {
+            if !self.garde.idle() {
+                return None;
+            }
+            self.late_idle = Some(Restart::WaitOff(m.temps_us));
+            self.somme = [0.; 3];
+            self.fenetre_us = 0;
+            self.radio_precedente = None;
+        }
         let input = Input {
             radio,
             assist,
@@ -161,6 +171,35 @@ impl<const F: u32> Vol<F> {
             gyro: m.gyro,
             accel: m.accel,
         };
+        if let Some(restart) = self.late_idle.take() {
+            let frame = input.radio_valide().filter(|_| input.valid_imu());
+            let stamp = frame.and_then(|r| m.temps_us.checked_sub(r.age_us as u64));
+            match (restart, frame, stamp) {
+                (Restart::WaitOff(since), Some(r), Some(t)) if !r.enabled && t > since => {
+                    self.late_idle = Some(Restart::WaitOn(t));
+                }
+                (Restart::WaitOn(off), Some(r), Some(t)) if !r.enabled && t >= off => {
+                    self.late_idle = Some(Restart::WaitOn(t));
+                }
+                (Restart::WaitOn(off), Some(r), Some(t)) if r.enabled && t > off => {
+                    if r.throttle > 0.05 {
+                        self.late_idle = Some(Restart::WaitOff(m.temps_us));
+                    }
+                }
+                _ => {
+                    self.late_idle = Some(Restart::WaitOff(m.temps_us));
+                    self.imu = Some((m.imu_us, m.gyro, m.accel));
+                    return Some(self.stopped());
+                }
+            }
+        }
+        let reste = if ecart >= 2 * periode {
+            self.missed_ticks(ecart)?
+        } else {
+            ecart
+        };
+        self.imu = Some((m.imu_us, m.gyro, m.accel));
+        let dt_us = ecart as u32;
         let mut radio = input.radio_valide();
         // Trame plus vieille que possible, ou modifiée à date égale : traitée comme une perte radio.
         if let Some((age, axes)) = &mut self.radio_precedente {

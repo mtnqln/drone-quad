@@ -13,13 +13,16 @@ pub(super) fn init() {
     for &pin in &PINS[4..7] {
         alternate(pin, SPI_AF)
     }
-    SPI.write(0, 1 << 9 | 1 << 8 | 1 << 6 | 1 << 3 | 1 << 2); // software NSS, master mode 0, /4
+    setup_spi();
     for (p, _) in ADC {
         mode(p, 3)
     }
     Block(chip::ADC_COMMON::ptr().cast()).write(4, 1 << 16); // /4
     ADC1.write(12, 4 | 4 << 3); // 84 cycles for channels 10 and 11, impedance not verified
     ADC1.write(8, 1);
+}
+fn setup_spi() {
+    SPI.write(0, 1 << 9 | 1 << 8 | 1 << 6 | 1 << 3 | 1 << 2); // software NSS, master mode 0, /4
 }
 pub fn start_rx() {
     alternate(PINS[8], RX_AF);
@@ -40,15 +43,32 @@ pub fn receive() -> Option<u8> {
 pub fn lost() -> u32 {
     free(|cs| RX.borrow(cs).borrow().lost)
 }
-pub fn adc() -> Option<[u16; 2]> {
-    let mut raw = [0; 2];
-    for (v, (_, channel)) in raw.iter_mut().zip(ADC) {
-        ADC1.write(0x34, channel);
+// Start one conversion per slot. Never wait for battery telemetry.
+#[derive(Default)]
+pub struct Adc {
+    started: bool,
+    voltage: Option<u16>,
+    pair: Option<[u16; 2]>,
+}
+impl Adc {
+    pub fn read(&mut self) -> Option<[u16; 2]> {
+        if !self.started {
+            self.started = true;
+        } else if ADC1.read(0) & 2 == 0 {
+            self.pair = None;
+            return None;
+        } else {
+            let value = ADC1.read(0x4c) as u16;
+            if let Some(v) = self.voltage.take() {
+                self.pair = Some([v, value]);
+            } else {
+                self.voltage = Some(value);
+            }
+        }
+        ADC1.write(0x34, ADC[usize::from(self.voltage.is_some())].1);
         ADC1.write(8, 1 << 30 | 1);
-        ADC1.wait(0, 2, 2, 500)?;
-        *v = ADC1.read(0x4c) as u16;
+        self.pair
     }
-    Some(raw)
 }
 #[derive(Default)]
 pub struct Spi {
@@ -67,7 +87,13 @@ impl Spi {
             SPI.wait(8, 0xf0, 0, 128)
         })();
         level(PINS[7], true);
-        self.failed |= result.is_none();
+        if result.is_none() {
+            self.failed = true;
+            // Drop unread bytes before the next transaction.
+            RCC.field(0x20, 0, 1 << 15);
+            RCC.field(0x20, 1 << 15, 0);
+            setup_spi();
+        }
         result
     }
 }
