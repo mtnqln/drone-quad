@@ -5,6 +5,7 @@ use crate::{
     boucle::{simuler, Essai},
     capteurs::{Injecteur, Panne, TypePanne},
     controleur::{Controleur, Mode, Noyau},
+    effects::{Gusts, Power},
     modele::{Erreur, Etat},
     params::ParamsDrone,
     pilote::{Manoeuvre, Pilote},
@@ -33,6 +34,8 @@ pub struct Bilan {
     pub agitation: f64,
     pub ecart_moteurs: f64,
     pub saturation: f64,
+    /// Time with a motor command at 0 or 1 during the whole piloted flight, throttle > 0.2 (s).
+    pub saturated_s: f64,
     pub altitude_max: f64,
     /// Hauteur gagnée pendant la descente sans radio (m). Devrait rester proche de zéro.
     pub montee_sans_radio: f64,
@@ -62,6 +65,7 @@ pub fn observer(
         agitation: 0.0,
         ecart_moteurs: 0.0,
         saturation: 0.0,
+        saturated_s: 0.0,
         altitude_max: essai.depart.position[2],
         montee_sans_radio: 0.0,
         impact: None,
@@ -107,6 +111,9 @@ pub fn observer(
                 for (vrai, estime) in vrais.iter().zip(s.angles).take(2) {
                     b.erreur_angle_max = b.erreur_angle_max.max((vrai - estime).abs());
                 }
+            }
+            if t.radio.gaz > 0.2 && s.moteurs.iter().any(|m| *m <= 0.0 || *m >= 1.0) {
+                b.saturated_s += 1.0 / f64::from(hz);
             }
             if t.t_us + 1_000_000 >= essai.duree_us {
                 let moyenne = s.moteurs.iter().sum::<f64>() / 4.0;
@@ -325,6 +332,22 @@ pub fn tirer(drone: &'static ParamsDrone, graine: u64) -> Plan {
     }
 }
 
+/// The same flight as `tirer` with more wind, gusts, a used battery and a motor curve.
+/// The added draws have their own random stream. Ranges are assumptions.
+pub fn draw_gusts(drone: &'static ParamsDrone, seed: u64) -> Plan {
+    let mut plan = tirer(drone, seed);
+    let a = &mut Alea::new(melanger(seed ^ 0x6861_7273));
+    // Up to 6 m/s per axis instead of 2.
+    let wind = &mut plan.essai.physique.vent;
+    *wind = wind.map(|w| 3.0 * w);
+    plan.essai.gusts = Some(Gusts::STRONG.scaled(a.entre(0.0, 1.5)));
+    let mut power = Power::severe(a.entre(0.2, 1.0));
+    power.curve = a.entre(0.0, 0.6);
+    plan.essai.power = Some(power);
+    crate::study::trim(&mut plan.pilote, plan.essai.power);
+    plan
+}
+
 impl Plan {
     /// Compare le vol à ce que `software/vol` promet pour cet incident.
     pub fn juger(&self, b: &Result<Bilan, Erreur>, hz: u32) -> Option<Echec> {
@@ -398,7 +421,14 @@ pub fn graine_du_vol(base: u64, i: u64) -> u64 {
 }
 
 pub fn jouer(drone: &'static ParamsDrone, hz: u32, graine: u64) -> Resultat {
-    let plan = tirer(drone, graine);
+    play(tirer(drone, graine), hz, graine)
+}
+
+pub fn play_gusts(drone: &'static ParamsDrone, hz: u32, seed: u64) -> Resultat {
+    play(draw_gusts(drone, seed), hz, seed)
+}
+
+fn play(plan: Plan, hz: u32, graine: u64) -> Resultat {
     let bilan = voler(&plan.essai, hz, &plan.pilote, plan.aide);
     Resultat {
         graine,
@@ -416,6 +446,20 @@ pub fn campagne(
     vols: usize,
     fils: usize,
 ) -> Vec<Resultat> {
+    campaign(drone, hz, base, vols, fils, jouer)
+}
+
+/// `player` is `jouer` or `play_gusts`. Both use the same judge.
+pub type Player = fn(&'static ParamsDrone, u32, u64) -> Resultat;
+
+pub fn campaign(
+    drone: &'static ParamsDrone,
+    hz: u32,
+    base: u64,
+    vols: usize,
+    fils: usize,
+    player: Player,
+) -> Vec<Resultat> {
     let suivant = AtomicUsize::new(0);
     let mut tous: Vec<(usize, Resultat)> = std::thread::scope(|s| {
         let equipe: Vec<_> = (0..fils.max(1))
@@ -427,7 +471,7 @@ pub fn campagne(
                         if i >= vols {
                             return faits;
                         }
-                        faits.push((i, jouer(drone, hz, graine_du_vol(base, i as u64))));
+                        faits.push((i, player(drone, hz, graine_du_vol(base, i as u64))));
                     }
                 })
             })
