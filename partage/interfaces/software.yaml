@@ -1,6 +1,6 @@
 # Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
 partie: software
-version: 1.0.0
+version: 1.1.0
 maj: 2026-12-24
 resume: Noyau Rust en simulation uniquement, sans pilote matériel ni IA embarquée.
 specs:
@@ -16,6 +16,7 @@ specs:
     timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Simulation Python uniquement, passage en descente contrôlée puis coupure moteurs"}
     strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Simulation Python uniquement, coupure immédiate sur défaut IMU critique"}
   ia:
+    port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI testée en simulation uniquement, transport à définir"}
     ordinateurs: {valeur: 0, unite: "-", statut: hypothese, source: "software/README.md"}
     fonctions: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}
     puissance_calcul_requise: {valeur: null, unite: "-", statut: a_definir, source: ""}
