@@ -142,3 +142,55 @@ fn stale_half_line_then_command_packet_never_runs_after_landing() {
     assert_eq!(b.max_tilt(), "max_tilt = 50");
 }
 
+/// Defect 2 (Q7): bytes sent by a tool that never sets DTR must be drained while `!ready`,
+/// not left in the USB driver to run when another tool later raises DTR.
+#[test]
+fn bytes_sent_without_dtr_never_run_when_dtr_rises() {
+    let mut b = ReviewBench::new();
+    b.usb.dtr = false;
+    b.usb.push_packet(b"write max_tilt 20\n");
+    assert_eq!(b.steps(false, 10), 0);
+    assert!(b.usb.seen.is_empty());
+    b.usb.dtr = true;
+    assert_eq!(b.steps(false, 20), 0, "queued no-DTR command ran: {:?}", b.usb.seen);
+    assert!(b.usb.seen.is_empty());
+    assert_eq!(b.max_tilt(), "max_tilt = 50");
+}
+
+/// Defect 2 (Q7): closing a port mid-line while a reply is still draining must discard bytes
+/// buffered in the USB driver so reopening cannot complete the abandoned command.
+#[test]
+fn closing_port_mid_line_while_reply_drains_drops_buffered_bytes() {
+    let mut b = ReviewBench::new();
+    b.usb.reading = false;
+    b.usb.push_packet(b"list\n");
+    assert_eq!(b.steps(false, 5), 1);
+    b.usb.push_packet(b"write max_tilt 4");
+    b.steps(false, 5);
+    b.usb.dtr = false;
+    b.steps(false, 10);
+    b.usb.tx.clear();
+    b.usb.reading = true;
+    b.usb.dtr = true;
+    let answer = b.say("0\n");
+    assert!(answer.starts_with("Error: Unknown command"), "{answer:?}");
+    assert_eq!(b.max_tilt(), "max_tilt = 50");
+}
+
+/// Defect 2 (Q1/Q7): after landing while the port is closed, draining to empty must clear the
+/// armed-drop state so the first command sent right as the port reopens is not silently dropped.
+#[test]
+fn first_command_after_reopening_port_post_landing_runs() {
+    let mut b = ReviewBench::new();
+    assert!(b.say("read arm\n").starts_with("arm = 5\n"));
+    b.steps(true, 2);
+    b.usb.dtr = false;
+    b.steps(false, 10);
+    b.usb.dtr = true;
+    b.usb.push_packet(b"read max_tilt\n");
+    b.steps(false, 50);
+    let seen = String::from_utf8(std::mem::take(&mut b.usb.seen)).unwrap();
+    assert!(seen.starts_with("max_tilt = 50\n"), "dropped: {seen:?}");
+}
+
+

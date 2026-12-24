@@ -116,9 +116,14 @@ impl Text {
         }
         port.poll();
         if !port.ready() {
-            // Port closed or unplugged: drop any old answer and unfinished line.
+            // Port closed or unplugged: drop any old answer, unfinished line, and buffered input.
             self.clear();
+            let empty = port.read(&mut self.input) == 0;
             console.clear_line();
+            if empty && core::mem::take(&mut self.draining) {
+                console.poll(false, || None, flash);
+                console.clear_line();
+            }
             return false;
         }
         if self.draining {
