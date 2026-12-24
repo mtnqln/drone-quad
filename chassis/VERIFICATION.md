@@ -1,21 +1,36 @@
-# Vérification du châssis v2 (2026-12-24)
-Contrôles par calcul, menés par trois agents indépendants. **Rien n'a été imprimé ni volé.** Leurs scripts jetables ne sont pas dans le repo.
+# Vérification du châssis v2.1 (2026-12-24)
+Contrôles par calcul, menés par quatre agents indépendants (géométrie, gcode, résistance, modularité). **Rien n'a été imprimé ni volé.** Les choix et limites sont résumés dans [`COMPTE_RENDU.md`](COMPTE_RENDU.md).
 
+## Rejoués par `./build.sh`
 | Contrôle | Résultat |
 |---|---|
-| Maillages et assemblage | étanches, aucune interférence, 16 perçages de bras alignés |
+| Interférences entre pièces, modules, vis, Pi 5, Uno, 3 batteries | aucune |
+| Matière autour des trous de modules | 3.0 mm au minimum |
+| Distance des modules aux disques d'hélice, vus de dessus | caméra 11 mm, Jetson 23 mm |
+| Garde au sol sous la caméra, de -10 à 40° | 20.8 mm au minimum |
+| Surplombs au-delà de 45° | seulement la voûte des trous horizontaux de 3.4 mm (modules) |
+| Gcode des 3 plateaux : bornes, températures, débit, îlots | X/Y de 0 à 220.5, Z max 110, 210/60 °C, 8.2 mm³/s, aucun îlot |
+| Matière autour des boulons de bras | 101 % (v2.0 : 46 %, rejetée par le même test) |
+
+## Faits une fois, scripts hors du repo
+| Contrôle | Résultat |
+|---|---|
+| Maillages des 4 pièces et des plateaux 1 et 2 | étanches, sans auto-intersection, volume STL/STEP à 0.05 % près |
 | Batteries 106x35x25, 116x36x30, 155x48x24 mm | entrent sans toucher les bras |
-| Hélices de 10 pouces | 57 mm entre disques, 35 mm jusqu'au Pi |
-| Bras à 12 N et couple moteur | 0.39 mm de flèche, sécurité 5.6 |
-| Atterrissage dur (39 N par pied et 19.6 N latéral) | sécurité 3.4 |
-| Plaques, atterrissage à 5 g sur 2 pieds | sécurité 4.7 |
-| Premier mode du châssis | 68 Hz ±15 %, stationnaire à 65-78 Hz |
-| Gcode, 300 couches x 2 | dans les limites, rien dans le vide |
+| Hélices de 10 pouces (v2.0, bras inchangés en plan) | 57 mm entre disques |
+| Bras à 12 N et couple moteur | 0.3 mm de flèche, sécurité 9 |
+| Atterrissage dur (39 N vertical, 19.6 N latéral, 5 directions) | sécurité 4.2, base du pied |
+| Atterrissage à 5 g sur 2 pieds, batterie 376 g | sécurité 6.7 (bras) |
+| Module avant, 5 g, centre de gravité à x=100 mm | sécurité 4.3 à 100 g, 3 à 150 g, 2.3 à 200 g |
+| Module sur l'étage, 400 g : plaques et bras seulement | sécurité 5.8 |
+| Premier mode du châssis | 70 Hz (63 à 77 selon la rigidité du PLA+) |
+| **Chute de 0.5 m, sol rigide** | **sécurité 0.33 : casse** |
 
-| Batterie | Masse en vol | Poussée/poids | Autonomie estimée |
+| Batterie | Masse en vol | Poussée/poids | Autonomie estimée en v2.0 |
 |---|---|---|---|
-| 3S 2200 (170 g) | 1.09 kg | 2.9 | 9 à 11 min |
-| 3S 5000 (376 g) | 1.30 kg | 2.5 | 16 à 20 min |
+| 3S 2200 (173 g) | 1.12 kg | 2.9 | 9 à 11 min |
+| 3S 5000 (376 g) | 1.32 kg | 2.4 | 16 à 20 min |
 
-**Hypothèses :** 45 MPa dans le plan, 20 MPa entre couches, 800 g de poussée par moteur, masses de composants non pesées.
-**Non vérifié :** adhérence et retrait réels, chocs, fatigue, fluage à chaud, cotes officielles des cartes, profondeur de filetage des moteurs, hauteur d'ESC.
+**Hypothèses :** rigidité 2500 MPa, 45 MPa dans le plan, 20 MPa entre couches, 800 g de poussée par moteur, masses de composants non pesées. Les sécurités excluent les pics de contrainte sur moins de 2 mm³.
+**Calculés sur la v2.0 seulement :** pieds et chute (pied inchangé en v2.1).
+**Non vérifié :** adhérence et retrait réels, choc transitoire, fatigue, fluage à chaud, résistance de l'étage et du support caméra, profondeur de filetage des moteurs, hauteur d'ESC, perçages de la Jetson (relevés sur plan NVIDIA, non cotés).

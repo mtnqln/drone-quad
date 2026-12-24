@@ -3,6 +3,11 @@ import cadquery as cq, math, json
 P=dict(R=220.0,r0=56.0,arm_h=36.0,plate_t=4.0,hw_root=17.0,hw_tip=11.0,pad_r=18.0,pad_t=6.0,seat_t=4.6,
  foot_h=60.0,foot_x=189.0,bolt_r=(64.0,86.0),bolt_y=11.0,bolt_d=3.6,land_r=94.0,land_hw=18.0,bay_w=52.0)
 s2=math.sqrt(2)
+# Interface modulaire, identique sur les 2 plaques: paires M3 a l'entraxe unique de 70 mm.
+# 4 trous au centre (carre 70x70, colonnes d'etage) + 2 par cote a 74 mm du centre (modules exterieurs).
+MOD=dict(e=70.0,bord=74.0,d=3.4)
+MOD_PTS=[(x*MOD['e']/2,y*MOD['e']/2) for x in(-1,1) for y in(-1,1)]
+MOD_PTS+=[p for s in(-1,1) for y in(-MOD['e']/2,MOD['e']/2) for p in((s*MOD['bord'],y),(y,s*MOD['bord']))]
 def arm():
     """Orientation impression: face superieure (moteur/ESC) sur le lit z=0, axe radial = +X"""
     p=P; R=p['R']
@@ -24,6 +29,8 @@ def arm():
         X=R+rr*math.cos(math.radians(ang)); Y=rr*math.sin(math.radians(ang))
         a=a.cut(cq.Workplane('XY').center(X,Y).circle(1.75).extrude(80))
         a=a.cut(cq.Workplane('XY').workplane(offset=p['seat_t']).center(X,Y).circle(3.6).extrude(80))
+    # degagement central: evite des lamelles < 0.4 mm entre lamages et trou d'axe
+    a=a.cut(cq.Workplane('XY').workplane(offset=p['seat_t']).center(R,0).circle(8).extrude(80))
     # gorges colliers ESC
     for x in (112,146):
         hw=p['hw_root']+(p['hw_tip']-p['hw_root'])*(x-96)/(R-14-96)
@@ -43,11 +50,13 @@ def bolts(w):
     return w
 def windows(w,axes=(0,90,180,270)):
     for a in axes:
-        c=cq.Workplane('XY').polyline([(-9,39),(9,39),(40,70),(-40,70)]).close().extrude(20).edges('|Z').fillet(3).rotate((0,0,0),(0,0,1),a)
+        c=cq.Workplane('XY').polyline([(-9,39),(9,39),(39,69),(-39,69)]).close().extrude(20).edges('|Z').fillet(3).rotate((0,0,0),(0,0,1),a)
         w=w.cut(c)
     return w
+def plate():
+    return windows(bolts(outline(P['plate_t']))).cut(cq.Workplane('XY').pushPoints(MOD_PTS).circle(MOD['d']/2).extrude(20))
 def bottom():
-    w=windows(bolts(outline(P['plate_t'])))
+    w=plate()
     for s in(-1,1):
         rib=cq.Workplane('XY').box(34,2.4,7,centered=(True,True,False)).translate((0,s*(P['bay_w']/2+1.2),P['plate_t']-0.0))
         w=w.union(rib)
@@ -59,11 +68,11 @@ PI=[(sx*29,sy*24.5) for sx in(-1,1) for sy in(-1,1)]
 UNO=[(13.97-34.29,2.54-26.67),(15.24-34.29,50.8-26.67),(66.04-34.29,7.62-26.67),(66.04-34.29,35.56-26.67)]
 FC=[(sx*15.25,sy*15.25) for sx in(-1,1) for sy in(-1,1)]
 def top():
-    w=windows(bolts(outline(P['plate_t'])))
+    w=plate()
     for pts,d in((PI,3.0),(UNO,3.0),(FC,3.4)):
         w=w.cut(cq.Workplane('XY').pushPoints(pts).circle(d/2).extrude(20))
     return w.cut(cq.Workplane('XY').rect(20,20).extrude(20).edges('|Z').fillet(4))
-def spacer(): return cq.Workplane('XY').circle(2.9).circle(1.55).extrude(6)
+def spacer(): return cq.Workplane('XY').circle(2.5).circle(1.45).extrude(6)  # OD 5: ne touche pas la broche SCL de l'Uno
 def assembly_arm(a,q):
     return a.rotate((0,0,0),(1,0,0),180).translate((0,0,P['plate_t']+P['arm_h'])).rotate((0,0,0),(0,0,1),45+90*q)
 def exp(s,f): cq.exporters.export(s,f,tolerance=0.02,angularTolerance=0.1)
@@ -86,6 +95,8 @@ if __name__=='__main__':
     def armpt(o,x,y): return (x-P['r0']+lo, edge-P['pad_r']+y) if o=='H' else (edge-P['pad_r']-y, x-P['r0']+lo)
     for o in 'HV':
         mods.append((*armpt(o,P['R'],0),19.0,6.2))
+        for x in P['bolt_r']:   # colonnes pleines: sans elles le serrage ecrase le remplissage a 15 %
+            for y in(-P['bolt_y'],P['bolt_y']): mods.append((*armpt(o,x,y),4.5,P['arm_h']+.2))
     for q in range(4):
         for x in P['bolt_r']:
             for y in(-P['bolt_y'],P['bolt_y']):
