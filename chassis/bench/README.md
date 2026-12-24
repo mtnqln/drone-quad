@@ -117,7 +117,7 @@ Safety factors. "Published" is the closest case of `VERIFICATION.md`. "Tension o
 
 **Assumptions:** same PLA+ `hypothese` as Strength (2500 MPa nominal, 2000 to 3000 MPa range by exact `sqrt(E)` scaling, Poisson 0.35, 1.24 g/cm³). Carried components and guards are lumped as point masses at their centres of mass. Not modelled: damping, rotational inertia of modules/guards, motor-rotor gyroscopic effect, flexible standoffs, blade-pass harmonics.
 
-**Verdict:** `vibration.min_mode_separation` has no value (`a_definir`), so separations from the hover band are reported and not judged (conservative across PLA+ 2000–3000 MPa). Disconnected frames (first mode below 1 Hz) are rejected. `examples/bad_vibration.py` puts its first mode inside the hover band (0 Hz separation) and is rejected when a separation limit is set.
+**Verdict:** `vibration.min_mode_separation` has no value (`a_definir`), so separations from the hover band are reported and not judged (conservative across PLA+ 2000–3000 MPa). The limit looks at the first mode only: higher modes inside the hover band, as on the small drone, are listed but never rejected. Disconnected frames (first mode below 1 Hz) are rejected. `examples/bad_vibration.py` puts its first mode inside the hover band (0 Hz separation) and is rejected when a separation limit is set.
 
 ### Results, 2026-12-24
 First mode `f1` at 2500 MPa (2000–3000 MPa range), separation from `vibrations.rotation_stationnaire` (66–80 Hz large, 180–220 Hz small), and modes falling inside the hover band.
