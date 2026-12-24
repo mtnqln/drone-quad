@@ -5,7 +5,7 @@ export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
     echo "Usage : ./software/drone [demo|backtest|test|firmware] [grand-drone|petit-drone]"
-    echo "  firmware   run PC tests and build both F405 images"
+    echo "  firmware   run PC tests and build the F405 images, for one drone or both"
     echo "  demo       sept essais Rust rapides (par défaut)"
     echo "  backtest   rejouer les scénarios Rust des deux drones"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
@@ -23,7 +23,7 @@ case "$drones" in
     grand-drone|petit-drone) ;;
     *) usage >&2; exit 2 ;;
 esac
-if [ "$mode" = test ] && [ "$#" -eq 1 ]; then drones="grand-drone petit-drone"; fi
+if { [ "$mode" = test ] || [ "$mode" = firmware ]; } && [ "$#" -eq 1 ]; then drones="grand-drone petit-drone"; fi
 case "$mode" in
     -h|--help) usage; exit 0 ;;
     demo|backtest|test|firmware) ;;
@@ -37,13 +37,18 @@ if [ "$mode" = firmware ] || [ "$mode" = test ]; then
     (
         cd firmware
         target=thumbv7em-none-eabihf
-        image="$CARGO_TARGET_DIR/$target/release/firmware"
-        cargo test --offline --locked
-        cargo build --offline --locked --release --target "$target"
-        # An interrupted build must never put the motor image at the default path.
-        enabled="$CARGO_TARGET_DIR/motors"
-        cargo build --offline --locked --release --target "$target" --features motors --target-dir "$enabled"
-        cp "$enabled/$target/release/firmware" "$image-motors"
+        images="$CARGO_TARGET_DIR/$target/release"
+        # One folder per image: an interrupted build never leaves an image under a wrong name.
+        for drone in $drones; do
+            rm -f "$images/firmware-$drone" "$images/firmware-$drone-motors"
+            cargo test --offline --locked --features "$drone"
+            for motors in "" motors; do
+                name="firmware-$drone${motors:+-motors}"
+                cargo build --offline --locked --release --target "$target" --features "$drone,$motors" --target-dir "$CARGO_TARGET_DIR/$name"
+                mkdir -p "$images"
+                cp "$CARGO_TARGET_DIR/$name/$target/release/firmware" "$images/$name"
+            done
+        done
     )
     if [ "$mode" = firmware ]; then exit 0; fi
 fi

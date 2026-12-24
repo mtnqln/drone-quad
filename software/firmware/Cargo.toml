@@ -6,6 +6,8 @@ publish = false
 
 [features]
 motors = []
+grand-drone = []
+petit-drone = []
 
 [dependencies]
 controle = { path = "../vol" }
