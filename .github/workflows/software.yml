@@ -1,0 +1,54 @@
+name: software
+on:
+  pull_request:
+    paths:
+      - "software/**"
+      - "partage/interfaces/**"
+      - ".github/workflows/software.yml"
+permissions:
+  contents: read
+concurrency:
+  group: software-${{ github.head_ref }}
+  cancel-in-progress: true
+jobs:
+  software:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUSTUP_TOOLCHAIN: "1.98.1"
+      # Same folders as ./software/drone.
+      CARGO_HOME: ${{ github.workspace }}/software/build/cargo
+      CARGO_TARGET_DIR: ${{ github.workspace }}/software/target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # The simu tests also call Python with PyYAML.
+      - run: pip install -r outils/requirements.txt
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt --target thumbv7em-none-eabihf --no-self-update
+      - name: Fetch crates
+        run: |
+          cargo fetch --locked --manifest-path software/Cargo.toml
+          cargo fetch --locked --manifest-path software/firmware/Cargo.toml
+      - name: Format
+        run: |
+          cargo fmt --all --check --manifest-path software/Cargo.toml
+          cargo fmt --check --manifest-path software/firmware/Cargo.toml
+      - name: Clippy
+        run: cargo clippy --offline --locked --manifest-path software/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Workspace tests
+        env:
+          # The simulator flights are about three times faster when optimised.
+          CARGO_PROFILE_TEST_OPT_LEVEL: "2"
+        run: cargo test --offline --locked --manifest-path software/Cargo.toml --workspace
+      - name: Firmware tests and images, both drones
+        run: ./software/drone firmware
+      # Not run, they need numpy: software/ia/test_ia.py, software/ia/test_read_log.py,
+      # software/simulation/test_simulation.py and test_integration_vol_ia.py.
+      - name: Python tests
+        env:
+          PYTHONPATH: software/simulation
+        run: |
+          python3 -B -m unittest software.test_profils software.test_specs_contrats software.vol.test_vol test_architecture test_mutations
+          python3 -B -m unittest discover -s software/vol/tools
