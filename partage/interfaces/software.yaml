@@ -1,6 +1,6 @@
-# Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
+# What the software part guarantees or requires. Only the software part modifies this file.
 partie: software
-version: 1.4.0
+version: 1.4.1
 maj: 2026-12-24
 resume: Large drone Rust kernel and offline F405 build. No board tests.
 specs:
@@ -9,22 +9,22 @@ specs:
     capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/README.md"}
     radio: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "software/README.md"}
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "software/README.md"}
-    pile_logicielle: {valeur: "Rust", unite: "-", statut: exigence, source: "partage/decisions/0003-controle-rust.md", note: "Rust demandé, no_std retenu pour le noyau"}
+    pile_logicielle: {valeur: "Rust", unite: "-", statut: exigence, source: "partage/decisions/0003-controle-rust.md", note: "Rust required, no_std chosen for the kernel"}
     frequence_boucle: {valeur: 8000, unite: Hz, statut: hypothese, source: "software/firmware/src/lib.rs", note: "Firmware target, timing unmeasured"}
     firmware: {valeur: "STM32F405 168 MHz, ICM-42688-P SPI3, i-BUS USART2 RX PA3", unite: "-", statut: hypothese, source: "software/firmware/README.md", note: "Confirm pad and board revision. DShot300 disabled by default."}
-    filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "simulation Rust, point de départ à confirmer"}
-    filtre_dynamique_regime: {valeur: "suivi_rpm_43.28_117.32_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Bande arrondie, désactivée si elle atteint la moitié de la cadence. Régime synthétique."}
-    gaz_descente: {valeur: 0.2601675, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Fraction de poussée en simulation, coupure après 3 s. Impact non maîtrisé."}
+    filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "Rust simulation, starting point to confirm"}
+    filtre_dynamique_regime: {valeur: "suivi_rpm_43.28_117.32_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Rounded band, disabled if it reaches half the loop rate. Synthetic RPM."}
+    gaz_descente: {valeur: 0.2601675, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Thrust fraction in simulation, cutoff after 3 s. Uncontrolled impact."}
     drag_over_mass: {valeur: 0.1344, unite: "1/s", statut: hypothese, source: "software/simu/src/params_generes.rs", note: "Linear drag / mass, used by the tilt estimate. Never measured."}
     gyro_bias_max: {valeur: 0.02, unite: rad/s, statut: hypothese, source: "software/vol/src/observer.rs", note: "Largest roll and pitch bias that the kernel can learn. Yaw bias is not observable."}
-    retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "Âge IMU ou retard supplémentaire du top. À confirmer sur banc."}
-    timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Simulation Rust, gaz fixes par drone puis coupure moteurs"}
-    strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Simulation Rust, coupure immédiate sur défaut IMU critique"}
+    retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "IMU age or extra tick delay. To confirm on the bench."}
+    timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Rust simulation, fixed throttle per drone then motor cutoff"}
+    strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Rust simulation, immediate cutoff on critical IMU fault"}
   ia:
-    port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI testée en simulation uniquement, transport à définir"}
+    port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI tested in simulation only, transport to define"}
     ordinateurs: {valeur: 0, unite: "-", statut: hypothese, source: "software/README.md"}
     fonctions: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}
     puissance_calcul_requise: {valeur: null, unite: "-", statut: a_definir, source: ""}
     capteurs_requis: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}
-    isolation_commande: {valeur: "consignes_haut_niveau_uniquement", unite: "-", statut: exigence, source: "software/AGENTS.md", note: "l'IA ne commande jamais les moteurs ; priorité immédiate radio humaine"}
-    timeout_superviseur: {valeur: 0.2, unite: s, statut: hypothese, source: "software/ia/README.md", note: "repli sûr si l'IA se fige ou échoue (préparation V2/simulation)"}
+    isolation_commande: {valeur: "consignes_haut_niveau_uniquement", unite: "-", statut: exigence, source: "software/AGENTS.md", note: "AI never commands the motors; immediate priority for human radio"}
+    timeout_superviseur: {valeur: 0.2, unite: s, statut: hypothese, source: "software/ia/README.md", note: "safe fallback if the AI freezes or fails (V2/simulation preparation)"}
