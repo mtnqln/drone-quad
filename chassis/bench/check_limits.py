@@ -15,6 +15,8 @@ COMPARISONS = {"<=", ">=", "in"}
 UNITS = {"-", "mm", "mm2", "mm3", "mm3/s", "g", "N", "N·m",
          "Hz", "°C", "deg", "%", "m/s"}
 PROOFS = {"calculation", "print", "real test"}
+# A motor version changes the mount, so it may have its own value for these limits only, see README.md
+VERSION_LIMITS = {"assembly.motor_hole_patterns", "assembly.motor_max_diameter", "assembly.motor_screw_torque"}
 FIELDS = ("id", "group", "rule", "value", "comparison",
           "unit", "status", "source", "proof")
 
@@ -41,6 +43,22 @@ def check_value(value, comparison, where, errors):
             continue
         else:
             errors.append(f"{where}: {drone} value must be a number or a list of numbers")
+
+
+def check_versions(item, where, errors):
+    versions = item["versions"]
+    if item.get("id") not in VERSION_LIMITS:
+        errors.append(f"{where}: this limit cannot change with the motor version")
+    elif not isinstance(versions, dict) or not versions:
+        errors.append(f"{where}: versions must map drone/version to a value")
+    else:
+        for key, v in versions.items():
+            drone, _, name = str(key).partition("/")
+            if drone not in DRONES or not name:
+                errors.append(f"{where}: unknown version {key!r}, expected drone/version")
+            check_value({d: v for d in DRONES}, item.get("comparison"), f"{where} {key}", errors)
+            if item["id"] == "assembly.motor_screw_torque" and is_number(v) and v > (item.get("value") or {}).get(drone, 0):
+                errors.append(f"{where}: {key} is above the limit of the drone")
 
 
 def check_sources(source, where, errors, root):
@@ -98,6 +116,8 @@ def validate_doc(doc, root=ROOT):
             errors.append(f"{where}: unknown status {item.get('status')!r}")
         if item.get("proof") not in PROOFS:
             errors.append(f"{where}: unknown proof {item.get('proof')!r}")
+        if "versions" in item:
+            check_versions(item, where, errors)
         if "source" in item:
             check_sources(item["source"], where, errors, root)
         if item.get("status") == "a_definir":
@@ -163,6 +183,10 @@ def self_test(doc):
         ("a_definir has a value", lambda d: find_in(d, "strength.min_safety_factor").update(value={"grand-drone": 2.0, "petit-drone": 2.0})),
         ("non a_definir null value", lambda d: find_in(d, "strength.material_around_module_holes").update(value=None)),
         ("value missing a drone", lambda d: find_in(d, "strength.material_around_module_holes")["value"].pop("petit-drone")),
+        ("version on another limit", lambda d: find_in(d, "print.max_flow").update(versions={"petit-drone/25xx": 99})),
+        ("version of an unknown drone", lambda d: find_in(d, "assembly.motor_max_diameter").update(versions={"other/25xx": 32})),
+        ("version with a higher torque", lambda d: find_in(d, "assembly.motor_screw_torque").update(versions={"petit-drone/20xx": 0.2})),
+        ("version without a value", lambda d: find_in(d, "assembly.motor_max_diameter").update(versions={"petit-drone/25xx": None})),
         ("in with scalar value", lambda d: find_in(d, "modules.hole_pattern").update(value={"grand-drone": 70, "petit-drone": 70})),
     ]
     print(f"SELF-TEST {len(cases)} broken examples")

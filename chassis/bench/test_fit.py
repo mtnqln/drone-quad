@@ -44,15 +44,21 @@ def main():
     D=lim('assembly.motor_max_diameter')
     for i,(x,y,z) in enumerate(d.motors): h=everything(cyl(x,y,D/2,z,z+d.motor_height)); R.check(f'motor {i+1} of {D} mm fits',not h,say(h),'assembly.motor_max_diameter')
     for i,(x,y,z) in enumerate(d.motors): R.check(f'motor {i+1} sits on a part',everything(cyl(x,y,D/2,z-1,z)))
+    screw,head=(d.motor['screw'],d.motor['head']) if d.motor else (3,None)
+    if d.motor:
+        R.measure('assembly.motor_max_diameter',d.motor['diameter'],'chosen motor, diameter'); R.measure('assembly.motor_hole_patterns',list(d.motor['pattern']),'chosen motor, hole pattern')
     for a,b in lim('assembly.motor_hole_patterns'):
         for i,(x,y,z) in enumerate(d.motors):
             free=[]
             for t in range(0,180,15):     # a motor can be turned on its seat
                 c,s=math.cos(math.radians(t)),math.sin(math.radians(t)); pts=[(a/2*c,a/2*s),(-a/2*c,-a/2*s),(-b/2*s,b/2*c),(b/2*s,-b/2*c)]
-                if not everything(cq.Workplane('XY',origin=(x,y,z-100)).pushPoints(pts).circle(1.5).extrude(100)): free.append(t)
-            R.check(f'motor {i+1}: M3 holes {a}x{b}',free,f'motor turned by {free} deg' if free else 'screws blocked at every angle','assembly.motor_hole_patterns')
+                rod=lambda d,z0,z1:cq.Workplane('XY',origin=(x,y,z0)).pushPoints(pts).circle(d/2).extrude(z1-z0)
+                if everything(rod(screw,z-100,z)): continue
+                if head and any(everything(rod(head,z-100,z-under)) for _,under in d.motor_screws[:1]): continue      # the head and the screwdriver come from below
+                free.append(t)
+            R.check(f'motor {i+1}: M{screw:g} holes {a}x{b}',free,f'motor turned by {free} deg' if free else 'screws blocked at every angle','assembly.motor_hole_patterns')
     for length,under in d.motor_screws:
-        for k in('min','max'): R.measure(f'assembly.motor_screw_engagement_{k}',round(length-under,6),f'M3x{length:g} screw in the motor, {k}')
+        for k in('min','max'): R.measure(f'assembly.motor_screw_engagement_{k}',round(length-under,6),f'M{screw:g}x{length:g} screw in the motor, {k}')
     # module holes
     for m in d.mounts:
         shape=d.parts[m.part].shape; pts=[p for q in m.pairs for p in q]

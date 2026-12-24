@@ -110,7 +110,7 @@ def bench(adapter,out=None,jobs=6,timeout=600,common=COMMON,pending=PENDING,limi
         for n in {**common,**plates}:
             if n in own: raise ValueError(f'test name {n} is used by the bench')
         tests={**common,**own,**plates}
-        env=os.environ|dict(BENCH_ADAPTER=str(adapter),BENCH_DRONE=drone,BENCH_LIMITS_FILE=str(limits_file),PYTHONPATH=str(BENCH),OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1'); env.pop('BENCH_RESULT',None)
+        env=os.environ|dict(BENCH_ADAPTER=str(adapter),BENCH_DRONE=drone,BENCH_VERSION=getattr(a,'VERSION',''),BENCH_LIMITS_FILE=str(limits_file),PYTHONPATH=str(BENCH),OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1'); env.pop('BENCH_RESULT',None)
         for i,c in enumerate(a.BUILD):
             log=out/'bench'/f'build_{i}.txt'; code=run([sys.executable,'-B',adapter.parent/c[0],*c[1:]],out,log,timeout,env)
             if code!=0: raise RuntimeError(f'build step {c[0]}: {code if isinstance(code,str) else f"exit code {code}"}: {tail(log)}')

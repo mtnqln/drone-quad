@@ -349,10 +349,13 @@ limits:
     group: assembly
     rule: "The motor mount shall accept the listed hole-spacing patterns."
     value: {grand-drone: [[16, 19]], petit-drone: [[16, 19], [16, 16]]}
+    versions: {grand-drone/28xx: [[19, 19]], petit-drone/20xx: [[12, 12]]}      # a version without its own value uses the one of its drone
     comparison: in
     unit: mm
     status: calcule
     source:
+      - file: chassis/motors.yaml
+        section: "patterns"
       - file: partage/interfaces/chassis.yaml
         section: specs.moteur.entraxes_fixation
       - file: partage/interfaces/petit-drone/chassis.yaml
@@ -362,10 +365,13 @@ limits:
     group: assembly
     rule: "Use motors no larger than the stated maximum diameter."
     value: {grand-drone: 36, petit-drone: 29}
+    versions: {petit-drone/25xx: 32, petit-drone/20xx: 25}
     comparison: "<="
     unit: mm
     status: calcule
     source:
+      - file: chassis/motors.yaml
+        section: "pad, motors"
       - file: partage/interfaces/chassis.yaml
         section: specs.moteur.diametre_max
       - file: partage/interfaces/petit-drone/chassis.yaml
@@ -388,10 +394,13 @@ limits:
     group: assembly
     rule: "Tighten the motor screws to no more than the stated torque."
     value: {grand-drone: 0.12, petit-drone: 0.12}
+    versions: {petit-drone/20xx: 0.05}      # M2 screw: lower
     comparison: "<="
     unit: "N·m"
     status: calcule
     source:
+      - file: chassis/motors.yaml
+        section: "torque"
       - file: chassis/grand-drone/README.md
         section: Hardware
       - file: partage/interfaces/petit-drone/chassis.yaml

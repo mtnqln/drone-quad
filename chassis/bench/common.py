@@ -29,10 +29,11 @@ def text(v): return f'{v:.4g}' if isinstance(v,float) else 'x'.join(map(text,v))
 class Report:
     """Results of one test. Call done() at the very end: without it, the runner counts a failure."""
     def __init__(self,drone=None):
-        self.drone=drone or os.environ['BENCH_DRONE']; self.all=load_limits(); self.ok=True
+        self.drone=drone or os.environ['BENCH_DRONE']; self.version=os.environ.get('BENCH_VERSION',''); self.all=load_limits(); self.ok=True
         self.file=os.environ.get('BENCH_RESULT')
     def limit(self,ident):
-        l=self.all[ident]; return None if l['status']=='a_definir' else l['value'][self.drone]
+        """Value for this drone. A motor version may have its own value, written in limits.yaml under versions."""
+        l=self.all[ident]; return None if l['status']=='a_definir' else l.get('versions',{}).get(f'{self.drone}/{self.version}',l['value'][self.drone])
     def write(self,d):
         if self.file:
             with open(self.file,'a') as f: f.write(json.dumps(d,ensure_ascii=False)+'\n')
@@ -78,6 +79,7 @@ class Design:
     front_module_x: float       # centre of gravity of the front module
     thrust: tuple               # (g per motor, status)
     masses: dict                # {name: (g, status)} everything on board except battery, modules and printed frame
+    motor: dict=None            # chosen motor: {diameter, pattern: [a,b], screw, head}: diameters of the motor, of its screws and of their heads
     columns: dict=None          # {plate: [(x,y,R,height,hole radius)]} columns that must be solid. None: those of mods.json
     loads: dict=field(default_factory=dict)   # for strength (#97) and vibration (#98): {name: (value, unit, source)}
 
