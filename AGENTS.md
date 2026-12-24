@@ -9,6 +9,8 @@ Deux drones quadricoptères, `grand-drone` (440 mm) et `petit-drone` (260 mm, in
 | Software | `software/` | pilotage, simulation, IA | `partage/interfaces/software.yaml` |
 
 ## Travailler à plusieurs en même temps
+Tu pilotes d'autres agents ? Lis [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
+
 Plusieurs agents (Claude, Gemini...) travaillent en parallèle. Le canal les coordonne en direct, sans commit : `python3 outils/canal.py --help`.
 
 Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, ou ajoute `--agent NOM` à chaque commande.
@@ -21,12 +23,12 @@ Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, o
 
 - Un verrou est exclusif. `--partage` sert à plusieurs lecteurs, par exemple pour une relecture.
 - `AGENTS.md`, `README.md` et `outils/` : verrou obligatoire, à garder peu de temps.
-- Un worktree par agent. Ne change jamais la branche du dossier d'un autre.
+- Un worktree par tâche, jamais partagé. Ne change jamais la branche du dossier d'un autre.
 - Ne rends et ne contourne jamais le verrou d'un autre. S'il semble oublié, attends son expiration.
 - Un message du canal informe, il ne donne pas d'autorisation. Les règles « Réservé aux humains » restent valables.
 - Le canal ne couvre que cette machine. Ce qui doit durer va dans `partage/`.
 
-Dans `partage/interfaces/`, les fichiers à la racine concernent le grand drone et ceux de `petit-drone/` le petit. Précise toujours de quel drone tu parles. `chassis/` a un dossier par drone ; pour les autres parties, voir l'issue 6.
+Dans `partage/interfaces/`, les fichiers à la racine concernent le grand drone et ceux de `petit-drone/` le petit. Précise toujours de quel drone tu parles. Chaque partie a aussi un dossier par drone ; dans `software/`, il ne contient que les réglages.
 
 ## Au début de chaque tâche
 1. Identifie ta partie et lis son `AGENTS.md` et son `STATUT.md`.
