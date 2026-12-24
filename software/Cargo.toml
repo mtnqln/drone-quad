@@ -1,5 +1,6 @@
 [workspace]
 members = ["vol", "simulation", "port", "simu", "drivers"]
+exclude = ["firmware"]
 resolver = "2"
 
 [profile.release]

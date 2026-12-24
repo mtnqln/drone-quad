@@ -1,0 +1,231 @@
+#![no_std]
+#![forbid(unsafe_code)]
+pub mod board;
+use drivers::icm42688::Sample;
+pub const PLL_M: u32 = board::HSE / 1_000_000;
+pub const PLL_N: u32 = 336;
+pub const CPU: u32 = board::HSE / PLL_M * PLL_N / 2;
+pub const APB1: u32 = CPU / 4;
+pub const PSC: u32 = APB1 * 2 / 1_000_000 - 1;
+pub const HZ: u32 = 8000;
+pub const PERIOD: u64 = 1_000_000 / HZ as u64;
+pub const BRR: u32 = (APB1 + 57600) / 115200;
+pub const BIT: u16 = (CPU / 300_000) as u16;
+#[derive(Default)]
+pub struct Time {
+    last: u32,
+    total: u64,
+}
+impl Time {
+    /// Read at least once per hardware wrap (the watchdog resets sooner).
+    pub fn read(&mut self, raw: u32) -> u64 {
+        self.total = self
+            .total
+            .saturating_add(raw.wrapping_sub(self.last) as u64);
+        self.last = raw;
+        self.total
+    }
+}
+/// Use the timer boundary so IRQ jitter cannot produce a short kernel tick.
+pub fn slot(now: u64) -> u64 {
+    now - now % PERIOD
+}
+pub fn healthy(start: u64, end: u64, cycles: u32) -> bool {
+    (start..start + PERIOD).contains(&end) && cycles > 0 && cycles < CPU / HZ
+}
+#[derive(Default)]
+pub struct Load {
+    pub max: u32,
+    pub mean: u32,
+    sum: u64,
+    n: u32,
+}
+impl Load {
+    pub fn record(&mut self, c: u32) {
+        self.max = self.max.max(c);
+        if self.n == u32::MAX {
+            self.n = 0;
+            self.sum = 0;
+        }
+        self.n += 1;
+        self.sum += u64::from(c);
+        self.mean = (self.sum / u64::from(self.n)) as u32;
+    }
+}
+pub struct Ring {
+    bytes: [u8; 64],
+    head: usize,
+    len: usize,
+    pub lost: u32,
+}
+impl Default for Ring {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Ring {
+    pub const fn new() -> Self {
+        Self {
+            bytes: [0; 64],
+            head: 0,
+            len: 0,
+            lost: 0,
+        }
+    }
+    pub fn push(&mut self, b: u8) {
+        if self.len == 64 {
+            self.lost = self.lost.saturating_add(1);
+            return;
+        }
+        self.bytes[(self.head + self.len) % 64] = b;
+        self.len += 1;
+    }
+    /// One USART status and data pair. A damaged byte is kept: the frame checksum refuses
+    /// it, and the next frame stays aligned. The kernel handles a radio that stays silent.
+    pub fn receive(&mut self, status: u32, b: u8) {
+        if status & 15 != 0 {
+            self.lost = self.lost.saturating_add(1);
+        }
+        if status & 32 != 0 {
+            self.push(b)
+        }
+    }
+    pub fn pop(&mut self) -> Option<u8> {
+        if self.len == 0 {
+            return None;
+        }
+        let b = self.bytes[self.head];
+        self.head = (self.head + 1) % 64;
+        self.len -= 1;
+        Some(b)
+    }
+}
+/// Timer DMA burst, CCR1..3 per update. Two idle rows flush the preload.
+pub fn burst(words: [u16; 3]) -> [[u16; 3]; 18] {
+    let mut rows = [[0; 3]; 18];
+    for (i, row) in rows[..16].iter_mut().enumerate() {
+        *row = words.map(|w| {
+            if w & (0x8000 >> i) != 0 {
+                BIT * 3 / 4
+            } else {
+                BIT * 3 / 8
+            }
+        });
+    }
+    rows
+}
+#[derive(Default)]
+pub struct Rest {
+    first: [f32; 3],
+    sum: [f32; 3],
+    last: Option<u64>,
+    count: u32,
+}
+impl Rest {
+    /// Assumed limits in rad/s and m/s². Require 800 distinct near-level readings.
+    pub fn add(&mut self, s: Sample) -> Option<[f32; 3]> {
+        let [x, y, z] = s.accel;
+        if self
+            .last
+            .is_some_and(|t| s.date_us < t || s.date_us - t > 2500)
+            || !s.gyro.iter().all(|v| v.abs() <= 0.05)
+            || !(91.0..=101.0).contains(&(x * x + y * y + z * z))
+            || !(z > 9. && x.abs() <= 2. && y.abs() <= 2.)
+            || (self.count > 0 && (0..3).any(|i| (self.first[i] - s.accel[i]).abs() > 0.35))
+        {
+            *self = Self::default();
+            return None;
+        }
+        if self.last == Some(s.date_us) {
+            return None;
+        }
+        if self.count == 0 {
+            self.first = s.accel
+        }
+        self.last = Some(s.date_us);
+        self.count += 1;
+        for (total, v) in self.sum.iter_mut().zip(s.accel) {
+            *total += v
+        }
+        if self.count < 800 {
+            return None;
+        }
+        let [x, y, z] = self.sum;
+        // atan(y/z), atan(-x/hypot(y,z)). Ratios below 0.223 allow short series.
+        let atan = |t: f32| t * (1. - t * t * (1. / 3. - t * t / 5.));
+        let r = y / z;
+        let angles = [atan(r), atan(-x / z * (1. - 0.5 * r * r)), 0.];
+        *self = Self::default();
+        Some(angles)
+    }
+}
+
+/// DMA2 streams 1 and 5, TC set, no FIFO, direct mode or transfer error.
+pub fn complete(flags: u32, control: u32, left: u32) -> bool {
+    flags & 0xb40 == 0x800 && control & 1 == 0 && left == 0
+}
+
+use controle::{guard::Mode, Mesures, Profil, Vol};
+use drivers::{
+    arming::{Gate, State},
+    radio::{Mapping, Radio},
+};
+pub struct Controller {
+    pub radio: Radio,
+    gate: Gate,
+    kernel: Vol<HZ>,
+}
+impl Controller {
+    pub fn new(angles: [f32; 3]) -> Option<Self> {
+        // grand-drone, partage/interfaces/software.yaml vol. No RPM telemetry.
+        Some(Self {
+            kernel: Vol::initialiser(Profil {
+                angles,
+                gaz_descente: 0.2601675,
+                drag: 0.1344,
+                frequence: 68.,
+                bande: None,
+            })?,
+            gate: Gate::default(),
+            radio: Radio::new(Mapping::ASSUMED)?,
+        })
+    }
+    pub fn state(&self) -> State {
+        self.gate.state()
+    }
+    /// Reads at most one full queue. A bad line cannot end the run.
+    pub fn read_radio(&mut self, now: u64, mut next: impl FnMut() -> Option<u8>) {
+        for _ in 0..64 {
+            let Some(b) = next() else { break };
+            self.radio.push(b, now)
+        }
+    }
+    /// Outer None ends the run. Inner None sends stop frames.
+    pub fn step(&mut self, now: u64, s: Sample) -> Option<Option<[f32; 4]>> {
+        let request = self.gate.update(now, self.radio.request(now), true);
+        let out = self.kernel.pas(
+            Mesures {
+                temps_us: now,
+                imu_us: s.date_us,
+                gyro: s.gyro,
+                accel: s.accel,
+                rpm: None,
+                aide_demandee: false,
+            },
+            request,
+            None,
+        );
+        let motors = self.gate.motors(out.mode, out.moteurs);
+        if matches!(out.mode, Mode::Stop | Mode::Cut)
+            || matches!(out.mode, Mode::Pilot | Mode::Descent) && motors.is_none()
+        {
+            return None;
+        }
+        Some(motors)
+    }
+}
+
+/// 18 updates at 300 kbit/s plus 5 us assumed for launch and bookkeeping.
+pub fn can_launch(age_us: u32) -> bool {
+    age_us <= PERIOD as u32 - 65
+}

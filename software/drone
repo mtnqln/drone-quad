@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|backtest|test] [grand-drone|petit-drone]"
+    echo "Usage : ./software/drone [demo|backtest|test|firmware] [grand-drone|petit-drone]"
+    echo "  firmware   run PC tests and build both F405 images"
     echo "  demo       sept essais Rust rapides (par défaut)"
     echo "  backtest   rejouer les scénarios Rust des deux drones"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
@@ -25,12 +26,26 @@ esac
 if [ "$mode" = test ] && [ "$#" -eq 1 ]; then drones="grand-drone petit-drone"; fi
 case "$mode" in
     -h|--help) usage; exit 0 ;;
-    demo|backtest|test) ;;
+    demo|backtest|test|firmware) ;;
     *) usage >&2; exit 2 ;;
 esac
 if ! command -v cargo >/dev/null; then
     echo "Cargo introuvable. Utiliser une chaîne Rust locale au projet." >&2
     exit 1
+fi
+if [ "$mode" = firmware ] || [ "$mode" = test ]; then
+    (
+        cd firmware
+        target=thumbv7em-none-eabihf
+        image="$CARGO_TARGET_DIR/$target/release/firmware"
+        cargo test --offline --locked
+        cargo build --offline --locked --release --target "$target"
+        # An interrupted build must never put the motor image at the default path.
+        enabled="$CARGO_TARGET_DIR/motors"
+        cargo build --offline --locked --release --target "$target" --features motors --target-dir "$enabled"
+        cp "$enabled/$target/release/firmware" "$image-motors"
+    )
+    if [ "$mode" = firmware ]; then exit 0; fi
 fi
 if [ "$mode" != demo ] || [ "$drones" = petit-drone ]; then
     if ! python3 -B -c 'import yaml' 2>/dev/null; then
