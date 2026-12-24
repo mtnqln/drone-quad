@@ -189,6 +189,7 @@ pub fn simuler(
         };
         let aide = proposition.map(|c| c.vers_consigne(t_us));
         controleur.etat(t_us, &avant);
+        controleur.tension(battery.as_ref().map(Battery::voltage_v));
         let sortie = controleur.pas(&mesures, consigne, aide);
         mode = sortie.mode;
 

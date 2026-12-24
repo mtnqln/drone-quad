@@ -191,7 +191,11 @@ pub fn tx_ok(flags: u32, control: u32, left: u32, finished: bool, fifo: &mut u32
     }
 }
 
-use controle::{guard::Mode, Mesures, Profil, Vol};
+use controle::{
+    battery::{BatteryFault, BatteryLevel, BatteryStatus},
+    guard::Mode,
+    Mesures, Profil, Vol,
+};
 use drivers::{
     arming::{Gate, State},
     radio::Radio,
@@ -207,8 +211,10 @@ pub struct Controller {
 impl Controller {
     pub fn new(angles: [f32; 3], setup: Setup) -> Option<Self> {
         let profil: Profil = profile::profil(angles);
+        let mut kernel = Vol::initialiser(profil)?;
+        kernel.set_battery(profile::BATTERY)?;
         Some(Self {
-            kernel: Vol::initialiser(profil)?,
+            kernel,
             latest: None,
             gate: Gate::default(),
             radio: Radio::new(setup.mapping)?,
@@ -217,6 +223,9 @@ impl Controller {
     }
     pub fn state(&self) -> State {
         self.gate.state()
+    }
+    pub fn battery(&self) -> BatteryStatus {
+        self.kernel.battery()
     }
     /// Reads at most one full queue. A bad line cannot end the run.
     pub fn read_radio(&mut self, now: u64, mut next: impl FnMut() -> Option<u8>) {
@@ -227,17 +236,18 @@ impl Controller {
     }
     /// Outer None requires recalibration. Inner None sends stop frames.
     pub fn step(&mut self, now: u64, s: Sample) -> Option<Option<[f32; 4]>> {
-        self.step_with_speed(now, s, None)
+        self.step_with_sensors(now, s, None, u16::MAX)
     }
-    fn step_with_speed(
+    fn step_with_sensors(
         &mut self,
         now: u64,
         s: Sample,
         rpm: Option<(u64, f32)>,
+        vbat_raw: u16,
     ) -> Option<Option<[f32; 4]>> {
         self.setup.hold(&mut self.gate);
         let request = self.gate.update(now, self.radio.request(now), true, false);
-        let out = self.kernel.pas(
+        let out = self.kernel.pas_battery(
             Mesures {
                 temps_us: now,
                 imu_us: s.date_us,
@@ -248,6 +258,7 @@ impl Controller {
             },
             request,
             None,
+            board::vbat_volts(vbat_raw),
         );
         let out = self.latest.insert(out);
         let motors = self.gate.motors(out.mode, out.moteurs);
@@ -267,6 +278,25 @@ pub fn can_launch(age_us: u32) -> bool {
 
 pub fn battery(raw: Option<[u16; 2]>) -> [u16; 2] {
     raw.unwrap_or([u16::MAX; 2])
+}
+
+/// For debugger `STATS[10]`: 0 normal, 1 warning, 2 throttle limited, 3 arming refused (low battery),
+/// 4 sensor missing, 5 sensor frozen, 6 sensor absurd.
+pub fn battery_code(status: BatteryStatus) -> u32 {
+    if status.level == BatteryLevel::Limited {
+        2
+    } else if status.arm_refused {
+        3
+    } else if status.level == BatteryLevel::Warning {
+        1
+    } else {
+        match status.fault {
+            BatteryFault::None => 0,
+            BatteryFault::Missing => 4,
+            BatteryFault::Frozen => 5,
+            BatteryFault::Absurd => 6,
+        }
+    }
 }
 
 pub struct Supervisor {
@@ -324,6 +354,12 @@ impl Supervisor {
             .is_some_and(|fc| fc.state() == State::Armed)
     }
 
+    pub fn battery(&self) -> BatteryStatus {
+        self.controller
+            .as_ref()
+            .map_or_else(BatteryStatus::default, Controller::battery)
+    }
+
     pub fn read_radio(&mut self, now: u64, next: impl FnMut() -> Option<u8>) {
         if let Some(fc) = &mut self.controller {
             fc.read_radio(now, next);
@@ -356,7 +392,7 @@ impl Supervisor {
     }
 
     pub fn tick(&mut self, now: u64, sample: Option<Sample>, failed: bool) -> Output {
-        self.tick_with_speed(now, sample, failed, None)
+        self.tick_with_sensors(now, sample, failed, None, u16::MAX)
     }
     pub fn tick_with_speed(
         &mut self,
@@ -364,6 +400,16 @@ impl Supervisor {
         sample: Option<Sample>,
         failed: bool,
         rpm: Option<(u64, f32)>,
+    ) -> Output {
+        self.tick_with_sensors(now, sample, failed, rpm, u16::MAX)
+    }
+    pub fn tick_with_sensors(
+        &mut self,
+        now: u64,
+        sample: Option<Sample>,
+        failed: bool,
+        rpm: Option<(u64, f32)>,
+        vbat_raw: u16,
     ) -> Output {
         let Some(s) = sample else { return self.stop() };
         let gap = self
@@ -390,7 +436,7 @@ impl Supervisor {
                 flight_progress: false,
             };
         };
-        let Some(motors) = fc.step_with_speed(now, s, rpm) else {
+        let Some(motors) = fc.step_with_sensors(now, s, rpm, vbat_raw) else {
             return self.stop();
         };
         // No ground sensor. Keep the flight flag through low throttle and descent.

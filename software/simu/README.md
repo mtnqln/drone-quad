@@ -81,6 +81,10 @@ A frozen assistant that holds a constant throttle made 20 (grand) and 3 (petit) 
 The kernel now gives control back to the pilot after 0.2 s, and `gusts 2000` has no failure
 ([rule and limits](../vol/README.md#frozen-ai)).
 
+**Weak battery in gusts (`tests/low_battery.rs`).** Using `Power::weak` (3S dropping toward 6.0 V, 12 % sag, assumption) in `Gusts::STRONG` at 400 and 8000 Hz:
+without a battery monitor, a climbing flight collapses and hits the ground at `-2.96` to `-3.15 m/s` (grand) and `-1.94` to `-2.56 m/s` (petit).
+With per-drone warning and gradual throttle limiting (`vol/src/battery.rs`), both drones warn first, land at `-0.51` to `-0.64 m/s` with `< 4.2°` tilt, can still hold hover while limited, ignore short full-throttle sag, and refuse arming when weak at rest.
+
 Weak point not locked by a test: no rest, half the expected drag, gusts and long held sticks. With a bias of 0.01 rad/s
 the error reaches 15° (grand) and 12° (petit).
 

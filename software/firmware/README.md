@@ -46,7 +46,7 @@ A bench run above this threshold also uses the flight rules.
 | TX FIFO flag alone | Count and continue | Count and continue |
 | RX FIFO flag | Discard RPM reply | Discard RPM reply |
 | Log failure or full flash | Stop logging | Stop logging |
-| Missing battery reading | Publish 65535 on both channels | Same, continue control |
+| Missing battery reading | Report missing fault, publish 65535, continue | Same, continue control |
 | Kernel stop or cut | Stop | Stop |
 
 Stop means discard arming and control state, send zero frames at the next safe
@@ -80,7 +80,7 @@ First time only, with a network, from `software/firmware/`: `rustup target add t
 PC tests cover timing math, rollover, load, queue loss, resource conflicts, DMA rows and flags,
 tilt, arming and late ticks. PC time cannot predict chip time.
 Debugger `STATS` holds peak and mean work cycles (divide by 21,000 for load),
-raw voltage and current, an overrun flag, radio line errors, TX FIFO events, dropped records and log state. A damaged radio byte costs one frame and never stops the run. Work includes DMA wait and excludes
+raw voltage and current, an overrun flag, radio line errors, TX FIFO events, dropped records, log state, settings arming code and battery state (`STATS[10]`: 0 normal, 1 warning, 2 throttle limited, 3 arming refused for low battery, 4 missing, 5 frozen, 6 absurd). A damaged radio byte costs one frame and never stops the run. Work includes DMA wait and excludes
 statistics and watchdog bookkeeping. The mean restarts after 2³²−1 samples.
 
 ## Flight log for both drones
@@ -167,6 +167,7 @@ The board shows no prompt, does not echo what you type, sends LF-only lines, and
    - Windows: find the `COM` port in Device Manager, open PuTTY in **Serial** mode, and in *Terminal* turn on **Implicit CR in every LF** and **Local echo: Force on**.
 2. Type one command per line and press Enter (a blank Enter prints nothing; CR, LF and CR LF all work):
    - `list` — print all 14 settings and whether arming is allowed.
+   - `battery` — show filtered battery voltage (assumed ADC scale), raw count, state, fault, and arming refusal.
    - `read max_tilt` — show one setting, its **unit** and its allowed range. Always run `read NAME` before changing a value.
    - `write max_tilt 40` — set `max_tilt` to `40` in units of `0.01 rad` (**0.40 rad ≈ 23 deg**, not 40 degrees). Use a comma to swap two channels in one line, e.g. `write roll 2 normal, pitch 1 normal`.
    - `list`, then `confirm`, then `save` — review every line, confirm, and save to flash (takes 1–2 s).
@@ -174,6 +175,19 @@ The board shows no prompt, does not echo what you type, sends LF-only lines, and
 3. After `save`, the board restarts and the USB port closes briefly. Open the port again and type `list`: it must end with `Confirmed and saved.`
 
 On the board, verify USB enumeration, the 48 MHz clock, PA8/PA9/PA10 levels, erase time and restart.
+
+## Low battery (ADC scale and thresholds not verified on a board)
+
+`board::vbat_volts` converts raw 12-bit PC1 counts using an assumed `3.3 V` reference and `11:1` divider (**not verified**).
+Per-drone 3S thresholds in `profile::BATTERY` (`vol/src/battery.rs`) are simulation assumptions.
+Missing (`65535`), frozen, or absurd (`< 5 V` or `> 14 V`, including `0 V` on USB power) readings are reported and never change flight or block bench arming while the ADC scale is unverified.
+
+**How the pilot sees the warning today** (no buzzer, LED, OSD, or radio downlink exists on the board yet):
+- **In flight:** no audio or visual alert yet; once `Limited` starts after the warning delay, the pilot feels the slowly growing throttle ceiling (`0.75` grand, `0.65` petit) while keeping hover and landing control.
+- **Debugger `STATS[10]`:** live battery state/fault code (`0..=6`), alongside raw voltage/current in `STATS[2]`/`STATS[3]`.
+- **Flight log (200 Hz):** raw ADC voltage (`battery`) and pilot throttle vs motor commands.
+- **USB while disarmed:** type `battery` to inspect voltage, raw ADC, state, fault, and arming refusal.
+- **Telemetry:** not wired on the board yet; the kernel exposes `Vol::battery()` for future telemetry.
 
 ## First bench checks, all hardware settings not verified
 

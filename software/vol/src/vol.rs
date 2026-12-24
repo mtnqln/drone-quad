@@ -1,5 +1,6 @@
 use crate::{
     attitude::EstimateurAttitude,
+    battery::{Battery, BatteryLimits, BatteryStatus},
     cascade::Cascade,
     guard::{Guard, Input, Mode, Request},
     gyro::GyroFilter,
@@ -65,6 +66,7 @@ pub struct Vol<const F: u32> {
     radio_precedente: Option<(i64, [f32; 3])>,
     panne: bool,
     late_idle: Option<Restart>,
+    battery: Battery,
 }
 
 #[cold]
@@ -109,11 +111,27 @@ impl<const F: u32> Vol<F> {
             radio_precedente: None,
             panne: false,
             late_idle: None,
+            battery: Battery::disabled(),
         })
     }
+    pub fn set_battery(&mut self, limits: BatteryLimits) -> Option<()> {
+        self.battery.configure(limits)
+    }
+    pub fn battery(&self) -> BatteryStatus {
+        self.battery.status()
+    }
     pub fn pas(&mut self, m: Mesures, radio: Option<Request>, aide: Option<Request>) -> Sortie {
+        self.pas_battery(m, radio, aide, None)
+    }
+    pub fn pas_battery(
+        &mut self,
+        m: Mesures,
+        radio: Option<Request>,
+        aide: Option<Request>,
+        voltage_v: Option<f32>,
+    ) -> Sortie {
         if !self.panne {
-            if let Some(s) = self.avancer(m, radio, aide) {
+            if let Some(s) = self.avancer(m, radio, aide, voltage_v) {
                 return s;
             }
             self.panne = true;
@@ -173,6 +191,7 @@ impl<const F: u32> Vol<F> {
         m: Mesures,
         radio: Option<Request>,
         assist: Option<Request>,
+        voltage_v: Option<f32>,
     ) -> Option<Sortie> {
         let periode = 1_000_000 / F.max(1) as u64;
         // Un tour à 400 Hz de retard au plus. Une date identique
@@ -259,8 +278,11 @@ impl<const F: u32> Vol<F> {
             self.radio_precedente = Some((r.age_us, r.axes));
         }
         let valide = input.valid_imu();
-        // Only a start looks at the tilt: it never cuts the motors in flight.
-        let level = !self.garde.idle() || (!self.tilted && small_tilt(self.attitude.angles()));
+        // Only a start looks at the tilt and resting battery: never cuts the motors in flight.
+        let level = !self.garde.idle()
+            || (!self.tilted
+                && small_tilt(self.attitude.angles())
+                && self.battery.can_arm_with(voltage_v));
         let d = self.garde.at(
             input,
             radio,
@@ -321,9 +343,17 @@ impl<const F: u32> Vol<F> {
             } else {
                 delayed_timing(dt_us, 1e6)
             };
+            let throttle = self.battery.step(voltage_v, dt_us, dt, false, r.throttle);
             self.pid
-                .control(r.axes, [angles[0], angles[1]], g, r.throttle, dt, hz)?
+                .control(r.axes, [angles[0], angles[1]], g, throttle, dt, hz)?
         } else {
+            let dt = if dt_us == periode as u32 {
+                periode as f32 * 1e-6
+            } else {
+                dt_us as f32 * 1e-6
+            };
+            self.battery
+                .step(voltage_v, dt_us, dt, d.mode == Mode::Idle, 0.);
             self.pid.reset();
             [0.; 4]
         };

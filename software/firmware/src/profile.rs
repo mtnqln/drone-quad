@@ -2,7 +2,7 @@
 //! `partage/interfaces/software.yaml` and `partage/interfaces/petit-drone/software.yaml`.
 //! They are simulation assumptions, not bench measurements.
 
-use controle::Profil;
+use controle::{battery::BatteryLimits, Profil};
 
 #[cfg(not(any(feature = "grand-drone", feature = "petit-drone")))]
 compile_error!("enable exactly one feature: `grand-drone` or `petit-drone`");
@@ -42,6 +42,13 @@ pub const CURRENT: Settings = GRAND_DRONE;
 
 #[cfg(not(feature = "grand-drone"))]
 pub const CURRENT: Settings = PETIT_DRONE;
+
+/// Per-drone battery thresholds, all assumptions (not verified on hardware).
+#[cfg(feature = "grand-drone")]
+pub const BATTERY: BatteryLimits = BatteryLimits::GRAND_DRONE;
+
+#[cfg(not(feature = "grand-drone"))]
+pub const BATTERY: BatteryLimits = BatteryLimits::PETIT_DRONE;
 
 pub const DRONE: &str = CURRENT.name;
 
