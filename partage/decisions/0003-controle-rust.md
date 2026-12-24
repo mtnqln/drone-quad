@@ -1,10 +1,10 @@
-# 0003 - Noyau de contrôle Rust
-- Date : 2026-12-24
-- Statut : acceptée pour la simulation
-- Parties touchées : software, électronique, châssis
+# 0003 - Rust control core
+- Date: 2026-12-24
+- Status: accepted for simulation
+- Parts affected: software, electronique, chassis
 
-**Contexte.** La demande 0002 proposait Betaflight. Le porteur du projet demande de le remplacer par une couche Rust légère et modulaire.
+**Context.** Request 0002 proposed Betaflight. The project lead asks to replace it with a light and modular Rust layer.
 
-**Décision.** Le régulateur, le filtre et la supervision composent une bibliothèque Rust sans bibliothèque standard ni allocation. Le banc virtuel sur ordinateur fournit les entrées. Le modèle Python reste une référence indépendante.
+**Decision.** The regulator, the filter and the supervision form a Rust library with no standard library and no allocation. The virtual bench on a computer provides the inputs. The Python model remains an independent reference.
 
-**Conséquences.** La compatibilité avec un firmware existant ne suffit plus à qualifier une carte. Aucune cible matérielle validée. Les demandes 0006 et 0007 précisent les informations à partager. Les essais ne préjugent ni de la charge CPU sur carte ni du comportement en vol.
+**Consequences.** Compatibility with an existing firmware is no longer enough to qualify a board. No hardware target is validated. Requests 0006 and 0007 state the information to share. The tests do not prejudge either CPU load on a board or behavior in flight.
