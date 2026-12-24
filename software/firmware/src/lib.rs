@@ -383,5 +383,7 @@ impl Frames {
 pub mod flash;
 #[cfg(feature = "motors")]
 pub mod link;
+#[cfg(feature = "motor-test")]
+pub mod motor_test;
 #[cfg(feature = "motors")]
 pub mod telemetry;

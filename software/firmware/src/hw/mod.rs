@@ -2,6 +2,7 @@
 //! Only USART2 has an IRQ owner. Fault handlers never return.
 use firmware::{board::*, *};
 use stm32f4::stm32f405 as chip;
+#[cfg(not(feature = "motor-test"))]
 pub mod flash;
 mod inputs;
 pub use inputs::{lost, receive, start_rx, Adc, Spi};
