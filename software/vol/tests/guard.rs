@@ -24,6 +24,8 @@ fn transition_boundaries() {
     assert_eq!(g.step(f).mode, Mode::Pilot);
     f.radio.as_mut().unwrap().age_us = 500000;
     assert_eq!(g.step(f).mode, Mode::Pilot);
+    f.radio.as_mut().unwrap().throttle = 0.051;
+    assert_eq!(g.step(f).mode, Mode::Pilot);
     f.radio = None;
     for i in 0..1200 {
         f.gyro[0] = i as f32 / 1200.;
@@ -88,6 +90,8 @@ fn first_tick_and_link_loss_override_assistance() {
     let start = guard.step(f);
     assert!(!start.assisted);
     assert_eq!(start.request.unwrap().throttle, 0.02);
+    f.radio.as_mut().unwrap().throttle = 0.4;
+    assert!(guard.step(f).assisted);
     f.radio = None;
     let lost = guard.step(f);
     assert_eq!(lost.mode, Mode::Descent);
@@ -178,8 +182,11 @@ fn healthy_disarm_required_after_gyro_fault() {
 #[test]
 fn recovered_link_restarts_descent_timer() {
     let mut g = Guard::default();
+    g.step(sample());
+    let mut flying = sample();
+    flying.radio.as_mut().unwrap().throttle = 0.4;
     for _ in 0..60 {
-        assert_eq!(g.step(sample()).mode, Mode::Pilot);
+        assert_eq!(g.step(flying).mode, Mode::Pilot);
         for i in 1..=3 * HZ {
             let f = Input {
                 radio: None,
@@ -196,6 +203,7 @@ fn exact_age_limits() {
     let mut g = Guard::default();
     let mut f = sample();
     g.step(f);
+    f.radio.as_mut().unwrap().throttle = 0.4;
     f.assist = f.radio;
     for age in [199999, 200000, 200001, -1] {
         f.assist.as_mut().unwrap().age_us = age;
@@ -204,5 +212,71 @@ fn exact_age_limits() {
     for age in [499999, 500000, 500001, -1] {
         f.radio.as_mut().unwrap().age_us = age;
         assert_eq!(g.step(f).mode == Mode::Pilot, (0..=500000).contains(&age));
+    }
+}
+
+fn with_throttle(throttle: f32) -> Input {
+    let mut f = sample();
+    f.radio.as_mut().unwrap().throttle = throttle;
+    f
+}
+fn lost(i: usize) -> Input {
+    Input {
+        radio: None,
+        gyro: [(i % 2) as f32; 3],
+        ..sample()
+    }
+}
+#[test]
+fn radio_loss_cuts_only_before_the_first_flight() {
+    for (highest, mode) in [
+        (0., Mode::Cut),
+        (0.05, Mode::Cut),
+        (0.05_f32.next_up(), Mode::Descent),
+        (0.6, Mode::Descent),
+    ] {
+        let mut g = Guard::default();
+        g.step(sample());
+        g.step(with_throttle(highest));
+        // Back to low throttle in the air: still a flight.
+        g.step(with_throttle(0.));
+        assert_eq!(g.step(lost(0)).mode, mode, "{highest}");
+        // A new arming forgets the last flight.
+        let mut off = sample();
+        off.radio.as_mut().unwrap().enabled = false;
+        assert_eq!(g.step(off).mode, Mode::Idle);
+        assert_eq!(g.step(sample()).mode, Mode::Pilot);
+        assert_eq!(g.step(lost(1)).mode, Mode::Cut);
+    }
+}
+#[test]
+fn second_radio_loss_at_low_throttle_still_descends() {
+    let mut g = Guard::default();
+    g.step(sample());
+    g.step(with_throttle(0.4));
+    for i in 0..3 {
+        assert_eq!(g.step(lost(i)).mode, Mode::Descent);
+        assert_eq!(g.step(with_throttle(0.)).mode, Mode::Pilot);
+    }
+}
+#[test]
+fn assist_needs_a_raised_throttle() {
+    let mut g = Guard::default();
+    g.step(sample());
+    for (throttle, assisted) in [
+        (0.05, false),
+        (0.05_f32.next_up(), true),
+        (0.4, true),
+        (0., false),
+        (0.4, true),
+    ] {
+        let mut f = with_throttle(throttle);
+        f.assist = with_throttle(0.6).radio;
+        let d = g.step(f);
+        assert_eq!(d.assisted, assisted, "{throttle}");
+        assert_eq!(
+            d.request.unwrap().throttle,
+            if assisted { 0.6 } else { throttle }
+        );
     }
 }

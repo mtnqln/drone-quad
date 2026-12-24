@@ -221,7 +221,7 @@ impl Controller {
         s: Sample,
         rpm: Option<(u64, f32)>,
     ) -> Option<Option<[f32; 4]>> {
-        let request = self.gate.update(now, self.radio.request(now), true);
+        let request = self.gate.update(now, self.radio.request(now), true, false);
         let out = self.kernel.pas(
             Mesures {
                 temps_us: now,

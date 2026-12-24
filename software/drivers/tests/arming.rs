@@ -15,6 +15,7 @@ struct Bench {
     t: u64,
     kernel: Mode,
     imu: bool,
+    assist: bool,
 }
 impl Bench {
     fn new() -> Self {
@@ -23,12 +24,13 @@ impl Bench {
             t: 0,
             kernel: Mode::Idle,
             imu: true,
+            assist: false,
         }
     }
     /// One loop. The fake kernel gives 0.3 as soon as it receives an enabled request.
     fn step(&mut self, r: Option<Request>) -> Option<[f32; 4]> {
         self.t += STEP;
-        let seen = self.gate.update(self.t, r, self.imu);
+        let seen = self.gate.update(self.t, r, self.imu, self.assist);
         let on = seen.is_some_and(|r| r.enabled);
         if seen.is_some() && matches!(self.kernel, Mode::Idle | Mode::Pilot) {
             self.kernel = if on { Mode::Pilot } else { Mode::Idle };
@@ -160,7 +162,7 @@ fn faults_in_flight_stay_until_the_switch_is_off() {
         // The kernel changes its mind after the request.
         assert!(
             b.gate
-                .update(b.t + STEP, radio(true, 0.5), true)
+                .update(b.t + STEP, radio(true, 0.5), true, false)
                 .unwrap()
                 .enabled
         );
@@ -194,7 +196,7 @@ fn radio_loss_in_flight_is_left_to_the_kernel() {
 fn bad_motor_values_are_a_fault() {
     for bad in [f32::NAN, f32::INFINITY, -0.01, 1.01] {
         let mut b = Bench::armed();
-        b.gate.update(b.t + STEP, radio(true, 0.5), true);
+        b.gate.update(b.t + STEP, radio(true, 0.5), true, false);
         assert_eq!(b.gate.motors(Mode::Pilot, [0.3, 0.3, bad, 0.3]), None);
         assert_eq!(b.gate.state(), State::Blocked(Reason::Motors));
     }
@@ -204,9 +206,26 @@ fn bad_motor_values_are_a_fault() {
 fn the_kernel_never_sees_an_enabled_request_before_arming() {
     let mut g = Gate::default();
     for i in 0..2000 {
-        let r = g.update(i * STEP, radio(true, 0.), true).unwrap();
+        let r = g.update(i * STEP, radio(true, 0.), true, false).unwrap();
         assert!(!r.enabled);
         g.motors(Mode::Idle, [0.; 4]);
     }
-    assert!(g.update(0, None, true).is_none());
+    assert!(g.update(0, None, true, false).is_none());
+}
+
+#[test]
+fn the_assist_switch_must_be_off_to_start() {
+    let mut b = Bench::new();
+    b.wait(radio(false, 0.), RADIO_US + STEP);
+    b.assist = true;
+    assert_eq!(b.step(radio(true, 0.)), None);
+    assert_eq!(b.gate.state(), State::Blocked(Reason::Assist));
+    // The assist goes off, but the start needs a new off and on.
+    b.assist = false;
+    b.wait(radio(true, 0.), RADIO_US);
+    b.wait(radio(false, 0.), STEP);
+    assert_eq!(b.step(radio(true, 0.)), Some([0.3; 4]));
+    // Once started, the switch is free.
+    b.assist = true;
+    assert_eq!(b.step(radio(true, 0.5)), Some([0.3; 4]));
 }

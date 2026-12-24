@@ -3,7 +3,7 @@
 Estimate from Arm Cortex-M4 TRM DDI 0439 instruction timing tables.
 Assume zero wait states, pipeline refill P=2, no overlap, hazards or interrupts.
 Charge all IT slots. The longest path can combine incompatible conditions.
-Use a fresh sample, no RPM, absolute angles below TAU. No WCET claim.
+Use a fresh sample, no RPM, motors running (no `at_rest`), absolute angles below TAU. No WCET claim.
 """
 
 import argparse
@@ -177,7 +177,7 @@ def main():
         print(label, [name for name in names.values() if re.search(pattern, name)])
     following = dict(zip(code, list(code)[1:]))
     skip = fast_path([pc for pc in code if owners.get(pc) == start], code, following)
-    skip.update(fn for fn, name in names.items() if re.search(r"::filtrer|panic|unwind", name))
+    skip.update(fn for fn, name in names.items() if re.search(r"::filtrer|::at_rest|panic|unwind", name))
     # LLVM calls fmodf even when the input angle needs no reduction.
     # Require libm's finite input and |angle| < TAU branches.
     for fn, name in names.items():

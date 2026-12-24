@@ -1,6 +1,8 @@
 //! États du banc virtuel à 400 Hz. Profil par défaut de vol/securite.py.
 //! Les délais et la descente simulée ne constituent pas une procédure de vol.
 pub const HZ: u32 = 400;
+/// Throttle needed at or below this to start, and above this for a flight or the assist.
+pub const LOW_THROTTLE: f32 = 0.05;
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Mode {
@@ -64,6 +66,8 @@ pub struct Guard {
     previous: Option<[f32; 3]>,
     repeats: u32,
     perte_us: u32,
+    /// The pilot raised the throttle since arming: the drone may be in the air.
+    flown: bool,
 }
 
 impl Guard {
@@ -88,9 +92,9 @@ impl Guard {
             input,
             input.radio_valide(),
             input.valid_imu(),
+            true,
             0.25,
-            2500,
-            2500,
+            [2500; 2],
         )
     }
     pub(crate) fn at(
@@ -98,9 +102,9 @@ impl Guard {
         input: Input,
         radio: Option<Request>,
         imu_valide: bool,
+        level: bool,
         gaz_descente: f32,
-        dt_us: u32,
-        periode: u32,
+        [dt_us, periode]: [u32; 2],
     ) -> Decision {
         use Mode::*;
         if !imu_valide {
@@ -113,7 +117,7 @@ impl Guard {
             return self.inactive(self.mode);
         }
         let starting = self.mode == Idle;
-        if starting && !radio.is_some_and(|r| r.throttle <= 0.05) {
+        if starting && !(level && radio.is_some_and(|r| r.throttle <= LOW_THROTTLE)) {
             return self.inactive(Idle);
         }
         self.repeats = if self.previous == Some(input.gyro) {
@@ -127,6 +131,9 @@ impl Guard {
             return self.inactive(Stop);
         }
         let Some(pilot) = radio else {
+            if !self.flown {
+                return self.inactive(Cut);
+            }
             if self.mode == Descent {
                 self.perte_us += dt_us;
             }
@@ -148,11 +155,13 @@ impl Guard {
         };
         self.perte_us = 0;
         self.mode = Pilot;
+        let raised = pilot.throttle > LOW_THROTTLE;
+        self.flown |= raised;
         let [x, y, z] = pilot.axes;
         let neutral = x.abs() <= 0.04 && y.abs() <= 0.04 && z.abs() <= 0.08;
-        // La première trame doit rester aux gaz bas, même si une aide est disponible.
+        // At low throttle the pilot keeps control. This includes the first frame.
         if let Some(mut req) = input.assist.filter(|a| {
-            input.assist_requested && !starting && neutral && a.enabled && a.fresh(200_000)
+            input.assist_requested && raised && neutral && a.enabled && a.fresh(200_000)
         }) {
             req.throttle = req.throttle.clamp(0.15, 0.75);
             return Decision {

@@ -51,9 +51,12 @@ impl<const F: u32> Flight<F> {
         assist: Option<Request>,
     ) -> Output {
         let reading = self.imu.poll(bus, now_us);
-        let request = self
-            .gate
-            .update(now_us, self.radio.request(now_us), reading.is_ok());
+        let request = self.gate.update(
+            now_us,
+            self.radio.request(now_us),
+            reading.is_ok(),
+            self.radio.assist_requested(),
+        );
         let mut measured = self
             .imu
             .measurements(&reading, now_us, self.radio.assist_requested());

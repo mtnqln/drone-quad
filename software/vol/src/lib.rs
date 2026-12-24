@@ -9,6 +9,7 @@
 //! A late tick can recover only from idle, after a new off/on switch cycle.
 //! Une mesure de régime absente ou hors bande saute le filtre de régime, sans arrêter le vol.
 //! Une trame radio incohérente compte comme une perte radio : descente, puis coupure après 3 s.
+//! Si les gaz n'ont jamais dépassé 0,05 depuis l'armement, la coupure est immédiate.
 pub mod attitude;
 pub mod cascade;
 pub mod frames;

@@ -1,10 +1,18 @@
 use crate::{
+    attitude::EstimateurAttitude,
     cascade::Cascade,
     guard::{Guard, Input, Mode, Request},
     gyro::GyroFilter,
     observer::Observer,
     Acquisition,
 };
+/// Largest estimated roll and pitch to start the motors, in rad. Assumption.
+pub const START_TILT: f32 = 0.4;
+
+fn small_tilt([roll, pitch, _]: [f32; 3]) -> bool {
+    roll.abs() <= START_TILT && pitch.abs() <= START_TILT
+}
+
 pub struct Profil {
     pub gaz_descente: f32,
     pub angles: [f32; 3],
@@ -46,6 +54,9 @@ pub struct Vol<const F: u32> {
     capteurs: Acquisition,
     bande: Option<[f32; 2]>,
     attitude: Observer,
+    drag: f32,
+    /// Tilted by hand since the last start from gravity: no start of the motors.
+    tilted: bool,
     pid: Cascade,
     somme: [f32; 3],
     fenetre_us: u32,
@@ -88,6 +99,8 @@ impl<const F: u32> Vol<F> {
             capteurs: Acquisition::default(),
             bande: p.bande,
             attitude: Observer::new(p.angles, p.drag)?,
+            drag: p.drag,
+            tilted: !small_tilt(p.angles),
             pid: Cascade::default(),
             somme: [0.; 3],
             fenetre_us: 0,
@@ -136,6 +149,24 @@ impl<const F: u32> Vol<F> {
             left -= periode;
         }
         Some(left)
+    }
+    /// Motors stopped. A large turn by hand can end one turn away, or with a wrong angle after
+    /// the vertical. So a tilted drone waits until it is still, then restarts from gravity.
+    /// The learned bias is lost. The limits in rad/s and (m/s²)² are assumptions.
+    #[cold]
+    #[inline(never)]
+    fn at_rest(&mut self, gyro: [f32; 3], accel: [f32; 3]) -> Option<()> {
+        let angles = self.attitude.angles();
+        self.tilted |= !small_tilt(angles);
+        let force: f32 = accel.iter().map(|a| a * a).sum();
+        if self.tilted && gyro.iter().all(|g| g.abs() <= 0.05) && (91.0..=101.0).contains(&force) {
+            let start = [0., 0., angles[2]];
+            let mut gravity = EstimateurAttitude::with_filter(start, Some(0.), 1.)?;
+            let angles = gravity.update([0.; 3], accel, 1.)?;
+            self.attitude = Observer::new(angles, self.drag)?;
+            self.tilted = !small_tilt(angles);
+        }
+        Some(())
     }
     fn avancer(
         &mut self,
@@ -228,13 +259,15 @@ impl<const F: u32> Vol<F> {
             self.radio_precedente = Some((r.age_us, r.axes));
         }
         let valide = input.valid_imu();
+        // Only a start looks at the tilt: it never cuts the motors in flight.
+        let level = !self.garde.idle() || (!self.tilted && small_tilt(self.attitude.angles()));
         let d = self.garde.at(
             input,
             radio,
             valide,
+            level,
             self.gaz_descente,
-            dt_us,
-            periode as u32,
+            [dt_us, periode as u32],
         );
         let mut g = if valide { input.gyro } else { [0.; 3] };
         // Sans régime exploitable, le vol continue avec le seul filtre fixe.
@@ -261,11 +294,15 @@ impl<const F: u32> Vol<F> {
                 // A held measurement must not count twice.
                 let fresh = self.correction_us != Some(m.imu_us);
                 self.correction_us = Some(m.imu_us);
-                self.attitude.update(
-                    self.somme.map(|x| x * weight),
-                    fresh.then_some(m.accel),
-                    dt,
-                )?;
+                let rates = self.somme.map(|x| x * weight);
+                let updated = self.attitude.update(rates, fresh.then_some(m.accel), dt);
+                if d.request.is_none() {
+                    // The update fails when vertical. In the hand this must not lock the stop.
+                    self.tilted |= updated.is_none();
+                    self.at_rest(rates, m.accel)?;
+                } else {
+                    updated?;
+                }
                 self.fenetre_us = 0;
                 self.somme = [0.; 3];
             }
