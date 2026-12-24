@@ -76,7 +76,7 @@ def check_drone(drone):
         if not any(tient(v("electronique.batterie.dimensions_LxlxH"), e) for e in v("chassis.batterie.enveloppes_validees_LxlxH")): err.append("la batterie n'entre dans aucune enveloppe validée")
         if v("electronique.batterie.masse") > v("chassis.batterie.masse_max_simulee"): err.append("batterie plus lourde que la masse simulée")
         esc = v("electronique.esc.dimensions_LxlxH")
-        if esc and not tient(esc, v("chassis.esc.enveloppe_max_LxlxH")): err.append("l'ESC dépasse du bras")
+        if esc and not tient(esc, v("chassis.esc.enveloppe_max_LxlxH")): err.append("l'ESC dépasse de l'espace au centre du châssis")
         masse = (v("chassis.masse.chassis_imprime") + v("chassis.masse.visserie") + 4 * v("electronique.moteur.masse")
                  + v("electronique.helice.masse_totale") + v("electronique.esc.masse_totale") + v("electronique.batterie.masse")
                  + v("electronique.divers.masse_cablage_et_cartes"))
