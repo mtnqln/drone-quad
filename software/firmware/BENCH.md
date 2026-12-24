@@ -1,4 +1,4 @@
-# Bench procedure without propellers (Issue 28)
+# Bench procedure without propellers (issue 28)
 
 **Human only — never an agent.** **Remove all propellers** for every test. Run tests in order; stop at once if anything looks wrong.
 **Blocked by `#91` (impossible today):** tests **5–9** cannot run until the USB text port exists to confirm and save `settings` (`STATS[9] == 0`, `software/firmware/README.md`). Tests **1–4** need a multimeter, scope, or debugger (no USB text yet). `#27`, `#57`, `#74` are closed.
@@ -68,9 +68,9 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 | Item | Detail |
 |---|---|
 | Status | **Impossible today — blocked by `#91`** (needs saved `settings`, `STATS[9] == 0`) |
-| Danger | Four spinning shafts, high current. Clamp frame; start with smoke stopper (`electronique/WIRING.md`). |
-| Steps | 1. Flash `firmware-DRONE-motors`. 2. Arm at zero throttle; observe idle. 3. Raise throttle slightly (`< 5 s`); test CH5 off. 4. Repeat and switch **off** TX to confirm cut. |
-| Expected | Armed zero throttle sends DShot `48` (slow spin allowed, `drivers/src/dshot.rs`); `4 kHz` cadence (`250 µs`), `65 µs` cutoff, `2625 µs` max gap (`firmware/README.md`, *not verified*); `14` poles (*not verified*, `board.rs`); CH5 off / TX off cuts. |
+| Danger | Four spinning shafts, high current. A clamped drone cannot correct its tilt, so the motors can speed up alone. Clamp frame level; start with smoke stopper (`electronique/WIRING.md`). |
+| Steps | 1. Flash `firmware-DRONE-motors`. 2. Arm at zero throttle; observe idle. 3. Raise throttle slightly (`< 5 s`); test CH5 off. 4. Repeat, one hand on the battery plug, and switch **off** TX. |
+| Expected | Armed zero throttle sends DShot `48` (slow spin allowed, `drivers/src/dshot.rs`); `4 kHz` cadence (`250 µs`), `65 µs` cutoff, `2625 µs` max gap (`firmware/README.md`, *not verified*); `14` poles (*not verified*, `board.rs`); CH5 off cuts at once. **TX off does not cut at once:** after `0.5 s` the motors go to the descent throttle (`gaz_descente`: about `26 %` large, `20 %` small), then stop after `3 s` (`software.yaml`, `vol/README.md`). |
 | Stop | Flip CH5 off or pull XT60 at once. Fail on desync, smoke, erratic spin, overrun, or watchdog reset. |
 | Interface | `electronique.esc.cadence_regime`, `electronique.esc.regime`, `software.vol.frequence_boucle` |
 
@@ -89,7 +89,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 |---|---|
 | Status | **Impossible today — blocked by `#91`** (needs armed `firmware-DRONE-motors`) |
 | Danger | Spinning shafts, loosening screws. Re-check all bolts and clamp frame before starting. |
-| Steps | 1. Wait `2.2 s` for SPI2 flash ready (`STATS[8] == 2`, `EF 40 18`, `firmware/README.md`). 2. Log at `200 Hz` during gentle sweep (`5–20 %`, *not verified*). 3. Disarm, dump log, run `python3 software/ia/read_log.py LOG.bin OUT.csv`. 4. Plot FFT vs frame modes. |
+| Steps | 1. Wait `2.2 s` for SPI2 flash ready (`STATS[8] == 2`, `EF 40 18`, `firmware/README.md`). 2. Log at `200 Hz` during gentle sweep (`5–20 %`, *not verified*). 3. Disarm, dump log, run `python3 software/ia/read_log.py LOG.bin OUT.csv`. 4. Plot FFT vs frame modes: at `200 Hz` only what is under `100 Hz` can be read, and faster vibrations show up at a false frequency. |
 | Expected | Large 1st mode `68 Hz` (`63–77 Hz`, `chassis.yaml`), hover `66–80 Hz` (hypothese). Small 1st mode `45 Hz`, modes `45–226 Hz`, hover `180–220 Hz` (`petit-drone/chassis.yaml`). No clipping (`±2000 deg/s`, `±16 g`, `icm42688.rs`). |
 | Stop | Flip CH5 off or unplug battery on rattle, loose bolt, frame shake, or `STATS[8]` fault. |
 | Interface | `chassis.vibrations.premier_mode`, `software.vol.filtre_coupe_bande`, `software.vol.filtre_dynamique_regime` |
