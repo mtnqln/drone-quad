@@ -6,8 +6,9 @@
 | Choix | Raison |
 |---|---|
 | 260 mm, hélices de 5 pouces | à peu près le plus grand quad en un bloc sur un plateau de 225 mm |
-| Bras prolongés en croix sous la batterie | la première version cassait à l'atterrissage (sécurité 1.0) ; celle-ci monte à 3.7 |
+| Bras prolongés en croix sous la batterie | la première version cassait à l'atterrissage (sécurité 1.0) ; celle-ci monte à 3.8 |
 | Protections séparées, 4 pièces | elles cassent avant le corps et se remplacent en moins d'une heure d'impression |
+| Fentes pour les moteurs | acceptent le 2205 (16x19) et le 2306 ou 2207 (16x16), sans perte de solidité calculée |
 | Batterie sous la plaque | libère le dessus pour les cartes et baisse le centre de gravité |
 | Bordure de 5 mm à l'impression | les bouts de bras sont loin du centre et peuvent se décoller |
 
