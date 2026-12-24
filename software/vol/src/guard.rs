@@ -67,6 +67,10 @@ pub struct Guard {
 }
 
 impl Guard {
+    pub(crate) fn idle(&self) -> bool {
+        self.mode == Mode::Idle
+    }
+
     fn inactive(&mut self, mode: Mode) -> Decision {
         *self = Self {
             mode,

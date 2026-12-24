@@ -6,7 +6,7 @@
 //! Appeler pas(mesures, radio, aide) à chaque top. Les deux consignes sont des
 //! Option<guard::Request> (âges en µs, axes en rad, rad, rad/s et gaz de 0 à 1).
 //! Sortie contient quatre commandes normalisées, le mode, la source et les estimations.
-//! Une rupture de cadence arrête les moteurs et impose une nouvelle initialisation.
+//! A late tick can recover only from idle, after a new off/on switch cycle.
 //! Une mesure de régime absente ou hors bande saute le filtre de régime, sans arrêter le vol.
 //! Une trame radio incohérente compte comme une perte radio : descente, puis coupure après 3 s.
 pub mod attitude;

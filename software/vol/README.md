@@ -31,8 +31,12 @@ falls below 0.0001 in absolute value, the conversion fails and the flight stops.
 The allowed delay of 2.5 ms matches one loop at 400 Hz and the
 smallest extra delay tested as stable in simulation. It is an
 assumption for a brief fault. An early tick, a future IMU date,
-an IMU date that goes back, IMU values that change under the same date, an IMU age or an extra delay
-beyond this limit lock the stop. Without a call, the software cannot
+an IMU date that goes back, IMU values that change under the same date, or an IMU age
+beyond this limit lock the stop. An extra delay beyond the limit also locks
+the stop during pilot control or descent, even at zero throttle.
+Only an idle kernel can recover from a late tick. It holds zero output until
+a valid IMU and a new switch-off frame, then needs a newer switch-on frame
+with low throttle. A refused start requires another off/on cycle. Without a call, the software cannot
 cut before the loop returns. A hardware watchdog still needs study.
 The PID, the safety delays and the integration use the elapsed time.
 An unchanged IMU keeps its date. The signal is held between observations

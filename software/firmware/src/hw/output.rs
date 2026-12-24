@@ -36,14 +36,14 @@ pub fn init() {
     }
 }
 #[inline(never)]
-pub fn send_dshot(motors: Option<[f32; 4]>, start: u32, boundary: u32) -> bool {
+pub fn send_dshot(motors: Option<[f32; 4]>, start: u32, boundary: u32) -> Option<bool> {
     for (i, b) in BANKS.iter().enumerate() {
         let t = timer(b);
         let s = stream(b);
         // Streams 1 and 5 share flag positions in low and high status words.
         let flags = if b.stream == 1 { 0 } else { 4 };
         if DMA.read(s) & 1 != 0 || DMA.read(flags) & 0x340 != 0 || DMA.read(s + 4) != 0 {
-            return false;
+            return None;
         }
         t.write(0, 0);
         t.write(12, 0);
@@ -63,14 +63,21 @@ pub fn send_dshot(motors: Option<[f32; 4]>, start: u32, boundary: u32) -> bool {
         DMA.write(s + 8, t.0 as u32 + 0x4c);
         DMA.write(s + 12, ptr as u32);
         cortex_m::asm::dmb();
+    }
+    if !can_launch(micros().wrapping_sub(boundary)) {
+        for b in &BANKS {
+            DMA.write(stream(b) + 4, 0);
+        }
+        return Some(false);
+    }
+    for b in &BANKS {
+        let s = stream(b);
+        let t = timer(b);
         DMA.write(
             s,
             b.channel << 25 | 2 << 16 | 1 << 13 | 1 << 11 | 1 << 10 | 1 << 6 | 1,
         );
         t.write(12, 1 << 8);
-    }
-    if !can_launch(micros().wrapping_sub(boundary)) {
-        return false;
     }
     for b in &BANKS {
         timer(b).write(0, 1)
@@ -84,12 +91,12 @@ pub fn send_dshot(motors: Option<[f32; 4]>, start: u32, boundary: u32) -> bool {
                 break;
             }
             if cycles().wrapping_sub(start) >= CPU / HZ {
-                return false;
+                return None;
             }
         }
         if !complete(DMA.read(flags), DMA.read(s), DMA.read(s + 4)) {
-            return false;
+            return None;
         }
     }
-    true
+    Some(true)
 }

@@ -217,3 +217,174 @@ fn an_error_without_a_byte_is_only_counted() {
     line.receive(8, 0x20);
     assert_eq!((line.pop(), line.lost), (None, 1));
 }
+
+fn pilot(fc: &mut Supervisor, t: u64, on: bool, high: bool) {
+    let mut bytes = frame(on);
+    if high {
+        bytes[6..8].copy_from_slice(&1500u16.to_le_bytes());
+        let sum = bytes[..30].iter().fold(65535u16, |a, b| a - u16::from(*b));
+        bytes[30..].copy_from_slice(&sum.to_le_bytes());
+    }
+    let mut input = bytes.into_iter();
+    fc.read_radio(t, || input.next());
+}
+fn reading(t: u64) -> Sample {
+    Sample {
+        gyro: [(t % 7) as f32 * 0.001; 3],
+        ..sample(t / 125 - 1)
+    }
+}
+#[test]
+fn fault_matrix() {
+    // Calibration, idle, rising edge, armed idle, flight, descent, cut.
+    for phase in 0..7 {
+        for fault in 0..5 {
+            let mut fc = Supervisor::default();
+            let mut t = 0;
+            let mut step = |on, high| {
+                t += PERIOD;
+                pilot(&mut fc, t, on, high);
+                fc.tick(t, Some(reading(t)), false).motors
+            };
+            for _ in 0..if phase == 0 { 799 } else { 9000 } {
+                assert!(step(false, false).is_none());
+            }
+            if phase >= 3 {
+                assert!(step(true, false).is_some());
+            }
+            if phase >= 4 {
+                assert!(step(true, true).is_some());
+            }
+            if phase >= 5 {
+                for i in 1..=if phase == 5 { 4001 } else { 28001 } {
+                    t += PERIOD;
+                    let result = fc.tick(t, Some(reading(t)), false);
+                    assert_eq!(result.motors.is_some(), i < 28001);
+                }
+            }
+            t += match fault {
+                0 => 250,
+                1 => 2750,
+                _ => 125,
+            };
+            if phase < 5 {
+                pilot(&mut fc, t, phase >= 2, phase == 4);
+            }
+            let mut s = reading(t);
+            if fault == 2 {
+                s = reading(t - PERIOD);
+            }
+            if fault == 4 {
+                s.date_us = t + 1;
+            }
+            let out = fc.tick(t, Some(s), fault == 2);
+            let flying = matches!(phase, 4 | 5);
+            let expected = match fault {
+                0 | 2 => flying,
+                3 => (2..=5).contains(&phase),
+                _ => false,
+            };
+            assert_eq!(
+                out.motors.is_some(),
+                expected,
+                "phase {phase} fault {fault}"
+            );
+            if fault == 3 {
+                assert_eq!(battery(None), [65535; 2]);
+            } else if phase != 6 {
+                assert!(!out.feed);
+            }
+            if !expected && fault != 3 {
+                for _ in 0..9000 {
+                    t += PERIOD;
+                    pilot(&mut fc, t, true, false);
+                    assert!(fc.tick(t, Some(reading(t)), false).motors.is_none());
+                }
+                t += PERIOD;
+                pilot(&mut fc, t, false, false);
+                assert!(fc.tick(t, Some(reading(t)), false).motors.is_none());
+                t += PERIOD;
+                pilot(&mut fc, t, true, false);
+                assert!(fc.tick(t, Some(reading(t)), false).motors.is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn launch_deadline_is_bounded_even_when_kernel_keeps_running() {
+    let mut frames = Frames::default();
+    frames.sent(125);
+    assert!(frames.expired(2751));
+    assert!(!frames.expired(2750));
+    assert_eq!(battery(Some([123, 456])), [123, 456]);
+}
+
+#[test]
+fn flight_limits_and_watchdog() {
+    for (gap, age, allowed) in [
+        (2625, 125, true),
+        (2626, 125, false),
+        (2500, 2500, true),
+        (2501, 2501, false),
+    ] {
+        let mut fc = Supervisor::default();
+        for i in 1..=9002 {
+            let t = i * 125;
+            pilot(&mut fc, t, i >= 9001, i == 9002);
+            let out = fc.tick(t, Some(reading(t)), false);
+            assert!(out.can_feed(true, false));
+            assert!(!out.can_feed(false, false));
+            assert!(!out.can_feed(true, true));
+        }
+        let last = 9002 * 125;
+        let t = last + gap;
+        let s = if age == 125 {
+            reading(t)
+        } else {
+            Sample {
+                date_us: t - age,
+                ..reading(t)
+            }
+        };
+        let out = fc.tick(t, Some(s), age != 125);
+        assert_eq!(out.motors.is_some(), allowed);
+        assert!(!out.can_feed(true, false));
+        assert!(fc.tick(t + 125, None, true).motors.is_none());
+    }
+}
+
+#[test]
+fn kernel_stop_and_late_launch_require_a_new_edge_on_ground() {
+    for flying in [false, true] {
+        let mut fc = Supervisor::default();
+        for i in 1..=9002 {
+            let t = i * 125;
+            pilot(&mut fc, t, i >= 9001, flying && i == 9002);
+            fc.tick(t, Some(reading(t)), false);
+        }
+        fc.overrun();
+        let t = 9003 * 125;
+        pilot(&mut fc, t, true, false);
+        assert_eq!(fc.tick(t, Some(reading(t)), false).motors.is_some(), flying);
+        let mut changed = reading(t);
+        changed.gyro[0] = 1.;
+        let out = fc.tick(t + 125, Some(changed), false);
+        assert!(out.motors.is_none());
+        if flying {
+            assert!(!out.feed);
+        }
+        for i in 2..9100 {
+            let now = t + i * 125;
+            pilot(&mut fc, now, true, false);
+            assert!(fc.tick(now, Some(reading(now)), false).motors.is_none());
+        }
+    }
+}
+
+#[test]
+fn held_sample_is_never_a_healthy_watchdog_tick() {
+    let mut fc = Supervisor::default();
+    assert!(fc.tick(125, Some(reading(125)), false).feed);
+    assert!(!fc.tick(250, Some(reading(125)), false).feed);
+}

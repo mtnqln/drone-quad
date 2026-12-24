@@ -200,7 +200,7 @@ impl Controller {
             self.radio.push(b, now)
         }
     }
-    /// Outer None ends the run. Inner None sends stop frames.
+    /// Outer None requires recalibration. Inner None sends stop frames.
     pub fn step(&mut self, now: u64, s: Sample) -> Option<Option<[f32; 4]>> {
         let request = self.gate.update(now, self.radio.request(now), true);
         let out = self.kernel.pas(
@@ -228,4 +228,99 @@ impl Controller {
 /// 18 updates at 300 kbit/s plus 5 us assumed for launch and bookkeeping.
 pub fn can_launch(age_us: u32) -> bool {
     age_us <= PERIOD as u32 - 65
+}
+
+pub fn battery(raw: Option<[u16; 2]>) -> [u16; 2] {
+    raw.unwrap_or([u16::MAX; 2])
+}
+
+#[derive(Default)]
+pub struct Supervisor {
+    rest: Rest,
+    controller: Option<Controller>,
+    last: Option<u64>,
+    flying: bool,
+}
+#[derive(Default)]
+pub struct Output {
+    pub motors: Option<[f32; 4]>,
+    pub feed: bool,
+}
+impl Output {
+    pub fn can_feed(&self, timely: bool, missed: bool) -> bool {
+        timely && !missed && self.feed
+    }
+}
+impl Supervisor {
+    pub fn read_radio(&mut self, now: u64, next: impl FnMut() -> Option<u8>) {
+        if let Some(fc) = &mut self.controller {
+            fc.read_radio(now, next);
+        } else {
+            // Discard queued frames during calibration.
+            let mut next = next;
+            for _ in 0..64 {
+                if next().is_none() {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn stop(&mut self) -> Output {
+        *self = Self::default();
+        Output::default()
+    }
+
+    pub fn overrun(&mut self) {
+        if !self.flying {
+            self.stop();
+        }
+    }
+
+    pub fn tick(&mut self, now: u64, sample: Option<Sample>, failed: bool) -> Output {
+        let Some(s) = sample else { return self.stop() };
+        let gap = self
+            .last
+            .replace(now)
+            .map_or(Some(PERIOD), |t| now.checked_sub(t));
+        let age = now.checked_sub(s.date_us);
+        if !matches!(gap, Some(PERIOD..=MAX_GAP))
+            || !matches!(age, Some(0..=drivers::icm42688::MAX_AGE_US))
+        {
+            return self.stop();
+        }
+        let feed = !failed && gap == Some(PERIOD) && age == Some(PERIOD);
+        if (failed || gap != Some(PERIOD)) && !self.flying {
+            return self.stop();
+        }
+        let Some(fc) = &mut self.controller else {
+            if let Some(angles) = self.rest.add(s) {
+                self.controller = Controller::new(angles);
+            }
+            return Output { motors: None, feed };
+        };
+        let Some(motors) = fc.step(now, s) else {
+            return self.stop();
+        };
+        // No ground sensor. Keep the flight flag through low throttle and descent.
+        self.flying = motors.is_some()
+            && (self.flying
+                || fc
+                    .radio
+                    .request(now)
+                    .is_none_or(|r| r.throttle > 0.05 || r.age_us > 500_000));
+        Output { motors, feed }
+    }
+}
+
+const MAX_GAP: u64 = PERIOD + drivers::icm42688::MAX_AGE_US;
+#[derive(Default)]
+pub struct Frames(Option<u64>);
+impl Frames {
+    pub fn sent(&mut self, now: u64) {
+        self.0 = Some(now);
+    }
+    pub fn expired(&self, now: u64) -> bool {
+        self.0.is_some_and(|t| now.saturating_sub(t) > MAX_GAP)
+    }
 }

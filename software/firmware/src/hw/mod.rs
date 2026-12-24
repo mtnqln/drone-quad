@@ -3,7 +3,7 @@
 use firmware::{board::*, *};
 use stm32f4::stm32f405 as chip;
 mod inputs;
-pub use inputs::{adc, lost, receive, start_rx, Spi};
+pub use inputs::{lost, receive, start_rx, Adc, Spi};
 #[cfg(feature = "motors")]
 pub mod output;
 

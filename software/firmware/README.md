@@ -15,8 +15,32 @@ ELFs in `software/target/thumbv7em-none-eabihf/release/`.
 HSE is 8 MHz. TIM2 runs at 1 MHz. One polling loop uses 125 µs boundaries.
 Before kernel creation, 800 distinct still samples near level set roll and pitch.
 Yaw starts at zero. Motion resets the window. Slow motion and steady acceleration can fool it.
-Any missed running slot, bus failure or kernel stop ends the run even on the ground.
-The watchdog resets the board. The switch must go off then on after each boot.
+
+## Faults at 8 kHz
+
+There is no ground sensor. Assume flight once armed throttle exceeds 0.05 or
+descent begins. Keep that assumption until disarm or stop, even at low throttle.
+A bench run above this threshold also uses the flight rules.
+
+| Fault | Ground, including arming | Flight and descent |
+|---|---|---|
+| Missed 125 µs slot | Stop | Use elapsed time up to a 2625 µs gap |
+| Late loop beyond that gap | Stop | Stop |
+| Failed SPI transfer | Stop | Keep the original IMU date up to 2500 µs old, then stop |
+| Missing battery reading | Publish 65535 on both channels | Same, continue control |
+| Kernel stop or cut | Stop | Stop |
+
+Stop means discard arming and control state, send zero frames at the next safe
+opportunity and repeat the 800-sample rest check. Require one second of good
+radio, switch off then on and low throttle. No automatic restart of motors.
+During IMU startup the driver retries transient transfers with the pads low.
+
+Skip a DShot launch with less than 65 µs left. Stop if the gap between frames
+would exceed 2625 µs. A DMA fault or incomplete transfer still halts the board.
+A missed slot, held IMU sample, failed transfer, stop, missed launch or overrun
+gets no watchdog feed. Healthy calibration ticks can feed it. Persistent faults
+can still reset the board. Battery telemetry runs separately, one conversion per
+slot without waiting. Its absence does not affect control health.
 
 First time only, with a network, from `software/firmware/`: `rustup target add thumbv7em-none-eabihf`, then
 `CARGO_HOME=../build/cargo cargo fetch --locked`.

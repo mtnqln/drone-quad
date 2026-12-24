@@ -25,3 +25,8 @@ Next check on the bench without propellers, measure reception delays and cycles.
 Both simulated drones fly through them at 400 and 8000 Hz. All settings are assumptions.
 **Issue 27 part 2** — [F405 firmware](firmware/README.md) builds for grand-drone with motor output disabled by default.
 Board checks are pending. Next, check reset levels, timing, sensors and failsafe without propellers.
+
+**Issue 60** — The shared kernel for both drones recovers from late ticks at idle. The grand-drone
+bench firmware retries safe ground faults and bounds flight faults as described
+in [firmware](firmware/README.md). PC tests and both F405 builds pass.
+Next, verify timing, watchdog, SPI recovery, ADC and motor shutdown without propellers.
