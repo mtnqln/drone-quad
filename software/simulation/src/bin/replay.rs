@@ -1,13 +1,13 @@
 #![forbid(unsafe_code)]
-//! Adaptateur du simulateur local. Une trame texte par pas, aucun matériel.
+//! Local simulator adapter. One text frame per step, no hardware.
 use controle::{
     guard::{Mode, Request, HZ},
     Mesures, Profil, Vol,
 };
 use std::io::{self, BufRead, Write};
 
-// Seul le décodage des secondes du protocole texte exige la double précision.
-// Refuser les dates hors grille à la microseconde, sans arrondir un âge futur.
+// Only decoding seconds from the text protocol requires double precision.
+// Reject dates off the microsecond grid, without rounding a future age.
 fn micros(s: &str) -> Option<i64> {
     let us = s.parse::<f64>().ok()? * 1e6;
     (us.abs() < 9e15 && (us - us.round()).abs() <= 0.001).then_some(us.round() as i64)

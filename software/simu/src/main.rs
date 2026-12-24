@@ -103,7 +103,7 @@ fn lancer_campagne(vols: usize, base: u64, player: Player) -> bool {
                 .map(|b| b.montee_sans_radio)
                 .fold(0., f64::max);
             println!("    Gain transitoire maximal en descente {montee:.4} m");
-            // Une ligne par couple incident et échec : aucun type d'échec n'en cache un autre.
+            // One line per incident and failure pair: no failure type hides another.
             for i in INCIDENTS {
                 let mut reste: Vec<_> = echecs.iter().filter(|r| r.incident == i).collect();
                 while let Some(premier) = reste.first().copied() {

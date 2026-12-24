@@ -1,7 +1,7 @@
-//! Corps rigide à 6 degrés de liberté, moteurs du premier ordre, intégration RK4.
+//! Rigid body with 6 degrees of freedom, first-order motors, RK4 integration.
 //!
-//! Même modèle que `modele.py`. L'attitude reste en quaternion entre deux pas : le
-//! Python repasse par les angles d'Euler, ce qui coûte cher et revient au même.
+//! Same model as `modele.py`. Attitude stays in quaternion form between two steps: the
+//! Python goes back through Euler angles, which is expensive and gives the same result.
 use crate::{
     params::ParamsDrone,
     params_generes::{GRAVITE_M_S2 as G, SIGNES_LACET, SIGNES_ROULIS, SIGNES_TANGAGE},
@@ -12,11 +12,11 @@ use crate::{
 pub struct Etat {
     pub position: V3,
     pub vitesse: V3,
-    /// Corps vers monde, unitaire, dans l'ordre w, x, y, z.
+    /// Body to world, unit, in order w, x, y, z.
     pub q: V4,
-    /// Vitesses angulaires du corps, rad/s.
+    /// Body angular velocities, rad/s.
     pub omega: V3,
-    /// Poussée de M1 à M4, en newtons.
+    /// Thrust from M1 to M4, in newtons.
     pub poussees: V4,
     pub au_sol: bool,
 }
@@ -35,7 +35,7 @@ impl Default for Etat {
 }
 
 impl Etat {
-    /// En vol, immobile, poussée égale au poids. Angles roulis, tangage, lacet en rad.
+    /// In flight, stationary, thrust equal to weight. Roll, pitch, yaw angles in rad.
     pub fn stationnaire(p: &ParamsDrone, altitude: f64, angles: V3) -> Self {
         Self {
             position: [0.0, 0.0, altitude],
@@ -45,7 +45,7 @@ impl Etat {
             ..Self::default()
         }
     }
-    /// Roulis, tangage, lacet (rad), ordre ZYX.
+    /// Roll, pitch, yaw (rad), ZYX order.
     pub fn angles(&self) -> V3 {
         let [w, x, y, z] = self.q;
         [
@@ -54,7 +54,7 @@ impl Etat {
             (2.0 * (w * z + x * y)).atan2(1.0 - 2.0 * (y * y + z * z)),
         ]
     }
-    /// Cosinus de l'angle entre l'axe des hélices et la verticale.
+    /// Cosine of the angle between the propeller axis and vertical.
     pub fn cos_inclinaison(&self) -> f64 {
         1.0 - 2.0 * (self.q[1] * self.q[1] + self.q[2] * self.q[2])
     }
@@ -93,7 +93,7 @@ fn unitaire(q: V4) -> V4 {
     q.map(|x| x * (1.0 / n))
 }
 
-/// Axe vertical du corps exprimé dans le monde.
+/// Vertical body axis expressed in world.
 fn axe_haut([w, x, y, z]: V4) -> V3 {
     [
         2.0 * (x * z + w * y),
@@ -135,7 +135,7 @@ pub struct ParamsPhysique {
     pub ratio_couple: f64,
     pub trainee: f64,
     pub amortissement: f64,
-    /// 1 pour un moteur sain, moins pour un moteur affaibli.
+    /// 1 for a healthy motor, less for a weakened motor.
     pub facteurs: V4,
     pub vent: V3,
     pub couple_parasite: V3,
@@ -178,20 +178,20 @@ impl ParamsPhysique {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Erreur {
-    /// Paramètre, durée ou pas de temps hors domaine.
+    /// Parameter, duration or time step out of domain.
     Parametre,
-    /// Commande moteur non finie ou hors de [0, 1].
+    /// Motor command not finite or outside [0, 1].
     Commande,
-    /// L'état simulé n'est plus fini.
+    /// Simulated state is no longer finite.
     Divergence,
 }
 
-/// Le pas est fixé à la création, ce qui évite deux exponentielles par pas.
+/// The step is fixed at creation, which avoids two exponentials per step.
 #[derive(Clone, Copy)]
 pub struct Dynamique {
     p: ParamsPhysique,
     dt: f64,
-    /// Part de l'écart de poussée rattrapée en un demi-pas et en un pas.
+    /// Share of thrust gap caught up in half a step and in one step.
     reponse: [f64; 2],
     etat: Etat,
     force: V3,
@@ -234,7 +234,7 @@ impl Dynamique {
     pub fn etat(&self) -> &Etat {
         &self.etat
     }
-    /// Ce que mesurerait un accéléromètre parfait, repère corps, m/s².
+    /// What a perfect accelerometer would measure, body frame, m/s².
     pub fn force(&self) -> V3 {
         self.force
     }
@@ -250,7 +250,7 @@ impl Dynamique {
         [-air[0], -air[1], poussee - air[2]]
     }
 
-    /// Dérivées de la vitesse, du quaternion et de la rotation.
+    /// Derivatives of velocity, quaternion and rotation.
     fn derivees(&self, v: V3, q: V4, o: V3, poussee: f64, couple: V3) -> (V3, V4, V3) {
         let p = &self.p;
         let [w, x, y, z] = unitaire(q);
@@ -275,7 +275,7 @@ impl Dynamique {
         (a, dq, d_o)
     }
 
-    /// Somme des poussées et couple des moteurs, sans l'amortissement.
+    /// Sum of thrusts and motor torque, without damping.
     fn effort(&self, f: V4) -> (f64, V3) {
         let p = &self.p;
         let somme = |s: [f64; 4]| (0..4).map(|i| s[i] * f[i]).sum::<f64>();
@@ -287,7 +287,7 @@ impl Dynamique {
         (f.iter().sum(), plus(couple, 1.0, p.couple_parasite))
     }
 
-    /// Avance d'un pas avec des commandes constantes de 0 à 1.
+    /// Advances one step with constant commands from 0 to 1.
     pub fn pas(&mut self, commandes: V4) -> Result<(), Erreur> {
         if !commandes.iter().all(|c| (0.0..=1.0).contains(c)) {
             return Err(Erreur::Commande);
@@ -297,7 +297,7 @@ impl Dynamique {
         let cible: V4 = std::array::from_fn(|i| {
             (commandes[i] * max * p.facteurs[i]).clamp(0.0, p.poussee_max_chassis)
         });
-        // Entre deux valeurs bornées, la réponse exponentielle reste bornée.
+        // Between two bounded values, the exponential response stays bounded.
         let [f_mid, f_fin] = self.reponse.map(|r| {
             std::array::from_fn::<f64, 4, _>(|i| e.poussees[i] + r * (cible[i] - e.poussees[i]))
         });
@@ -331,7 +331,7 @@ impl Dynamique {
         self.etat.vitesse = rk4(v, s, [k1.0, k2.0, k3.0, k4.0]);
         let q_brut = rk4(q, s, [k1.1, k2.1, k3.1, k4.1]);
         self.etat.omega = rk4(o, s, [k1.2, k2.2, k3.2, k4.2]);
-        // Contrôle avant normalisation, qui masquerait un quaternion infini.
+        // Check before normalization, which would hide an infinite quaternion.
         if !self.etat.est_fini() || !q_brut.iter().all(|x| x.is_finite()) {
             return Err(Erreur::Divergence);
         }

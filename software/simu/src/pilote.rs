@@ -1,23 +1,23 @@
-//! Pilote virtuel. Il voit la vraie altitude, tient les gaz et suit un programme de manches.
+//! Virtual pilot. It sees true altitude, holds throttle and follows a stick program.
 use crate::{capteurs::Radio, modele::Etat, params::ParamsDrone, V3};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Manoeuvre {
     pub debut_us: u64,
     pub fin_us: u64,
-    /// Roulis (rad), tangage (rad), lacet (rad/s).
+    /// Roll (rad), pitch (rad), yaw (rad/s).
     pub axes: V3,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pilote {
-    /// Gaz bas jusqu'à cette date : le noyau l'exige pour démarrer.
+    /// Throttle low until this date: the kernel requires it to start.
     pub gaz_bas_us: u64,
     pub equilibre: f64,
-    /// Altitude tenue, ou gaz constants à l'équilibre si absente.
+    /// Held altitude, or constant throttle at equilibrium if absent.
     pub altitude: Option<f64>,
     pub manoeuvres: [Option<Manoeuvre>; 4],
-    /// L'aide est demandée pendant cette fenêtre.
+    /// Assistance is requested during this window.
     pub aide_us: Option<(u64, u64)>,
 }
 
@@ -35,7 +35,7 @@ impl Pilote {
         let gaz = if t_us < self.gaz_bas_us {
             0.02
         } else if let Some(z) = self.altitude {
-            // Mêmes gains que l'aide stationnaire.
+            // Same gains as stationary assistance.
             let correction = 0.25 * (z - e.position[2]) - 0.15 * e.vitesse[2];
             (self.equilibre + correction).clamp(0.10, 0.75)
         } else {

@@ -1,5 +1,5 @@
-//! Paramètres d'un drone. Les valeurs sont dans `params_generes.rs`, produit par
-//! `reference/generer_params.py` depuis `specs.py` et `partage/interfaces/`.
+//! Drone parameters. Values are in `params_generes.rs`, produced by
+//! `reference/generer_params.py` from `specs.py` and `partage/interfaces/`.
 use crate::{params_generes::GRAVITE_M_S2, V3};
 
 pub struct ParamsDrone {
@@ -26,7 +26,7 @@ pub struct ParamsDrone {
     pub timeout_failsafe_radio_s: f64,
     pub timeout_superviseur_ia_s: f64,
     pub rotation_stationnaire_hz: [f64; 2],
-    /// Statut de confiance de chaque valeur (`hypothese`, `calcule`...).
+    /// Confidence status of each value (`hypothese`, `calcule`...).
     pub statuts: &'static [(&'static str, &'static str)],
 }
 
@@ -34,7 +34,7 @@ impl ParamsDrone {
     pub fn poids_n(&self) -> f64 {
         self.masse_totale_kg * GRAVITE_M_S2
     }
-    /// Commande de chaque moteur, de 0 à 1, qui compense le poids.
+    /// Command of each motor, from 0 to 1, that compensates weight.
     pub fn commande_equilibre(&self) -> f64 {
         self.poids_n() / (4.0 * self.poussee_max_moteur_n.min(self.poussee_max_chassis_n))
     }

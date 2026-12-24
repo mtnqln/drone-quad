@@ -1,4 +1,4 @@
-//! Scénarios de sécurité historiques de simulation/backtest.py, au pas de 2,5 ms.
+//! Historical safety scenarios from simulation/backtest.py, at a 2.5 ms step.
 use simu::{
     boucle::{simuler, Essai},
     capteurs::{Injecteur, Panne, TypePanne::*},
@@ -36,7 +36,7 @@ impl Controleur for Rejeu {
 #[test]
 fn historique() {
     for p in TOUS {
-        // Fréquences de charger_specs(...).frequences_rejeu_hz du 24 décembre.
+        // Frequencies from charger_specs(...).frequences_rejeu_hz of December 24.
         let frequences = if p.nom == "grand-drone" {
             [63., 68., 70., 77., 80.]
         } else {

@@ -1,4 +1,4 @@
-//! Rejoue dans le Rust les vols enregistrés depuis le Python (`reference/traces/`).
+//! Replays the flights recorded from Python in Rust (`reference/traces/`).
 use simu::{
     aide::{Aide, Genre, Telemetrie},
     capteurs::{Capteurs, ConfigCapteurs, Imu, Injecteur, Panne, Radio, TypePanne},
@@ -10,8 +10,8 @@ use simu::{
 };
 use std::{collections::BTreeMap, f64::consts::TAU};
 
-/// Plus grand écart vu par grandeur, et tolérance. Chaque tolérance vaut au moins cinq fois
-/// l'écart mesuré le 24 décembre 2026 (visible avec `cargo test -- --nocapture`).
+/// Largest difference seen per quantity, and tolerance. Each tolerance is at least five times
+/// the difference measured on 24 December 2026 (visible with `cargo test -- --nocapture`).
 #[derive(Default)]
 struct Ecarts(BTreeMap<&'static str, (f64, f64)>);
 
@@ -49,7 +49,7 @@ fn us(s: f64) -> u64 {
     (s * 1e6).round() as u64
 }
 
-/// Position, vitesse, angles, rotation, poussées, contact au sol, force spécifique.
+/// Position, velocity, angles, rotation, thrusts, ground contact, specific force.
 fn comparer_etat(ec: &mut Ecarts, d: &Dynamique, v: &[f64]) {
     let e = d.etat();
     ec.noter("position m", 5e-13, &e.position, &v[..3]);
@@ -167,7 +167,7 @@ fn rejouer(p: &'static ParamsDrone) {
                 let (d, injecteur) = c.vol.as_mut().unwrap();
                 assert_eq!(mots[1].parse(), Ok(c.pas));
                 let t = c.pas as f64 * c.dt;
-                // Le Python tire gyro puis accéléromètre, axe après axe.
+                // Python draws gyro then accelerometer, axis by axis.
                 let bruit = [[v[0], v[2], v[4]], [v[1], v[3], v[5]]];
                 let m = Capteurs::new(p, c.config, c.phases).mesurer(
                     t,
@@ -185,7 +185,7 @@ fn rejouer(p: &'static ParamsDrone) {
                 let (v, c) = (nombres(&mots[2..]), cas.as_ref().unwrap());
                 let t = us(c.pas as f64 * c.dt);
                 assert_eq!(mots[1].parse(), Ok(c.pas));
-                // Seuls les effets des pannes se comparent : hors panne, la trame est l'entrée.
+                // Only the effects of faults are compared: outside a fault, the frame is the input.
                 let injecteur = &c.vol.as_ref().unwrap().1;
                 let invalide = injecteur.active(TypePanne::RadioInvalide, t).is_some();
                 let entree = Radio {
@@ -210,7 +210,7 @@ fn rejouer(p: &'static ParamsDrone) {
                 for ((nom, vu), attendu) in s.observe.iter().zip(&mots[3..]) {
                     let (cle, valeur) = attendu.split_once('=').unwrap();
                     assert_eq!(cle, *nom);
-                    // Le rapport pic sur bruit dépend du tirage : il n'a qu'un seuil.
+                    // The peak-to-noise ratio depends on the random draw: it only has a threshold.
                     if cle != "snr" {
                         ec.noter("scénarios", 5e-14, &[*vu], &nombres(&[valeur]));
                     }
@@ -278,7 +278,7 @@ fn rejouer(p: &'static ParamsDrone) {
             autre => panic!("ligne inconnue {autre}"),
         }
     }
-    // Un fichier tronqué ne doit pas passer pour un succès.
+    // A truncated file must not pass as a success.
     let attendu = [
         ("C", 1204),
         ("E", 153),

@@ -1,8 +1,8 @@
-//! Recherche hors ligne d'un pic de vibration dans un journal de gyro.
+//! Offline search for a vibration peak in a gyro log.
 use crate::params::ParamsDrone;
 use std::f64::consts::TAU;
 
-/// Modules de la transformée de Fourier d'un signal réel, de 0 à n/2, en n² opérations.
+/// Magnitudes of the Fourier transform of a real signal, from 0 to n/2, in n² operations.
 fn spectre(x: &[f64]) -> Vec<f64> {
     let n = x.len();
     let table: Vec<_> = (0..n)
@@ -33,7 +33,7 @@ fn mediane(x: &[f64]) -> f64 {
     0.5 * (v[(n - 1) / 2] + v[n / 2])
 }
 
-/// Indice du pic au-dessus de `f_min` et médiane de la même bande.
+/// Index of the peak above `f_min` and median of the same band.
 fn pic(s: &[f64], df: f64, f_min: f64) -> Option<(usize, f64)> {
     let debut = (0..s.len()).find(|k| *k as f64 * df >= f_min)?;
     let bande = &s[debut..];
@@ -42,7 +42,7 @@ fn pic(s: &[f64], df: f64, f_min: f64) -> Option<(usize, f64)> {
     Some((debut + i, mediane(bande)))
 }
 
-/// Fréquence dominante au-dessus de 5 Hz et rapport entre le pic et la médiane.
+/// Dominant frequency above 5 Hz and ratio between the peak and the median.
 pub fn pic_spectral(x: &[f64], fs: f64) -> Option<(f64, f64)> {
     if x.len() < 4 || !x.iter().all(|v| v.is_finite()) {
         return None;
@@ -67,12 +67,12 @@ pub struct Diagnostic {
     pub frequence_hz: Option<f64>,
     pub amplitude: f64,
     pub rapport: f64,
-    /// Réglage conseillé du coupe-bande, arrondi à 0,01 Hz.
+    /// Recommended notch filter setting, rounded to 0.01 Hz.
     pub filtre_conseille_hz: Option<f64>,
     pub changer_filtre: bool,
 }
 
-/// Mêmes seuils que `AnalyseurVibrations`. `None` si le signal ou la cadence ne convient pas.
+/// Same thresholds as `AnalyseurVibrations`. `None` if the signal or the rate is unsuitable.
 pub fn analyser(p: &ParamsDrone, x: &[f64], fs: f64) -> Option<Diagnostic> {
     const F_MIN: f64 = 10.0;
     if !(fs.is_finite() && fs > 2.0 * F_MIN) || x.len() < 64 || !x.iter().all(|v| v.is_finite()) {
@@ -107,7 +107,7 @@ pub fn analyser(p: &ParamsDrone, x: &[f64], fs: f64) -> Option<Diagnostic> {
             changer_filtre: false,
         });
     }
-    // Sommet de la parabole passant par le pic et ses deux voisins.
+    // Vertex of the parabola through the peak and its two neighbours.
     let mut f = i as f64 * df;
     if i > 0 && i + 1 < s.len() {
         let creux = s[i - 1] - 2.0 * s[i] + s[i + 1];

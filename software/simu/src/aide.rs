@@ -1,12 +1,12 @@
-//! Aides au pilotage et aides fautives de `software/ia/`. Elles proposent une consigne ;
-//! seul le noyau commande les moteurs.
+//! Helpers for piloting and faulty helpers from `software/ia/`. They propose a command;
+//! only the kernel commands the motors.
 use crate::{controleur::Consigne, params::ParamsDrone, V3};
 use std::f64::consts::PI;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Telemetrie {
     pub temps_s: f64,
-    /// Armé et sans défaut signalé.
+    /// Armed and without a reported defect.
     pub arme: bool,
     pub defaut: bool,
     pub angles: V3,
@@ -36,7 +36,7 @@ pub struct ConsigneAide {
 }
 
 impl ConsigneAide {
-    /// Une date non finie donne un âge négatif, que le noyau refuse.
+    /// A non-finite date gives a negative age, which the kernel rejects.
     pub fn vers_consigne(&self, t_us: u64) -> Consigne {
         let date = self.temps_s * 1e6;
         Consigne {
@@ -57,22 +57,22 @@ pub enum Genre {
     Stationnaire {
         altitude: f64,
     },
-    /// Descente à vitesse constante (négative), coupée près du sol.
+    /// Descent at constant speed (negative), cut off near the ground.
     Atterrissage {
         vitesse: f64,
         coupure: f64,
     },
-    /// Répète sa première consigne après `apres` appels, avec une date éventuellement fausse.
+    /// Repeats its first command after `apres` calls, with a possibly wrong date.
     Figee {
         date_s: Option<f64>,
         apres: u64,
     },
-    /// Émet NaN ou l'infini.
+    /// Emits NaN or infinity.
     NonFinie {
         infini: bool,
     },
     Extreme,
-    /// Équivalent de l'exception Python captée par `executer_ia_isolee` : rien ne sort.
+    /// Equivalent of the Python exception caught by `executer_ia_isolee`: nothing comes out.
     Plantee,
 }
 

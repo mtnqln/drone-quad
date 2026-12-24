@@ -1,4 +1,4 @@
-//! Le noyau de vol dans la boucle, aux deux cadences extrêmes.
+//! The flight kernel in the loop, at both extreme rates.
 use simu::{
     boucle::{simuler, Essai},
     campagne::{campagne, graine_du_vol, jouer, tirer, voler, Bilan, Echec, INCIDENTS},
@@ -10,8 +10,8 @@ use simu::{
     scenarios,
 };
 
-/// Sans optimisation, le calcul est vingt fois plus lent : moins de vols et de cadences.
-/// Essais complets : `cargo test --release -p simu`.
+/// Without optimization, the computation is twenty times slower: fewer flights and rates.
+/// Complete tests: `cargo test --release -p simu`.
 const RAPIDE: bool = cfg!(debug_assertions);
 const CADENCES: &[u32] = if RAPIDE {
     &[400, 8000]
@@ -30,8 +30,8 @@ fn scenarios_du_noyau() {
     }
 }
 
-/// Vol incliné au départ, sans vibration, avec un gyro presque parfait (un gyro parfait
-/// au repos répéterait la même valeur et passerait pour figé).
+/// Flight tilted at the start, without vibration, with a nearly perfect gyro (a perfect gyro
+/// at rest would repeat the same value and would look frozen).
 fn calme(p: &'static ParamsDrone, duree_us: u64, angles: [f64; 3]) -> Essai {
     let mut e = Essai::new(p, Etat::stationnaire(p, 2.0, angles), duree_us, 1);
     e.capteurs.amplitude_gyro = 0.0;
@@ -41,7 +41,7 @@ fn calme(p: &'static ParamsDrone, duree_us: u64, angles: [f64; 3]) -> Essai {
     e
 }
 
-/// Ce que la boucle supporte avant d'osciller : retard de commande et moteurs plus vifs.
+/// What the loop tolerates before oscillating: command delay and stronger motor response.
 #[test]
 fn marges_de_stabilite() {
     for (p, retard_us, gain) in [(TOUS[0], 12_500, 4.0), (TOUS[1], 2_500, 1.8)] {
@@ -81,13 +81,13 @@ fn marges_de_stabilite() {
             assert!(stable(nominal) && nominal.agitation < 0.005, "{nominal:?}");
             assert!(stable(essayer(retard_us, 1.0)), "{} {hz} Hz, retard", p.nom);
             assert!(stable(essayer(0, gain)), "{} {hz} Hz, gain", p.nom);
-            // Le critère voit bien une boucle instable.
+            // The criterion does detect an unstable loop.
             assert!(!stable(essayer(30_000, 1.0)), "{} {hz} Hz, instable", p.nom);
         }
     }
 }
 
-/// Toute défaillance du juge est bloquante.
+/// Any judge failure is blocking.
 #[test]
 fn campagne_sans_perte_de_controle() {
     for p in TOUS {
@@ -131,7 +131,7 @@ fn sans_vibration_aucune_saturation() {
 #[test]
 fn resultat_independant_du_nombre_de_fils() {
     let r = campagne(TOUS[1], 400, 9, 64, 1);
-    // Un résultat contenant NaN serait différent de lui-même : l'égalité le révèle aussi.
+    // A result containing NaN would differ from itself: equality reveals it too.
     for fils in [3, 16] {
         assert_eq!(r, campagne(TOUS[1], 400, 9, 64, fils));
     }
@@ -139,7 +139,7 @@ fn resultat_independant_du_nombre_de_fils() {
     assert_ne!(r, campagne(TOUS[1], 400, 10, 64, 16));
 }
 
-/// Le juge doit refuser une réaction absente : même panne, mais vol rejoué sans elle.
+/// The judge must reject a missing reaction: same failure, but flight replayed without it.
 #[test]
 fn le_juge_refuse_une_panne_ignoree() {
     use simu::campagne::Incident::*;
@@ -208,7 +208,7 @@ fn le_petit_ne_monte_pas_sans_radio() {
     for hz in [400, 8000] {
         let r = jouer(TOUS[1], hz, 3_935_308_148);
         assert_ne!(r.echec, Some(Echec::MonteeSansRadio), "{r:?}");
-        // Seule la masse change : 10 % de moins suffisent.
+        // Only the mass changes: 10 % less is enough.
         let mut e = calme(TOUS[1], 7_000_000, [0.0; 3]);
         e.physique.masse *= 0.9;
         e.radio_muette = Some((500_000, u64::MAX));
@@ -217,7 +217,7 @@ fn le_petit_ne_monte_pas_sans_radio() {
     }
 }
 
-/// Chaque manche agit sur son axe, dans le bon sens.
+/// Each stick acts on its axis, in the right direction.
 #[test]
 fn chaque_manche_agit_sur_son_axe() {
     for hz in [400, 8000] {
@@ -237,8 +237,8 @@ fn chaque_manche_agit_sur_son_axe() {
     }
 }
 
-/// Le régime simulé tombe dans la bande du noyau, sauf quand il n'est pas mesuré. À 400 Hz,
-/// la bande du petit drone dépasse la moitié de la cadence : son filtre reste coupé.
+/// The simulated motor speed falls in the kernel's band, except when it is not measured. At 400 Hz,
+/// the small drone's band exceeds half the rate: its filter stays off.
 #[test]
 fn regime_suivi_en_stationnaire() {
     fn part_suivie<const F: u32>(p: &'static ParamsDrone) -> [f64; 2] {
@@ -270,7 +270,7 @@ fn regime_suivi_en_stationnaire() {
     }
 }
 
-/// Une boucle rendue instable par un retard doit être refusée par la campagne.
+/// A loop made unstable by a delay must be rejected by the campaign.
 #[test]
 fn le_juge_voit_une_oscillation() {
     use simu::campagne::Incident::Aucun;
