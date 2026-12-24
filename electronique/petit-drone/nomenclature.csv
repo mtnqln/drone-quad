@@ -1,10 +1,10 @@
 repere,quantite,besoin,modele,prix_unitaire_eur,lien,date_prix,statut,remarque
-moteur,4,"2205 vers 2300 KV, M3 16 × 19 mm",,,,,a_choisir,"RS2205 (29,36 €) ou Velox V2306 (63,60 €), voir ACHATS.md"
-controleur_vol,1,Contrôleur et ESC 4 en 1,GEPRC TAKER F405 BLS 50A,79.90,https://www.drone-fpv-racer.com/stack-taker-f405-bls-50a-geprc-11814.html,2026-12-24,propose,
-helice,16,"4 jeux de 4, référence à confirmer",DALPROP T5040,0.52,https://www.fpv-fly.fr/quadcopter/helices/dalprop-5045-v2-bn.html,2026-12-24,propose,
+moteur,4,"2205 around 2300 KV, M3 16 × 19 mm",,,,,a_choisir,"RS2205 (29.36 €) or Velox V2306 (63.60 €), see ACHATS.md"
+controleur_vol,1,Flight controller and 4-in-1 ESC,GEPRC TAKER F405 BLS 50A,79.90,https://www.drone-fpv-racer.com/stack-taker-f405-bls-50a-geprc-11814.html,2026-12-24,propose,
+helice,16,"4 sets of 4, part number to confirm",DALPROP T5040,0.52,https://www.fpv-fly.fr/quadcopter/helices/dalprop-5045-v2-bn.html,2026-12-24,propose,
 batterie,1,"75 × 34 × 22 mm, 105 g",VPLP014FXT 3S 1300 mAh 30C XT60,26.30,https://breizh-modelisme.com/products/batterie-lipo-3s-11-1v-1300mah-30c-connecteur-xt60-75x34x22mm-vplp014fxt,2026-12-24,propose,
-port,1,Batterie,Port relais Breizh Modélisme,3.99,https://breizh-modelisme.com/products/batterie-lipo-3s-11-1v-1300mah-30c-connecteur-xt60-75x34x22mm-vplp014fxt,2026-12-24,propose,
-vis_protection,20,Avec protections,M3×10,0.17,https://www.drone-fpv-racer.com/vis-a-tete-ronde-m3-129-grade-10pces-4555-40220.html,2026-12-24,propose,
-vis_moteur,20,Sans protections,M3×8,0.17,https://www.drone-fpv-racer.com/vis-a-tete-ronde-m3-129-grade-10pces-4555-40220.html#/5535-taille-m3x8mm,2026-12-24,propose,
-sangle,1,Batterie,Sangle Kevlar 250 × 20 mm,2.90,https://www.drone-fpv-racer.com/strap-lipo-kevlar-250x20mm-unite-dfr-13050.html,2026-12-24,propose,
-gaine,1,Isolation,Gaine thermo 1 m,1.25,https://www.drone-fpv-racer.com/gaine-thermoretractable-noire-1m-9787-81027.html,2026-12-24,propose,
+port,1,Battery,Breizh Modélisme pickup point shipping,3.99,https://breizh-modelisme.com/products/batterie-lipo-3s-11-1v-1300mah-30c-connecteur-xt60-75x34x22mm-vplp014fxt,2026-12-24,propose,
+vis_protection,20,With prop guards,M3×10,0.17,https://www.drone-fpv-racer.com/vis-a-tete-ronde-m3-129-grade-10pces-4555-40220.html,2026-12-24,propose,
+vis_moteur,20,Without prop guards,M3×8,0.17,https://www.drone-fpv-racer.com/vis-a-tete-ronde-m3-129-grade-10pces-4555-40220.html#/5535-taille-m3x8mm,2026-12-24,propose,
+sangle,1,Battery,Kevlar strap 250 × 20 mm,2.90,https://www.drone-fpv-racer.com/strap-lipo-kevlar-250x20mm-unite-dfr-13050.html,2026-12-24,propose,
+gaine,1,Insulation,Heat-shrink tubing 1 m,1.25,https://www.drone-fpv-racer.com/gaine-thermoretractable-noire-1m-9787-81027.html,2026-12-24,propose,
