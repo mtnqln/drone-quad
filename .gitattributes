@@ -1,0 +1,5 @@
+*.gcode -diff -merge
+*.stl binary
+*.3mf binary
+*.step -diff -merge
+*.sh text eol=lf

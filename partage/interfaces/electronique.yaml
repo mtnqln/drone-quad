@@ -1,0 +1,34 @@
+# Ce que la partie électronique garantit aux autres. Seule la partie électronique modifie ce fichier.
+# Rien n'est encore choisi : les valeurs "hypothese" sont celles qui ont servi à dimensionner le châssis.
+partie: electronique
+version: 0.1.0
+maj: 2026-12-24
+resume: Aucun composant acheté. Hypothèses de départ issues du dimensionnement du châssis.
+specs:
+  moteur:
+    modele: {valeur: null, unite: "-", statut: a_definir, source: "", note: "visé : 2212, 920 à 1000 KV"}
+    diametre: {valeur: 27.5, unite: mm, statut: hypothese, source: "fiches A2212 1000KV"}
+    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: hypothese, source: "fiches A2212 1000KV"}
+    masse: {valeur: 52, unite: g, statut: hypothese, source: "fiches A2212 1000KV", note: "l'unité, x4"}
+    poussee_max: {valeur: 800, unite: g, statut: hypothese, source: "fiches vendeurs, 1045 en 3S", note: "l'unité, à mesurer au banc"}
+    profondeur_filetage: {valeur: null, unite: mm, statut: a_definir, source: "", note: "demande 0001"}
+  helice:
+    diametre: {valeur: 254, unite: mm, statut: hypothese, source: "1045"}
+    masse_totale: {valeur: 52, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md", note: "les 4, adaptateurs compris"}
+  esc:
+    modele: {valeur: null, unite: "-", statut: a_definir, source: "", note: "visé : 30 A"}
+    dimensions_LxlxH: {valeur: null, unite: mm, statut: a_definir, source: ""}
+    masse_totale: {valeur: 100, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md", note: "les 4"}
+    protocole: {valeur: null, unite: "-", statut: a_definir, source: "", note: "PWM, OneShot, DShot"}
+  batterie:
+    tension_nominale: {valeur: 11.1, unite: V, statut: exigence, source: "demande utilisateur", note: "minimum, 3S"}
+    capacite_min: {valeur: 2200, unite: mAh, statut: exigence, source: "demande utilisateur"}
+    dimensions_LxlxH: {valeur: [106, 35, 25], unite: mm, statut: hypothese, source: "3S 2200 type"}
+    masse: {valeur: 170, unite: g, statut: hypothese, source: "3S 2200 type"}
+  calcul:
+    controleur_vol: {valeur: null, unite: "-", statut: a_definir, source: "", note: "demande 0002"}
+    ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: "", note: "demande 0002"}
+    centrale_inertielle: {valeur: null, unite: "-", statut: a_definir, source: ""}
+    recepteur_radio: {valeur: null, unite: "-", statut: a_definir, source: ""}
+  divers:
+    masse_cablage_et_cartes: {valeur: 151, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md"}

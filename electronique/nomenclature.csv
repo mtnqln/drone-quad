@@ -1,0 +1,12 @@
+repere,quantite,besoin,modele,prix_unitaire_eur,lien,date_prix,statut,remarque
+moteur,4,"2212, 920 à 1000 KV, M3 entraxes 16 et 19 mm",,,,,a_choisir,"2 sens horaires et 2 antihoraires si l'axe est fileté"
+helice,4,"10x4.5, 2 CW et 2 CCW",,,,,a_choisir,"prévoir des rechanges"
+esc,4,"30 A, 68x25 mm au plus",,,,,a_choisir,
+batterie,1,"3S 11.1 V, 2200 mAh minimum",,,,,a_choisir,"voir chassis.batterie"
+chargeur,1,"LiPo 3S avec équilibrage",,,,,a_choisir,
+distribution,1,"distribution de puissance et régulateur 5 V",,,,,a_choisir,"dépend des cartes"
+controleur_vol,1,"voir demande 0002",,,,,a_choisir,
+centrale_inertielle,1,"si absente du contrôleur de vol",,,,,a_choisir,
+radio,1,"émetteur et récepteur",,,,,a_choisir,
+visserie,1,"voir chassis/README.md",,,,,a_choisir,"16 M3x50, 16 M3x8, 4 M2.5x16, écrous et rondelles"
+sangles,2,"20 mm de large",,,,,a_choisir,

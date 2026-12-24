@@ -1,0 +1,7 @@
+cadquery
+trimesh
+manifold3d
+scipy
+numpy
+networkx
+pyvista

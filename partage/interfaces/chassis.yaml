@@ -1,0 +1,36 @@
+# Ce que la partie chassis garantit aux autres. Seule la partie chassis modifie ce fichier.
+partie: chassis
+version: 2.0.0
+maj: 2026-12-24
+resume: Quad en X, 440 mm entre moteurs opposés, tronc en 2 plaques et 4 bras vissés, PLA+.
+specs:
+  geometrie:
+    empattement: {valeur: 440, unite: mm, statut: calcule, source: "frame.py R=220", note: "entre moteurs opposés"}
+    rayon_moteur: {valeur: 220, unite: mm, statut: calcule, source: "frame.py R", note: "bras à 45/135/225/315°, +X = avant"}
+    distance_moteurs_voisins: {valeur: 311, unite: mm, statut: calcule, source: "440/racine(2)"}
+    garde_au_sol: {valeur: 20, unite: mm, statut: calcule, source: "chassis/VERIFICATION.md", note: "sous la plaque basse ; environ 15 sous les vis"}
+  masse:
+    chassis_imprime: {valeur: 352, unite: g, statut: calcule, source: "chassis/VERIFICATION.md", note: "sans vis, à peser après impression"}
+    visserie: {valeur: 60, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md"}
+  moteur:
+    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: calcule, source: "frame.py arm()", note: "4 trous M3 ; 16 sur un axe, 19 sur l'axe perpendiculaire"}
+    epaisseur_sous_tete: {valeur: 4.6, unite: mm, statut: calcule, source: "frame.py seat_t", note: "vis M3x8 = 3.4 mm dans le moteur, 2.9 avec rondelle"}
+    diametre_trou_central: {valeur: 8.9, unite: mm, statut: calcule, source: "frame.py arm()"}
+    diametre_max: {valeur: 36, unite: mm, statut: calcule, source: "frame.py pad_r=18"}
+    poussee_max_verifiee: {valeur: 12, unite: N, statut: calcule, source: "chassis/VERIFICATION.md", note: "par moteur, coefficient de sécurité 5.6"}
+    temperature_max_embase: {valeur: 50, unite: "°C", statut: hypothese, source: "ramollissement PLA+ vers 55-60 °C"}
+  helice:
+    diametre_max: {valeur: 254, unite: mm, statut: calcule, source: "chassis/VERIFICATION.md", note: "10 pouces ; 57 mm entre disques voisins"}
+  esc:
+    enveloppe_max_LxlxH: {valeur: [68, 25, null], unite: mm, statut: calcule, source: "chassis/VERIFICATION.md", note: "sur le dessus du bras, 2 colliers ; hauteur non vérifiée"}
+  batterie:
+    enveloppes_validees_LxlxH: {valeur: [[106, 35, 25], [116, 36, 30], [155, 48, 24]], unite: mm, statut: calcule, source: "chassis/VERIFICATION.md", note: "Uno et hauteur > 28 : 2 vis de carte par le dessous"}
+    baie_largeur_x_hauteur: {valeur: [52, 36], unite: mm, statut: calcule, source: "frame.py bay_w, arm_h", note: "brut, sans sangle ni vis de carte"}
+    masse_max_simulee: {valeur: 376, unite: g, statut: calcule, source: "chassis/VERIFICATION.md"}
+    sangles: {valeur: "2 x 20 mm", unite: "-", statut: calcule, source: "frame.py bottom()"}
+  carte:
+    cartes_acceptees: {valeur: [raspberry-pi-3, raspberry-pi-4, raspberry-pi-5, arduino-uno], unite: "-", statut: calcule, source: "frame.py top()", note: "UNE seule à la fois, au centre de la plaque haute ; cotes à confirmer sur plans officiels"}
+    motif_controleur_vol: {valeur: [30.5, 30.5], unite: mm, statut: calcule, source: "frame.py FC", note: "trous M3, même emplacement central"}
+    vis: {valeur: "M2.5x16", unite: "-", statut: calcule, source: "chassis/VERIFICATION.md", note: "Pi et Uno, entretoises imprimées de 6 mm"}
+  vibrations:
+    premier_mode: {valeur: 68, unite: Hz, statut: calcule, source: "chassis/VERIFICATION.md", note: "±15 %, tombe dans la rotation en stationnaire (65-78 Hz) : filtre et capteur sur mousse"}
