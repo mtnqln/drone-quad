@@ -26,13 +26,13 @@ fn continuous_part_has_the_requested_strength_and_memory() {
     let mut w = Wind::new(g, 1).unwrap();
     let n = 2_000_000; // 10 000 s, so about 5 000 independent values
     let x: Vec<_> = (0..n).map(|k| w.at(k * 5_000)).collect();
-    for axis in 0..3 {
+    for (axis, rms) in g.rms.into_iter().enumerate() {
         let mean = |f: &dyn Fn(usize) -> f64, n| (0..n).map(f).sum::<f64>() / n as f64;
         let n = n as usize;
         let variance = mean(&|k| x[k][axis].powi(2), n);
         // One time constant later, 1/e of the correlation must be left.
         let later = mean(&|k| x[k][axis] * x[k + 200][axis], n - 200) / variance;
-        assert!((variance.sqrt() / g.rms[axis] - 1.0).abs() < 0.05);
+        assert!((variance.sqrt() / rms - 1.0).abs() < 0.05);
         assert!((later - (-1.0_f64).exp()).abs() < 0.05, "{later}");
     }
 }
