@@ -21,6 +21,9 @@ impl Lecture for Catalogue {
                     }
                 }
                 let [x, y, z, throttle] = v;
+                if !(0.0..=1.0).contains(&throttle) {
+                    return None;
+                }
                 Some(Action::Aide(Request {
                     axes: [x, y, z],
                     throttle,
