@@ -5,7 +5,7 @@ use common::*;
 use firmware::{
     console::Console,
     sectors::Sectors,
-    serial::{Port, Text, PACKET},
+    serial::{LinkState, Port, Text, DISCONNECT_POLLS, PACKET},
 };
 use std::collections::VecDeque;
 
@@ -192,5 +192,50 @@ fn first_command_after_reopening_port_post_landing_runs() {
     let seen = String::from_utf8(std::mem::take(&mut b.usb.seen)).unwrap();
     assert!(seen.starts_with("max_tilt = 50\n"), "dropped: {seen:?}");
 }
+
+/// Defect 3 (Q1/Q7 hardware): `hw/text.rs` must hold soft-disconnect long enough for the host to
+/// detect unplug, keep `ready()` false until USB leaves Configured, and reset `SerialPort` on
+/// disconnect and close so `write_buf`/`read_buf`/`dtr` do not leak into the next session.
+#[test]
+fn hw_usb_holds_disconnect_waits_for_reset_and_resets_serial() {
+    let hw_text = include_str!("../src/hw/text.rs");
+    assert!(
+        hw_text.contains("LinkState") && hw_text.contains(".reset()"),
+        "hw/text.rs does not guard disconnect/reset or reset SerialPort on close"
+    );
+    let mut link = LinkState::new();
+    // First boot connects right away.
+    assert!(link.connect_now());
+    assert!(!link.ready(false, false));
+    assert!(!link.after_poll(true, true));
+    assert!(link.ready(true, true));
+    // Closing DTR triggers a single SerialPort::reset, not on every closed poll.
+    assert!(link.after_poll(true, false));
+    assert!(!link.after_poll(true, false));
+    assert!(!link.ready(true, false));
+    // Reopening DTR works again.
+    assert!(!link.after_poll(true, true));
+    assert!(link.ready(true, true));
+    // Arming holds SDIS for DISCONNECT_POLLS even on a 1-slot arm/disarm, and stays not-ready
+    // until USB leaves Configured (reset or suspend).
+    link.disconnect(true);
+    assert!(!link.connect_now());
+    assert!(!link.ready(true, true));
+    for i in 1..DISCONNECT_POLLS {
+        assert_eq!(link.tick_hold(), (true, false), "poll {i}");
+        assert!(!link.ready(true, true));
+    }
+    assert_eq!(link.tick_hold(), (true, true));
+    // Even after SDIS clears, ready stays false while still Configured (before host USB reset).
+    assert_eq!(link.tick_hold(), (false, false));
+    assert!(!link.after_poll(true, true));
+    assert!(!link.ready(true, true));
+    // Once host resets (not Configured), subsequent re-enumeration + DTR makes ready true again.
+    assert!(!link.after_poll(false, false));
+    assert!(!link.ready(false, false));
+    assert!(!link.after_poll(true, true));
+    assert!(link.ready(true, true));
+}
+
 
 

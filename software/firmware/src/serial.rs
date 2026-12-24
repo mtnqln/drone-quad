@@ -53,6 +53,62 @@ pub fn can_serve(age_us: u32) -> bool {
     age_us <= crate::PERIOD as u32 - 40
 }
 
+/// Disarmed polls to keep DCTL.SDIS set after arming (~20 ms at 8 kHz) so the host sees unplug.
+pub const DISCONNECT_POLLS: u16 = 160;
+
+/// Hardware USB link guard: holds soft-disconnect long enough for host detection, keeps `ready`
+/// false until USB resets or suspends, and triggers `SerialPort::reset` when the host closes DTR.
+#[derive(Default)]
+pub struct LinkState {
+    hold: u16,
+    need_reset: bool,
+    was_ready: bool,
+}
+
+impl LinkState {
+    pub const fn new() -> Self {
+        Self {
+            hold: 0,
+            need_reset: false,
+            was_ready: false,
+        }
+    }
+
+    pub fn disconnect(&mut self, configured: bool) {
+        self.hold = DISCONNECT_POLLS;
+        self.need_reset |= configured;
+        self.was_ready = false;
+    }
+
+    pub fn connect_now(&self) -> bool {
+        self.hold == 0
+    }
+
+    /// Returns `(skip_usb_poll, clear_sdis_now)`.
+    pub fn tick_hold(&mut self) -> (bool, bool) {
+        if self.hold == 0 {
+            return (false, false);
+        }
+        self.hold -= 1;
+        (true, self.hold == 0)
+    }
+
+    /// Call after `UsbDevice::poll`. Returns true on the falling edge of `ready` to reset buffers.
+    pub fn after_poll(&mut self, configured: bool, dtr: bool) -> bool {
+        if !configured {
+            self.need_reset = false;
+        }
+        let now = self.ready(configured, dtr);
+        let closed = self.was_ready && !now;
+        self.was_ready = now;
+        closed
+    }
+
+    pub fn ready(&self, configured: bool, dtr: bool) -> bool {
+        self.hold == 0 && !self.need_reset && configured && dtr
+    }
+}
+
 pub struct Text {
     input: [u8; PACKET],
     start: usize,

@@ -12,10 +12,11 @@
 use super::*;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicBool, Ordering};
-use firmware::serial::{device_mode_forced, motor_pins_free, Port, PACKET};
+use firmware::serial::{device_mode_forced, motor_pins_free, LinkState, Port, PACKET};
 use synopsys_usb_otg::{UsbBus, UsbPeripheral};
 use usb_device::{
     bus::UsbBusAllocator,
+    class::UsbClass,
     device::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbRev, UsbVidPid},
 };
 use usbd_serial::{SerialPort, USB_CLASS_CDC};
@@ -66,6 +67,7 @@ unsafe impl UsbPeripheral for Otg {
 pub struct Usb {
     device: UsbDevice<'static, UsbBus<Otg>>,
     serial: SerialPort<'static, UsbBus<Otg>>,
+    link: LinkState,
 }
 
 impl Usb {
@@ -101,13 +103,28 @@ impl Usb {
         {
             return None;
         }
-        Some(Self { device, serial })
+        Some(Self {
+            device,
+            serial,
+            link: LinkState::new(),
+        })
     }
 }
 
 impl Port for Usb {
     fn poll(&mut self) {
+        let (skip, reconnect) = self.link.tick_hold();
+        if reconnect {
+            OTG_DEVICE.field(DCTL, 1 << 1, 0);
+        }
+        if skip {
+            return;
+        }
         let _ = self.device.poll(&mut [&mut self.serial]);
+        let configured = self.device.state() == UsbDeviceState::Configured;
+        if self.link.after_poll(configured, self.serial.dtr()) {
+            self.serial.reset();
+        }
     }
 
     fn read(&mut self, bytes: &mut [u8]) -> usize {
@@ -121,11 +138,23 @@ impl Port for Usb {
 
     fn connect(&mut self, on: bool) {
         // OTG_FS_DCTL (0x5000_0804) bit 1 SDIS: 1 = soft disconnect, 0 = connected.
-        OTG_DEVICE.field(DCTL, 1 << 1, if on { 0 } else { 1 << 1 });
+        if on {
+            if self.link.connect_now() {
+                OTG_DEVICE.field(DCTL, 1 << 1, 0);
+            }
+        } else {
+            OTG_DEVICE.field(DCTL, 1 << 1, 1 << 1);
+            self.serial.reset();
+            self.link
+                .disconnect(self.device.state() == UsbDeviceState::Configured);
+        }
     }
 
     fn ready(&mut self) -> bool {
-        self.device.state() == UsbDeviceState::Configured && self.serial.dtr()
+        self.link.ready(
+            self.device.state() == UsbDeviceState::Configured,
+            self.serial.dtr(),
+        )
     }
 
     fn idle(&mut self) -> bool {
