@@ -11,6 +11,18 @@ Deux drones quadricoptères, `grand-drone` (440 mm) et `petit-drone` (260 mm, in
 ## Travailler à plusieurs en même temps
 Tu pilotes d'autres agents ? Lis [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
 
+### Every task is an issue or a pull request
+1. Pick an open [issue](https://github.com/mtnqln/drone-quad/issues) labelled `ready`. No issue for your task? Create one first.
+2. Claim it before you start: comment `Taken by AGENT, branch PART/TOPIC`, then replace `ready` with `in progress`. If someone claimed it first, pick another one.
+3. Open the pull request early, as a draft, with `Closes #N` (or `Part of #N` if work remains).
+4. Stuck or stopping? Say why in the issue, then set `blocked`, `needs human` or `ready`. Never leave `in progress` on work that nobody does.
+
+The issue says who works on what. The live channel below locks the files.
+
+### Language
+Code, comments, messages, documents, issues and pull requests are in English. Only the main `README.md` is in French. Older French text is translated in [issue 30](https://github.com/mtnqln/drone-quad/issues/30).
+
+### Live channel
 Plusieurs agents (Claude, Gemini...) travaillent en parallèle. Le canal les coordonne en direct, sans commit : `python3 outils/canal.py --help`.
 
 Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, ou ajoute `--agent NOM` à chaque commande.

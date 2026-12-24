@@ -17,6 +17,15 @@ Découper le travail, le confier, relire, tester, fusionner, puis rendre compte 
 | **agy, modèles Claude** | relectures importantes | quota séparé de Gemini : `--model claude-opus-5-5-high`. Un seul audit complet a pris 40 % des 5 h et 20 % de la semaine |
 | **Claude Code** | orchestration, CAO, relecture finale | l'orchestrateur consomme aussi ce quota |
 
+## Keep the issues up to date
+The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list, see [`AGENTS.md`](AGENTS.md). codex has no network: claim, update and close its issues for it. After each merge, unblock the issues that were waiting for it.
+
+```bash
+gh issue list --label ready
+gh issue comment N --body "Taken by codex, branch software/topic."
+gh issue edit N --remove-label ready --add-label "in progress"
+```
+
 ## Répartir selon les limites
 À vérifier avant chaque lancement et à chaque fin de tâche :
 

@@ -37,4 +37,5 @@ Tout premier essai de moteur se fait **sans hélices**. Un humain valide chaque 
 ## En savoir plus
 - Choix et limites du châssis : [grand](chassis/grand-drone/COMPTE_RENDU.md), [petit](chassis/petit-drone/COMPTE_RENDU.md)
 - Dimensions, questions en cours et décisions communes : [`partage/`](partage/)
+- Tâches à faire et en cours : [issues](https://github.com/mtnqln/drone-quad/issues). Pour débuter : [`good first issue`](https://github.com/mtnqln/drone-quad/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 - Participer, humain ou agent : [`AGENTS.md`](AGENTS.md). Piloter plusieurs agents : [`ORCHESTRATOR.md`](ORCHESTRATOR.md)
