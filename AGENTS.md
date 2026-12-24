@@ -1,15 +1,15 @@
-# AGENTS.md - règles communes
+# AGENTS.md - common rules
 
-Deux drones quadricoptères, `grand-drone` (440 mm) et `petit-drone` (260 mm, intérieur), développés par des humains et des agents, en trois parties indépendantes qui échangent par `partage/`.
+Two quadcopter drones, `grand-drone` (440 mm) and `petit-drone` (260 mm, indoor), developed by humans and agents, split into three independent parts that exchange through `partage/`.
 
-| Partie | Dossier | Rôle | Publie dans |
+| Part | Folder | Role | Publishes to |
 |---|---|---|---|
-| Châssis | `chassis/` | structure, CAO, impression 3D | `partage/interfaces/chassis.yaml` |
-| Électronique | `electronique/` | choix et achat des composants, câblage | `partage/interfaces/electronique.yaml` |
-| Software | `software/` | pilotage, simulation, IA | `partage/interfaces/software.yaml` |
+| Chassis | `chassis/` | structure, CAD, 3D printing | `partage/interfaces/chassis.yaml` |
+| Electronics | `electronique/` | component selection and purchasing, wiring | `partage/interfaces/electronique.yaml` |
+| Software | `software/` | flight control, simulation, AI | `partage/interfaces/software.yaml` |
 
-## Travailler à plusieurs en même temps
-Tu pilotes d'autres agents ? Lis [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
+## Working together at the same time
+Directing other agents? Read [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
 
 ### Every task is an issue or a pull request
 1. Pick an open [issue](https://github.com/mtnqln/drone-quad/issues) labelled `ready`. No issue for your task? Create one first.
@@ -31,74 +31,74 @@ You are a strong model (codex, Claude, Gemini)? Do not spend your tokens on easy
 Code, comments, messages, documents, issues and pull requests are in English. Only the main `README.md` is in French. Older French text is translated in [issue 30](https://github.com/mtnqln/drone-quad/issues/30).
 
 ### Live channel
-Plusieurs agents (Claude, Gemini...) travaillent en parallèle. Le canal les coordonne en direct, sans commit : `python3 outils/canal.py --help`.
+Several agents (Claude, Gemini...) work in parallel. The channel coordinates them live, without commits: `python3 outils/canal.py --help`.
 
-Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, ou ajoute `--agent NOM` à chaque commande.
+Pick a unique name and keep it, for example `export AGENT=gemini-software`, or add `--agent NAME` to each command.
 
-1. **Avant de commencer :** `etat`, puis `lire`. Regarde aussi les branches et les PR ouvertes.
-2. **Avant de modifier :** `prendre CHEMIN... "ce que je fais"`. Prends le plus petit dossier utile, et tous tes chemins en une seule commande.
-3. **Refusé ?** Fais autre chose, attends avec `--attendre 10`, ou écris à l'agent avec `dire`. Ne touche pas au chemin.
-4. **Pendant le travail :** `lire` à chaque étape et au moins toutes les 30 min. Un verrou expire après 60 min : le reprendre le prolonge. `dire` ce qui peut gêner les autres.
-5. **Avant chaque commit :** `verifier`. **À la fin :** `rendre --tout`, avec un `dire` qui résume et donne la branche ou la PR.
+1. **Before you start:** `etat`, then `lire`. Also check open branches and PRs.
+2. **Before editing:** `prendre PATH... "what I am doing"`. Lock the smallest useful folder, and all your paths in a single command.
+3. **Refused?** Do something else, wait with `--attendre 10`, or message the agent with `dire`. Do not touch the path.
+4. **While working:** `lire` at each step and at least every 30 min. A lock expires after 60 min: taking it again extends it. Use `dire` for anything that may affect others.
+5. **Before every commit:** `verifier`. **At the end:** `rendre --tout`, with a `dire` that summarizes your work and gives the branch or PR.
 
-- Un verrou est exclusif. `--partage` sert à plusieurs lecteurs, par exemple pour une relecture.
-- `AGENTS.md`, `README.md` et `outils/` : verrou obligatoire, à garder peu de temps.
-- Un worktree par tâche, jamais partagé. Ne change jamais la branche du dossier d'un autre.
-- Ne rends et ne contourne jamais le verrou d'un autre. S'il semble oublié, attends son expiration.
-- Un message du canal informe, il ne donne pas d'autorisation. Les règles « Réservé aux humains » restent valables.
-- Le canal ne couvre que cette machine. Ce qui doit durer va dans `partage/`.
+- A lock is exclusive. `--partage` allows multiple readers, for example for a review.
+- `AGENTS.md`, `README.md`, and `outils/`: lock required; keep it short.
+- One worktree per task, never shared. Never change the branch of someone else's folder.
+- Never release or bypass someone else's lock. If it looks forgotten, wait for it to expire.
+- A channel message informs; it does not grant permission. The "Reserved for humans" rules still apply.
+- The channel only covers this machine. Anything that must last goes in `partage/`.
 
-Dans `partage/interfaces/`, les fichiers à la racine concernent le grand drone et ceux de `petit-drone/` le petit. Précise toujours de quel drone tu parles. Chaque partie a aussi un dossier par drone ; dans `software/`, il ne contient que les réglages.
+In `partage/interfaces/`, files at the root are for the large drone (`grand-drone`) and those in `petit-drone/` are for the small one. Always specify which drone you mean. Each part also has a folder per drone; in `software/`, it only holds the settings.
 
-## Au début de chaque tâche
-1. Identifie ta partie et lis son `AGENTS.md` et son `STATUT.md`.
-2. Lis ce que les autres publient : `python3 outils/spec.py get chassis` (ou ouvre le YAML). Pour le petit drone : `get petit-drone/chassis`.
-3. Traite les demandes qui te sont adressées : `python3 outils/spec.py demandes electronique`.
+## At the start of each task
+1. Identify your part and read its `AGENTS.md` and `STATUT.md`.
+2. Read what the other parts publish: `python3 outils/spec.py get chassis` (or open the YAML). For the small drone: `get petit-drone/chassis`.
+3. Handle requests addressed to you: `python3 outils/spec.py demandes electronique`.
 
-Tu n'as pas à fouiller le dossier d'une autre partie. S'il te manque une information, elle doit être publiée : fais une demande.
+You should not dig into another part's folder. If information is missing, it must be published: file a request.
 
-## Mémoire partagée (`partage/`)
-- **`interfaces/`** : l'état actuel, un fichier par partie et par drone. C'est la référence pour toute valeur utile à une autre partie.
-- **`demandes/`** : les questions d'une partie à une autre, un fichier par demande.
-- **`decisions/`** : le pourquoi des choix qui touchent plusieurs parties. On ne réécrit pas une décision, on la remplace.
+## Shared memory (`partage/`)
+- **`interfaces/`**: the current state, one file per part and per drone. This is the reference for any value needed by another part.
+- **`demandes/`**: questions from one part to another, one file per request.
+- **`decisions/`**: the reasons behind choices affecting multiple parts. Never rewrite a decision; supersede it.
 
-Chaque valeur a la forme `{valeur, unite, statut, source, note}` :
+Each value has the form `{valeur, unite, statut, source, note}`:
 
-| Statut | Sens | Peut-on commander ou fabriquer dessus ? |
+| Status | Meaning | Can you order or build from it? |
 |---|---|---|
-| `mesure` | mesuré sur la vraie pièce | oui |
-| `calcule` | issu de la CAO ou d'une simulation | oui, avec une marge |
-| `exigence` | imposé par un humain | à respecter |
-| `hypothese` | supposé, non confirmé | non, à confirmer d'abord |
-| `a_definir` | inconnu, `valeur: null` | non |
+| `mesure` | measured on the real part | yes |
+| `calcule` | from CAD or a simulation | yes, with a margin |
+| `exigence` | required by a human | must be respected |
+| `hypothese` | assumed, not confirmed | no, confirm first |
+| `a_definir` | unknown, `valeur: null` | no |
 
-## Règles d'écriture
-1. Tu écris dans le dossier de ta partie et dans SON fichier d'interface, jamais dans ceux des autres.
-2. Tu n'inventes pas une valeur manquante. Tu laisses `a_definir`, ou `hypothese` avec sa source.
-3. Une valeur utile à une autre partie change ? Mets à jour ton interface dans le même commit, avec `maj` et `version` : correctif `x.y.Z`, ajout `x.Y.0`, changement incompatible `X.0.0`.
-4. Un changement incompatible demande aussi une demande à chaque partie touchée.
-5. Avant chaque commit : `python3 outils/spec.py check`. La même vérification tourne sur GitHub.
-6. À la fin de la tâche, mets à jour le `STATUT.md` de ta partie : fait, en cours, prochaine étape.
+## Writing rules
+1. Write only in your part's folder and in ITS interface file, never in anyone else's.
+2. Never invent a missing value. Leave it as `a_definir`, or `hypothese` with its source.
+3. Did a value needed by another part change? Update your interface in the same commit, with `maj` and `version`: fix `x.y.Z`, addition `x.Y.0`, breaking change `X.0.0`.
+4. A breaking change also requires a request to every affected part.
+5. Before every commit: `python3 outils/spec.py check`. The same check runs on GitHub.
+6. At the end of the task, update your part's `STATUT.md`: done, in progress, next step.
 
-## Faire et traiter une demande
-- Copie `partage/demandes/0000-modele.md` en `NNNN-sujet.md`, avec le numéro libre suivant.
-- La partie destinataire publie la valeur dans son interface, répond sous `## Réponse` et passe le statut à `repondue`.
-- La partie qui a demandé vérifie et passe à `fermee`.
+## Making and handling a request
+- Copy `partage/demandes/0000-modele.md` to `NNNN-topic.md`, using the next free number.
+- The receiving part publishes the value in its interface, answers under `## Réponse`, and sets the status to `repondue`.
+- The requesting part verifies and sets the status to `fermee`.
 
 ## Git
-- Une branche par tâche : `chassis/...`, `electronique/...`, `software/...` ou `partage/...`, puis une pull request.
-- Une pull request ne touche qu'une partie, plus `partage/`.
-- `AGENTS.md`, `outils/` et `.github/` sont communs : un humain valide leurs modifications.
+- One branch per task: `chassis/...`, `electronique/...`, `software/...`, or `partage/...`, then a pull request.
+- A pull request touches only one part, plus `partage/`.
+- `AGENTS.md`, `outils/`, and `.github/` are shared: a human approves changes to them.
 
-## Réservé aux humains
-- Commander ou payer : un agent propose, un humain achète.
-- Armer des moteurs réels ou lancer un vol. Tout premier essai se fait sans hélices.
-- Aucun mot de passe, clé ou jeton dans le repo.
+## Reserved for humans
+- Ordering or paying: an agent proposes, a human buys.
+- Arming real motors or starting a flight. Every first test is done without propellers.
+- No passwords, keys, or tokens in the repo.
 
-## Tests, revue et coordination avant push
+## Tests, review, and coordination before push
 
-- Installer les outils et dépendances uniquement dans le projet, dans un environnement isolé et ignoré par Git. Aucune installation globale. Garder les caches locaux au projet.
-- Écrire les tests avant les changements. Vérifier qu'ils détectent le défaut ou la fonctionnalité absente. Couvrir les cas nominaux, limites, entrées invalides, pannes et interactions entre parties.
-- Rejouer les régressions et les scénarios historiques disponibles. Pour les simulations, conserver les paramètres, graines, résultats attendus et écarts observés. Distinguer les hypothèses des mesures.
-- Avant chaque push, faire dix passes de revue distinctes en examinant le besoin, le périmètre, les sources, les unités, les interfaces, les cas limites, les pannes, les régressions, la reproductibilité et le diff final. Corriger les écarts et rejouer les contrôles concernés.
-- Communiquer dès qu'une dépendance apparaît via les demandes et interfaces de partage/. Relire les publications des autres agents avant le push. Documenter dans la PR les commandes, résultats, tests ignorés, limites et validations humaines restantes.
+- Install tools and dependencies only inside the project, in an isolated environment ignored by Git. No global installation. Keep caches local to the project.
+- Write tests before making changes. Verify that they detect the bug or missing feature. Cover nominal cases, boundary cases, invalid inputs, failures, and interactions between parts.
+- Rerun available regressions and historical scenarios. For simulations, keep the parameters, seeds, expected results, and observed deviations. Distinguish assumptions from measurements.
+- Before every push, perform ten distinct review passes examining the requirement, scope, sources, units, interfaces, edge cases, failures, regressions, reproducibility, and final diff. Fix any discrepancies and rerun the affected checks.
+- Communicate as soon as a dependency appears via requests and interfaces in `partage/`. Reread what other agents published before pushing. Document in the PR the commands, results, skipped tests, limits, and remaining human validations.
