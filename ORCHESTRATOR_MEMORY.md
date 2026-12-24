@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 24 December 2026, 19:25
+**Last update:** 24 December 2026, 19:40
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -15,19 +15,11 @@ That sentence is the approval to start the wave below. Do this:
 ## Open work to finish first
 | Work | State | Next step |
 |---|---|---|
-| Firmware part 2, #27: clocks, 8 kHz loop, SPI, UART, DShot output off by default, watchdog | codex starts at 20:01 in worktree `firmware`, branch `software/firmware`, nothing committed. Brief: `build/orchestration/firmware-2.txt`. Its notes: `software/build/report-part2.md` in the worktree | review every register against the reference manual, check that the default build cannot drive a motor, merge |
+| Firmware part 2, #27 | codex starts at 20:01 in worktree `firmware`, branch `software/firmware`. Brief: `build/orchestration/firmware-2.txt`, its notes: `software/build/report-part2.md` in the worktree | review every register, check that the default build cannot drive a motor, merge |
+| Simulator with gusts and weak battery, #50 | a Claude Code agent in worktree `simu-gusts`, branch `software/simu-gusts`, one commit per step | review, merge |
 
 ## Next wave
-These tasks do not touch the same files.
-
-| Agent | Task | Folder | Condition |
-|---|---|---|---|
-| codex | Speed telemetry from the ESC (21 bits), then the kernel limit: a loop more than 2.5 ms late stops it until restart, even on the ground | `software/firmware/`, `software/vol/` | part 2 merged |
-| Claude Code | Software tests in CI, #32, and the ESC message, #33 | `.github/`, `outils/` | the user approves both PRs |
-| DeepSeek, checked by the orchestrator | Translate French code comments, #30, a few files per call. Prove that only comments changed | `software/`, then `chassis/` | no other agent in the folder |
-| agy, Claude model | Review the firmware PR, read only | none | part 2 open |
-
-Later: translate `AGENTS.md` (#30, the user approves it).
+The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is not copied here. When the user says "launch 3-4 agents", take that many issues of the first unfinished wave and follow "One issue, one agent, one pull request" in `ORCHESTRATOR.md`.
 
 ## Waiting for the user
 - Print the small drone. Advice given: buy the motors first, measure one, print a single mount as a test.
