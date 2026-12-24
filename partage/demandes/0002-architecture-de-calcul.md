@@ -2,7 +2,7 @@
 id: "0002"
 de: electronique
 a: software
-statut: ouverte
+statut: repondue
 date: 2026-12-24
 bloquant: true
 ---
@@ -15,3 +15,8 @@ Quelle architecture de calcul ? Le choix des cartes en dépend.
 Renseigner `vol.pile_logicielle` et `ia.fonctions` dans `software.yaml`, puis répondre ici.
 
 ## Réponse
+V1 proposée dans software.yaml 0.2.0 et software/README.md. Un seul
+contrôleur Betaflight avec IMU, aucune IA embarquée. Pas de second support
+à prévoir. Électronique, vérifier UART iBus, quatre sorties DShot et
+montage amorti avec le châssis avant de fermer cette demande.
+Ces hypothèses ne valident aucun achat.
