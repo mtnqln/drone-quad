@@ -35,3 +35,11 @@ Next, verify timing, watchdog, SPI recovery, ADC and motor shutdown without prop
 with DMA and supply bounded RPM to the kernel. Tracking stays disabled in
 the current profile. Next, verify the 4 kHz command cadence, pin turnaround,
 pole count and timing on a bench without propellers. See [firmware](firmware/README.md).
+
+**Issue 67, both drones** — The 8 kHz radio-only Cortex-M4F probe
+estimates 2455 cycles for a full on-time update, down from 2751.
+Host outputs matched across sparse reference samples and 128 random
+flights per drone. The campaign passed 2000 flights per drone and rate.
+See [reproduction steps](vol/README.md#estimate-one-8-khz-tick-on-cortex-m4f).
+Large-angle reduction can still reach software division. Next, check
+that path and measure full firmware timing on a board without propellers.

@@ -454,3 +454,23 @@ fn late_active_stays_stopped_even_after_off() {
         }
     }
 }
+
+#[test]
+fn held_sample_checks_every_bit() {
+    for axis in 0..6 {
+        let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+        let mut sample = m(u64::MAX - 250);
+        sample.gyro = [0.; 3];
+        sample.accel = [0.; 3];
+        assert_eq!(v.pas(sample, Some(r()), None).mode, Mode::Pilot);
+        sample.temps_us += 125;
+        assert_eq!(v.pas(sample, Some(r()), None).mode, Mode::Pilot);
+        sample.temps_us += 125;
+        if axis < 3 {
+            sample.gyro[axis] = -0.;
+        } else {
+            sample.accel[axis - 3] = -0.;
+        }
+        assert_eq!(v.pas(sample, Some(r()), None).mode, Mode::Stop);
+    }
+}
