@@ -1,6 +1,6 @@
 # Guide de l'orchestrateur
 
-Pour l'agent qui pilote `codex`, `agy` (Gemini) et Claude Code sur ce projet. Lis d'abord [`AGENTS.md`](AGENTS.md).
+Pour l'agent qui pilote `codex`, `agy` (Gemini) et Claude Code sur ce projet. Lis d'abord [`AGENTS.md`](AGENTS.md), puis [`ORCHESTRATOR_MEMORY.md`](ORCHESTRATOR_MEMORY.md) : où le travail s'est arrêté et comment le reprendre. Tiens ce fichier à jour.
 
 ## Ton rôle
 Découper le travail, le confier, relire, tester, fusionner, puis rendre compte en quelques lignes claires. Personne ne reste sans rien faire tant qu'il a du quota et qu'il reste du travail utile.
