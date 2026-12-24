@@ -11,6 +11,7 @@ if command -v xvfb-run >/dev/null; then xvfb-run -a python3 ../src/render.py; el
 if [ "${1:-}" = "--publier" ]; then
   cp corps.st* protection.st* assemblage.step mod_*.st* ../cao/
   for i in 1 2 3; do cp plateau_$i.3mf ../impression/; cp plateau_$i.gcode ../impression/petit_plateau_$i.gcode; done
+  cp motor_test.3mf motor_test.gcode ../impression/
   cp render.png ../docs/apercu.png
   echo "Published. Update partage/interfaces/petit-drone/chassis.yaml then run: python3 outils/spec.py check"
 fi
