@@ -113,3 +113,23 @@ impl Bus for FakeImu {
         Some(())
     }
 }
+
+/// Independent sender: nibble table, then one line change for each bit at 1.
+pub fn line(word: u16) -> u32 {
+    const GCR: [u32; 16] = [
+        0x19, 0x1b, 0x12, 0x13, 0x1d, 0x15, 0x16, 0x17, 0x1a, 0x09, 0x0a, 0x0b, 0x1e, 0x0d, 0x0e,
+        0x0f,
+    ];
+    let code = (0..4).fold(0, |a, i| {
+        a << 5 | GCR[usize::from(word >> (12 - 4 * i) & 15)]
+    });
+    let (mut level, mut out) = (0, 0);
+    for i in (0..20).rev() {
+        level ^= code >> i & 1;
+        out = out << 1 | level;
+    }
+    out
+}
+pub fn with_checksum(data: u16) -> u16 {
+    data << 4 | (!(data ^ data >> 4 ^ data >> 8) & 15)
+}

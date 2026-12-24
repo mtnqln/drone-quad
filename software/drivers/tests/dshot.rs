@@ -1,5 +1,7 @@
 use controle::frames::dshot as read;
 use drivers::dshot::{decode, encode, frame, Rate, Telemetry, TelemetryError, Timing};
+mod common;
+use common::{line, with_checksum};
 
 #[test]
 fn known_frames() {
@@ -90,26 +92,6 @@ fn clocks_that_cannot_make_the_rate_are_refused() {
     );
     // 13 MHz gives 21.67 ticks per bit, 1.5 % too long.
     assert!(Timing::new(13_000_000, Rate::Dshot600).is_none());
-}
-
-/// Independent sender: nibble table, then one line change for each bit at 1.
-fn line(word: u16) -> u32 {
-    const GCR: [u32; 16] = [
-        0x19, 0x1b, 0x12, 0x13, 0x1d, 0x15, 0x16, 0x17, 0x1a, 0x09, 0x0a, 0x0b, 0x1e, 0x0d, 0x0e,
-        0x0f,
-    ];
-    let code = (0..4).fold(0, |a, i| {
-        a << 5 | GCR[usize::from(word >> (12 - 4 * i) & 15)]
-    });
-    let (mut level, mut out) = (0, 0);
-    for i in (0..20).rev() {
-        level ^= code >> i & 1;
-        out = out << 1 | level;
-    }
-    out
-}
-fn with_checksum(data: u16) -> u16 {
-    data << 4 | (!(data ^ data >> 4 ^ data >> 8) & 15)
 }
 
 #[test]
