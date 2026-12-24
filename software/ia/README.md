@@ -1,36 +1,36 @@
-# IA et diagnostic
-Aucune IA ne tourne à bord en V1.
-Les agents proposent des consignes en simulation.
-Le pilote reste prioritaire et l’IA ne commande aucun moteur.
-Le diagnostic analyse les journaux hors ligne.
+# AI and diagnostic
+No AI runs on board in V1.
+Agents propose commands in simulation.
+The pilot stays in control and the AI commands no motor.
+The diagnostic analyzes logs offline.
 
-## Contrat
+## Contract
 
-La [demande 0002](../../partage/demandes/0002-architecture-de-calcul.md)
-prévoit un contrôleur dédié sans ordinateur compagnon.
-L’agent lit `TelemetrieIA` et renvoie seulement une `ConsigneIA`.
-`executer_ia_isolee` renvoie `None` en cas d’exception.
-Le superviseur rejette une consigne périmée ou non finie et borne
-les autres selon les [limites de vol](../vol/README.md).
+[Request 0002](../../partage/demandes/0002-architecture-de-calcul.md)
+provides a dedicated controller without a companion computer.
+The agent reads `TelemetrieIA` and returns only a `ConsigneIA`.
+`executer_ia_isolee` returns `None` on an exception.
+The supervisor rejects a stale or non-finite command and bounds
+the others according to the [flight limits](../vol/README.md).
 
-- `pilote_haut_niveau.py` simule le maintien d’altitude et la descente.
-  Le stationnaire se désactive hors armement, sur défaut ou télémétrie
-  non finie. La descente cesse de proposer une consigne à 5 cm du sol.
-- `agents_fautifs.py` simule le gel, les valeurs non finies, les
-  consignes extrêmes et les exceptions.
-- `diagnostic_vibrations.py` estime les pics par FFT. Pour le grand drone,
-  `premier_mode` vaut 68 Hz et le rejeu lit la plage de 63 à 77 Hz dans
-  `vibrations.plage_premier_mode` du [châssis v2.2.0](../../partage/interfaces/chassis.yaml).
-  La tolérance du diagnostic est réglable indépendamment. Le premier
-  mode du petit drone vaut 45 Hz.
+- `pilote_haut_niveau.py` simulates altitude hold and descent.
+  Hover turns off when disarmed, on a fault or with non-finite
+  telemetry. Descent stops proposing a command at 5 cm from the ground.
+- `agents_fautifs.py` simulates freezing, non-finite values,
+  extreme commands and exceptions.
+- `diagnostic_vibrations.py` estimates peaks by FFT. For the large drone,
+  `premier_mode` is 68 Hz and replay reads the 63 to 77 Hz range in
+  `vibrations.plage_premier_mode` of the [chassis v2.2.0](../../partage/interfaces/chassis.yaml).
+  The diagnostic tolerance is adjustable independently. The first
+  mode of the small drone is 45 Hz.
 
-## Avant toute IA embarquée
+## Before any onboard AI
 
-Vérifier masse, centrage et vibrations avec le châssis. Pour le grand,
-[l’électronique v1.0.0](../../partage/interfaces/electronique.yaml) propose
-la GEPRC TAKER F405 BLS 50A. Les 3 A à 5 V sont une hypothèse pour
-tout le régulateur. Vérifier la marge, l’alimentation dédiée, le bus,
-les capteurs et l’autonomie en 3S avant d’ajouter un ordinateur.
-Publier fonctions, ordinateurs, puissance et capteurs requis dans
-l’interface software avant tout achat ou fabrication.
-Simuler les pannes puis réserver aux humains le banc sans hélices et le vol.
+Check mass, center of gravity and vibrations with the chassis. For the large drone,
+[electronics v1.0.0](../../partage/interfaces/electronique.yaml) proposes
+the GEPRC TAKER F405 BLS 50A. The 3 A at 5 V are an assumption for
+the whole regulator. Check the margin, the dedicated power supply, the bus,
+the sensors and the endurance in 3S before adding a computer.
+Publish required functions, computers, power and sensors in
+the software interface before any purchase or manufacturing.
+Simulate faults then reserve the bench without propellers and the flight for humans.

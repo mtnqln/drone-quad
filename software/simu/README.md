@@ -1,13 +1,13 @@
-# Simulateur Rust
+# Rust simulator
 
-Il fait voler le vrai noyau de vol sur un drone virtuel, avec bruit, vibrations et pannes.
-Il simule des milliers de vols en quelques secondes. Chaque vol raté se rejoue avec sa graine.
+It flies the real flight kernel on a virtual drone, with noise, vibrations and failures.
+It simulates thousands of flights in a few seconds. Each failed flight replays with its seed.
 
 ```sh
 cd software
-cargo run --release -p simu -- demo             # un vol par drone
-cargo run --release -p simu -- scenarios        # vols types et pannes, à 400 Hz et 8 kHz
-cargo run --release -p simu -- campagne 2000    # vols au hasard
+cargo run --release -p simu -- demo             # one flight per drone
+cargo run --release -p simu -- scenarios        # model flights and failures, at 400 Hz and 8 kHz
+cargo run --release -p simu -- campagne 2000    # random flights
 ```
 
 ## Defects found and fixed
@@ -17,10 +17,10 @@ is covered by [`tests/gyro_bias.rs`](tests/gyro_bias.rs). A campaign with a fail
 
 Known limits of the tilt estimate are listed in the [kernel README](../vol/README.md).
 
-## Ce que valent les résultats
-- La physique est comparée au modèle Python sur des traces enregistrées (`reference/`). Écart maximal : 5e-13.
-- Les paramètres des drones viennent des interfaces de `partage/`. Un test échoue s'ils ne sont plus à jour. Pour les régénérer : `python3 -B software/simu/reference/generer_params.py --ecrire`.
-- Bruit, vibrations et dispersions sont des hypothèses sévères, pas des mesures.
-- Non simulés : rafales (le vent est constant), effet de sol, batterie qui faiblit, moteur perdu.
+## What the results are worth
+- Physics is compared to the Python model on recorded traces (`reference/`). Maximum difference: 5e-13.
+- The drone parameters come from the interfaces in `partage/`. A test fails if they are no longer up to date. To regenerate them: `python3 -B software/simu/reference/generer_params.py --ecrire`.
+- Noise, vibrations and spreads are severe hypotheses, not measurements.
+- Not simulated: gusts (wind is constant), ground effect, weakening battery, lost motor.
 
-Un vol réussi ici ne prouve pas qu'un vrai vol est sûr.
+A successful flight here does not prove that a real flight is safe.

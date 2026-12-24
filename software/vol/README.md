@@ -1,42 +1,42 @@
-# Vol
-Le noyau Rust stabilise les deux drones simulés.
-Il filtre le gyroscope et estime les angles en simple précision.
-Le pilote garde la priorité sur l’aide automatique.
-Seuls les humains peuvent essayer le matériel, d’abord sans hélices.
+# Flight
+The Rust kernel stabilizes the two simulated drones.
+It filters the gyroscope and estimates the angles in single precision.
+The pilot keeps priority over the automatic help.
+Only humans can try the hardware, first without propellers.
 
-## Rejeu à 400 Hz
+## Replay at 400 Hz
 
-Le noyau utilise `no_std`, sans allocation ni pilote matériel.
-`gyro.rs` applique sur chaque axe un coupe-bande fixe (Q = 2) au premier
-mode du châssis puis un passe-bas PT1 à 90 Hz.
-`attitude.rs` additionne les incréments avec compensation de Kahan.
-Le vol transforme les vitesses du corps en dérivées des angles ZYX au
-point milieu, à 400 ou 500 Hz. Près de la verticale, si le cosinus du tangage
-passe sous 0,0001 en valeur absolue, la conversion échoue et le vol s’arrête.
-`cascade.rs` limite les intégrales et mélange les commandes Quad-X.
+The kernel uses `no_std`, with no allocation and no hardware driver.
+`gyro.rs` applies a fixed notch filter on each axis (Q = 2) at the first
+mode of the chassis, then a 90 Hz PT1 low-pass filter.
+`attitude.rs` sums the increments with Kahan compensation.
+The flight turns the body speeds into ZYX angle derivatives at the
+midpoint, at 400 or 500 Hz. Near vertical, if the cosine of the pitch
+falls below 0.0001 in absolute value, the conversion fails and the flight stops.
+`cascade.rs` limits the integrals and mixes the Quad-X commands.
 
-- `guard.rs` exige une radio et une IMU valides et des gaz au plus à 0,05
-  au démarrage. La première trame reste sous contrôle radio.
-- L’IA ne commande aucun moteur. Elle exige une demande explicite, des
-  manches neutres et une consigne active, finie et âgée de 0 à 200 ms.
-  Sinon la radio saine reprend la main. Limites IA de ±0,25 rad en
-  inclinaison, ±1 rad/s en lacet et 0,15 à 0,75 pour les gaz.
-- Une radio perdue, future, invalide, hors gaz [0, 1] ou de plus de 500 ms
-  déclenche une descente simulée aux gaz du profil puis la coupure après 3 s.
-- En marche, une IMU invalide, un dépassement de 35 rad/s ou 160 m/s²
-  par axe ou 50 ms de gyro identique provoquent l’arrêt immédiat.
-  Un capteur immobile quantifié peut aussi le déclencher. Après arrêt
-  ou coupure, le pilote doit désarmer avec une IMU saine.
+- `guard.rs` requires a valid radio and IMU and a throttle of at most 0.05
+  at start. The first frame stays under radio control.
+- The AI does not command any motor. It requires an explicit request, neutral
+  sticks and an active setpoint, finite and aged 0 to 200 ms.
+  Otherwise a healthy radio takes over. AI limits are ±0.25 rad in
+  tilt, ±1 rad/s in yaw and 0.15 to 0.75 for the throttle.
+- A lost, future, invalid radio, outside throttle [0, 1] or older than 500 ms
+  triggers a simulated descent at the profile throttle, then the cut after 3 s.
+- While running, an invalid IMU, an overrun of 35 rad/s or 160 m/s²
+  per axis or 50 ms of identical gyro cause an immediate stop.
+  A still sensor with rounded values can also trigger it. After a stop
+  or a cut, the pilot must disarm with a healthy IMU.
 
-Le retard admissible de 2,5 ms correspond à un tour à 400 Hz et au
-plus petit retard supplémentaire testé stable en simulation. C’est une
-hypothèse pour une panne brève. Un top en avance, une date IMU future,
-régressive ou modifiée à date égale, un âge IMU ou un retard supplémentaire
-au-delà de cette limite verrouillent l’arrêt. Sans appel, le logiciel ne
-peut pas couper avant le retour de la boucle. Un chien de garde matériel reste à étudier.
-Le PID, les délais de sécurité et l’intégration utilisent le temps écoulé.
-Une IMU inchangée conserve sa date. Le signal est maintenu entre observations
-et la correction d’accélération ne compte chaque date qu’une fois.
+The allowed delay of 2.5 ms matches one loop at 400 Hz and the
+smallest extra delay tested as stable in simulation. It is an
+assumption for a brief fault. An early tick, a future IMU date,
+an IMU date that goes back, IMU values that change under the same date, an IMU age or an extra delay
+beyond this limit lock the stop. Without a call, the software cannot
+cut before the loop returns. A hardware watchdog still needs study.
+The PID, the safety delays and the integration use the elapsed time.
+An unchanged IMU keeps its date. The signal is held between observations
+and the acceleration correction counts each date only once.
 
 ## Tilt and gyro bias
 
@@ -54,14 +54,14 @@ With a bias of 0.01 rad/s on roll and pitch, the true tilt stays under 1.5 deg, 
   (0.2 m/s² looks like 1.2 deg on each axis), and any slow tilt if there is no drag at all.
   Position or speed measurements would be needed, for example optical flow.
 
-## Banc indépendant à 1 kHz
+## Independent bench at 1 kHz
 
-Axes avant, gauche, haut. Le premier pas fixe le drone, la bande et le
-suivi éventuel du régime mécanique. Le gyro et le régime doivent dater
-du pas courant. La radio reste valable 50 ms. Tout défaut termine le test.
-Une nouvelle instance est nécessaire pour recommencer ou changer de drone.
-Le banc ne détecte pas un capteur figé qui renouvelle son horodatage.
+Axes forward, left, up. The first step fixes the drone, the band and the
+possible tracking of the motor speed. The gyro and the motor speed must date
+from the current step. The radio stays valid for 50 ms. Any fault ends the test.
+A new instance is needed to start again or change drone.
+The bench does not detect a stuck sensor that renews its timestamp.
 
-`frames.rs` vérifie hors ligne 14 voies i-BUS et les mots aller DShot
-de deux octets avec inversion explicite de la somme. Aucun étalonnage,
-décodage du régime ESC ou comportement de panne en vol n’est validé.
+`frames.rs` checks offline 14 i-BUS channels and the DShot forward
+words of two bytes with an explicit inversion of the sum. No calibration,
+ESC speed decoding or in-flight fault behavior is validated.
