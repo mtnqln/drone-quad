@@ -1,5 +1,5 @@
-# Statut châssis
-**Fait :** v2.1 conçue, tranchée, contrôlée par calcul. Attache commune pour les modules, exemples caméra et étage pour puce IA.
-**En cours :** ESC 4 en 1 et contrôleur empilés au centre, place vérifiée par calcul (demande 0008). Encombrement réel du kit à confirmer par l'électronique.
-**Prochaine étape :** imprimer dans l'ordre donné par `COMPTE_RENDU.md`, peser et mesurer les pièces, passer les valeurs de l'interface en `mesure`.
-**À savoir :** la pile ESC + contrôleur prend le centre, une Pi va sur l'étage. Le châssis ne tient pas une chute de 0.5 m. Demande 0003 vers software, répondue (filtre moteur).
+# Chassis status
+**Done:** v2.1 designed, sliced, and checked by calculation. Shared mount for modules, camera and upper deck examples for an AI chip.
+**In progress:** 4-in-1 ESC and flight controller stacked in the center, space checked by calculation (request 0008). Real kit size to be confirmed by electronics.
+**Next step:** print in the order given in `COMPTE_RENDU.md`, weigh and measure the parts, and change the interface values to `mesure`.
+**Good to know:** the ESC + flight controller stack takes the center, so a Pi goes on the upper deck. The chassis does not survive a 0.5 m drop. Request 0003 to software, answered (motor filter).
