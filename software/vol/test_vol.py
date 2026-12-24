@@ -164,6 +164,8 @@ class TestFiltres(unittest.TestCase):
         self.assertAlmostEqual(filtre.freq_centrale_hz, 120.0, places=6)
         with self.assertRaises(ValueError):
             filtre.regler_frequence(float("nan"))
+        with self.assertRaises(ValueError):
+            FiltreCoupeBandeDynamique(float("nan"), self.fs_hz)
 
 
 class TestSuperviseurSecurite(unittest.TestCase):
@@ -656,6 +658,9 @@ class TestBetaflightV1(unittest.TestCase):
 
         sans_ibus = "\n".join(l for l in texte.splitlines() if "IBUS" not in l)
         self.assertTrue(len(valider_config_betaflight_v1(sans_ibus, self.specs)) > 0)
+
+        sans_dyn_notch = "\n".join(l for l in texte.splitlines() if "dyn_notch_min_hz" not in l)
+        self.assertTrue(len(valider_config_betaflight_v1(sans_dyn_notch, self.specs)) > 0)
 
 
 if __name__ == "__main__":

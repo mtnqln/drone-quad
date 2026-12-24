@@ -1,7 +1,7 @@
 # IA embarquée et diagnostic hors-ligne (`software/ia/`)
 
 ## Statut V1 (demande 0002)
-Conformément à `partage/demandes/0002-architecture-de-calcul.md` et `partage/interfaces/software.yaml` (v0.2.0) :
+Conformément à `partage/demandes/0002-architecture-de-calcul.md` et `partage/interfaces/software.yaml` (v0.3.0) :
 - **Aucune IA active sur le contrôleur de vol V1** (`ia.ordinateurs = 0`, `ia.fonctions = []`, `specs.ia_active_v1 = False`).
 - La stabilisation V1 tourne sur un contrôleur de vol dédié (hypothèse `SpeedyBee F405 V5` / `Betaflight`), sans ordinateur compagnon.
 - Les modules de ce dossier servent en V1 à la **simulation logicielle**, aux **tests d'injection de pannes** et au **diagnostic hors-ligne des journaux de vol**, tout en préparant proprement l'architecture V2.
@@ -25,7 +25,7 @@ Le vol doit rester sûr si l'IA s'arrête, se fige ou se trompe :
 
 ## Feuille de route V2 et prérequis avant toute carte compagnon
 Toute activation d'une IA embarquée en V2 imposera préalablement :
-1. **Demande à la partie `chassis`** (`partage/interfaces/chassis.yaml`) : la plaque haute n'accepte actuellement qu'une seule carte au centre (`chassis.carte.cartes_acceptees` et `motif_controleur_vol` au même emplacement). L'ajout d'une carte compagnon (ex. Raspberry Pi) nécessite un second support, la vérification de la masse totale/centrage et la réévaluation du premier mode de vibration.
+1. **Coordination avec la partie `chassis`** (`partage/interfaces/chassis.yaml` v2.1.0) : l'étage modulaire (`chassis.modules.cartes_etage` et `chassis.modules.camera`) prévoit déjà l'ajout d'une seconde carte (Raspberry Pi 4/5 ou Jetson Orin Nano) et d'une caméra dans la limite de masse (`masse_max_centre` / `masse_max_avant`). Toute activation V2 devra vérifier le bilan masse/centrage et le décalage du premier mode vibratoire.
 2. **Demande à la partie `electronique`** (`partage/interfaces/electronique.yaml`) : alimentation 5 V dédiée (le BEC 5 V du FC F405 V5 est donné à `1.5 A` en hypothèse, insuffisant pour un ordinateur compagnon), bus de communication dédié FC $\leftrightarrow$ compagnon (UART/MSP ou MAVLink), bilan autonomie sur batterie 3S (`11.1 V`, `>= 2200 mAh`), et intégration des capteurs haut niveau nécessaires (altimètre/LiDAR, flux optique ou caméra).
 3. **Mise à jour de `partage/interfaces/software.yaml`** : publier `ia.ordinateurs`, `ia.fonctions`, `ia.puissance_calcul_requise` et `ia.capteurs_requis` avant tout achat ou fabrication.
 4. **Validation progressive** : simulation complète avec pannes IA $\rightarrow$ essais au banc sans hélices $\rightarrow$ essais en vol supervisés par un humain.

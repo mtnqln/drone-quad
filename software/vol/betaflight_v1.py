@@ -176,6 +176,17 @@ def valider_config_betaflight_v1(texte: str, specs: ModeleSpecs | None = None) -
         except ValueError:
             erreurs.append(f"gyro_notch1_cutoff invalide : '{notch_cut_val}'")
 
+    dyn_min = _extraire_parametre_set(texte, "dyn_notch_min_hz")
+    dyn_max = _extraire_parametre_set(texte, "dyn_notch_max_hz")
+    if dyn_min is None or dyn_max is None:
+        erreurs.append("Filtre coupe-bande dynamique manquant ('dyn_notch_min_hz'/'dyn_notch_max_hz', demande 0003)")
+    else:
+        try:
+            if int(dyn_min) > 63 or int(dyn_max) < 80:
+                erreurs.append(f"Plage dyn_notch [{dyn_min}, {dyn_max}] Hz ne couvre pas 63-80 Hz")
+        except ValueError:
+            erreurs.append("Paramètres dyn_notch_min_hz/dyn_notch_max_hz invalides")
+
     fs_delay = _extraire_parametre_set(texte, "failsafe_delay")
     fs_proc = _extraire_parametre_set(texte, "failsafe_procedure")
     if fs_delay is None:
