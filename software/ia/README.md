@@ -3,7 +3,7 @@
 ## Statut V1 (demande 0002)
 Conformément à `partage/demandes/0002-architecture-de-calcul.md` et `partage/interfaces/software.yaml` (v1.0.0) :
 - **Aucune IA active sur le contrôleur de vol V1** (`ia.ordinateurs = 0`, `ia.fonctions = []`, `specs.ia_active_v1 = False`).
-- La stabilisation V1 est prévue sur un contrôleur de vol dédié (hypothèse `SpeedyBee F405 V5`, portage Rust à étudier), sans ordinateur compagnon.
+- La stabilisation V1 est prévue sur un contrôleur de vol dédié (modèle dans `partage/interfaces/electronique.yaml`), sans ordinateur compagnon.
 - Les modules de ce dossier servent en V1 à la **simulation logicielle**, aux **tests d'injection de pannes** et au **diagnostic hors-ligne des journaux de vol**, tout en préparant proprement l'architecture V2.
 
 ## Contrat et séparation stricte (`software/AGENTS.md`)
