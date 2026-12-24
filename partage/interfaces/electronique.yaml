@@ -1,38 +1,50 @@
-# Ce que la partie électronique garantit aux autres. Seule la partie électronique modifie ce fichier.
-# Composants proposés, rien de validé ni d'acheté : ne rien fabriquer sur une valeur "hypothese".
+# Propositions d’après les relevés locaux d’agy, sans nouvelle vérification.
 partie: electronique
-version: 0.2.0
+version: 1.0.0
 maj: 2026-12-24
-resume: Aucun composant acheté. Composants proposés dans electronique/ACHATS.md, à valider.
+resume: Grand drone, voir electronique/grand-drone/ACHATS.md. Montage et cible Rust à confirmer.
 specs:
   moteur:
-    modele: {valeur: "A2212 1000KV", unite: "-", statut: hypothese, source: "electronique/ACHATS.md", note: "proposé"}
+    modele: {valeur: "A2212 1000KV", unite: "-", statut: hypothese, source: "electronique/grand-drone/ACHATS.md", note: "proposé"}
     diametre: {valeur: 27.5, unite: mm, statut: hypothese, source: "fiches A2212 1000KV"}
     entraxes_fixation: {valeur: [16, 19], unite: mm, statut: hypothese, source: "fiches A2212 1000KV"}
     masse: {valeur: 52, unite: g, statut: hypothese, source: "fiches A2212 1000KV", note: "l'unité, x4"}
     poussee_max: {valeur: 800, unite: g, statut: hypothese, source: "fiches vendeurs, 1045 en 3S", note: "l'unité, à mesurer au banc"}
-    profondeur_filetage: {valeur: null, unite: mm, statut: a_definir, source: "", note: "demande 0001"}
+    profondeur_filetage: {valeur: null, unite: mm, statut: a_definir, source: "demande 0001", note: "demande 0001"}
   helice:
     diametre: {valeur: 254, unite: mm, statut: hypothese, source: "1045"}
-    masse_totale: {valeur: 52, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md", note: "les 4, adaptateurs compris"}
+    masse_totale: {valeur: 52, unite: g, statut: hypothese, source: "chassis/grand-drone/VERIFICATION.md", note: "les 4, adaptateurs compris"}
   esc:
-    modele: {valeur: "30A BLHeli_S 2-4S", unite: "-", statut: hypothese, source: "electronique/ACHATS.md", note: "proposé"}
-    dimensions_LxlxH: {valeur: [45, 24, 11], unite: mm, statut: hypothese, source: "fiches vendeurs ESC 30A", note: "varie selon le vendeur"}
-    masse_totale: {valeur: 100, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md", note: "les 4"}
-    protocole: {valeur: "DShot", unite: "-", statut: hypothese, source: "firmware BLHeli_S"}
-    courant_continu: {valeur: 30, unite: A, statut: hypothese, source: "electronique/ACHATS.md", note: "par ESC"}
+    modele: {valeur: GEPRC TAKER BLS 50A 4 en 1, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "BLHeli_S, EFM8BB21"}
+    position: {valeur: centre, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Fixation commune au contrôleur, M3 30,5 × 30,5 mm"}
+    dimensions_LxlxH: {valeur: null, unite: "mm", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Le contrôle de spec.py concerne le bras. Encombrement central inconnu. Demande 0008 pour les deux cartes et les 12 fils moteurs à rallonger."}
+    masse_totale: {valeur: 100, unite: "g", statut: hypothese, source: "chassis/grand-drone/VERIFICATION.md", note: "Budget historique des quatre ESC sur bras, masse centrale à peser"}
+    protocole: {valeur: DShot, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "DShot300/600 sur quatre sorties. Retour de régime après installation de Bluejay G_H_30."}
+    courant_continu: {valeur: 50, unite: "A", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Par voie, conditions à vérifier"}
+    regime: {valeur: électrique, unite: "eRPM", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Conversion mécanique selon les paires de pôles à confirmer"}
+    cadence_regime: {valeur: null, unite: "Hz", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "À mesurer avec Bluejay"}
   batterie:
     tension_nominale: {valeur: 11.1, unite: V, statut: exigence, source: "demande utilisateur", note: "minimum, 3S"}
     capacite_min: {valeur: 2200, unite: mAh, statut: exigence, source: "demande utilisateur"}
-    dimensions_LxlxH: {valeur: [104.3, 33.5, 23.4], unite: mm, statut: hypothese, source: "https://www.flashrc.com/fr/batteries-de-propulsion-avions-rc/25816-batterie-black-lithium-3s-111v-2200mah-45c-prise-xt60-a2pro.html"}
-    masse: {valeur: 173, unite: g, statut: hypothese, source: "https://www.flashrc.com/fr/batteries-de-propulsion-avions-rc/25816-batterie-black-lithium-3s-111v-2200mah-45c-prise-xt60-a2pro.html"}
+    modele: {valeur: EMEPOVGY 3S 2200 mAh 50C XT60, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-grand-drone.md"}
+    dimensions_LxlxH: {valeur: [105, 32.2, 23.5], unite: "mm", statut: hypothese, source: "electronique/releves/2026-12-24-grand-drone.md"}
+    masse: {valeur: 170, unite: "g", statut: hypothese, source: "electronique/releves/2026-12-24-grand-drone.md"}
   calcul:
-    controleur_vol: {valeur: "SpeedyBee F405 V5", unite: "-", statut: hypothese, source: "electronique/ACHATS.md", note: "proposé, dépend de la demande 0002"}
-    ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: "", note: "demande 0002"}
-    centrale_inertielle: {valeur: "intégrée au contrôleur de vol", unite: "-", statut: hypothese, source: "electronique/ACHATS.md", note: "proposé"}
-    recepteur_radio: {valeur: "FlySky FS-iA6B", unite: "-", statut: hypothese, source: "electronique/ACHATS.md", note: "proposé, iBus"}
-    fixation_controleur: {valeur: [30.5, 30.5], unite: mm, statut: hypothese, source: "fiches F405 30x30", note: "M3 sur silentblocs"}
-    courant_5V_max: {valeur: 1.5, unite: A, statut: hypothese, source: "https://oscarliang.com/speedybee-f405-v5/", note: "F405 V5 ; SpeedyBee annonce 2.5 A sur la version stack"}
-    bus_recepteur: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "FS-iA6B"}
+    controleur_vol: {valeur: GEPRC TAKER F405 BLS 50A, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "3–6S, sans baromètre selon le relevé"}
+    fixation_controleur: {valeur: [30.5, 30.5], unite: "mm", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "M3 sur silentblocs"}
+    ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: "software.yaml, ia.ordinateurs", note: "Aucun prévu en V1"}
+    microcontroleur: {valeur: STM32F405RGT6, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    flash: {valeur: 1, unite: "Mo", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Capacité brute, budget Rust inconnu"}
+    ram: {valeur: 192, unite: "Ko", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "128 Ko accessibles au DMA et 64 Ko CCM hors DMA, budget Rust inconnu"}
+    centrale_inertielle: {valeur: ICM-42688-P, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    bus_imu: {valeur: SPI3, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    courant_5V_max: {valeur: 3, unite: "A", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Régulateur 5 V"}
+    recepteur_radio: {valeur: FlySky FS-iA6B, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Récepteur transférable entre drones"}
+    bus_recepteur: {valeur: i-BUS sur UART, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "6 UART annoncés, vérifier les conflits avec les sorties moteurs"}
+    uart_recepteur: {valeur: null, unite: "-", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "RX non inversé à identifier"}
+    brochage: {valeur: GEPRCF405, unite: "-", statut: hypothese, source: "https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h", note: "Lien du relevé agy, révision à confirmer"}
+    sorties_moteurs: {valeur: [PA8, PA9, PA10, PC8], unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Ordre M1 à M4 à vérifier sur carte"}
+    adc_tension: {valeur: PC1, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "VBAT, calibre inconnu"}
+    adc_courant: {valeur: PC0, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Échelle annoncée 179, calibre et étalonnage à confirmer"}
   divers:
-    masse_cablage_et_cartes: {valeur: 151, unite: g, statut: hypothese, source: "chassis/VERIFICATION.md"}
+    masse_cablage_et_cartes: {valeur: 151, unite: g, statut: hypothese, source: "chassis/grand-drone/VERIFICATION.md", note: "Budget initial à revoir avec les rallonges"}

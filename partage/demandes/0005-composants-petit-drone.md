@@ -19,3 +19,8 @@ Contraintes principales : moteur en 16x19 M3 (pas 12x12 M2), contrôleur et ESC 
 Points à confirmer avant tout achat : entraxe et profondeur de filetage des moteurs, poussée réelle en 3S.
 
 ## Réponse
+Petit drone, [panier proposé](../../electronique/petit-drone/ACHATS.md) et [interface](../interfaces/petit-drone/electronique.yaml) du 24 décembre 2026.
+Hélices 127 mm, GEPRC 4 en 1 au centre sur M3 30,5 × 30,5 mm, batterie 75 × 34 × 22 mm de 105 g.
+Le [matériel commun](../../electronique/grand-drone/ACHATS.md#détail-et-matériel-commun) inclut le récepteur à déplacer.
+Moteurs encore à choisir. Aucun 2205 M3 16 × 19 mm trouvé en stock FR/UE dans le relevé d’agy.
+Confirmer entraxes, circlip, filetage et poussée réelle en 3S (objectif du châssis de 410 g par moteur).
