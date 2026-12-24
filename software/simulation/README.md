@@ -1,40 +1,40 @@
 # Simulation
-Le modèle simule les deux drones à six degrés de liberté.
-Le rejeu Python décrit ci-dessous est archivé. Le [rejeu Rust](../simu/tests/rejeu.rs) assure désormais les contrôles de sécurité.
-Seules les commandes Rust font avancer le modèle.
-Lancer `./software/drone test` depuis la racine.
+The model simulates both drones with six degrees of freedom.
+The Python replay described below is archived. The [Rust replay](../simu/tests/rejeu.rs) now does the safety checks.
+Only the Rust commands move the model forward.
+Run `./software/drone test` from the root.
 
-## Ancien rejeu à 400 Hz, résultats historiques
+## Old replay at 400 Hz, historical results
 
-`modele.py` utilise RK4, des quaternions, un retard moteur et un sol.
-Les masses, poussées, inerties et vibrations sont estimées ou calculées.
-Pour le grand drone, `specs.py` lit 68 Hz dans `vibrations.premier_mode`
-et 63 à 77 Hz dans `vibrations.plage_premier_mode` du châssis.
-Le petit utilise 45 Hz et les facteurs de son profil.
+`modele.py` uses RK4, quaternions, a motor delay and a ground.
+The masses, thrust, inertias and vibrations are estimated or calculated.
+For the large drone, `specs.py` reads 68 Hz in `vibrations.premier_mode`
+and 63 to 77 Hz in `vibrations.plage_premier_mode` of the chassis.
+The small one uses 45 Hz and the factors of its profile.
 
-- Les graines 201 à 203 croisent cinq fréquences par drone. Roulis et
-  tangage doivent rester sous 0,05 rad en valeur absolue les 500 dernières ms.
-- Les graines 210 à 216 injectent à 0,4 s une perte radio durable ou
-  temporaire, une radio invalide, un gyro figé, un pic ou une IMU non finie.
-  La graine 220 teste l’aide, la reprise pilote, la péremption, NaN et le retrait.
-- État et source doivent coïncider à chaque pas. Le mixage tolère 2e-6
-  par sortie normalisée et le gyro filtré 2e-6 rad/s par axe.
-  Lors du pic persistant de 80 rad/s, Python continue d’intégrer après
-  l’arrêt. Rust doit conserver les angles et couper les moteurs.
-- Sur 19 040 pas par drone, le seuil de 6e-8 rad couvre le maximum mesuré
-  de 4,60e-8 rad plus environ un pas de f32 à l’inclinaison initiale de 0,15 rad.
-  Le maximum du grand est de 2,69e-8 rad.
-- Sur 30 min sans correction, à [0,001, −0,001, 1] rad/s, la compensation
-  réduit l’erreur maximale de 0,0411 à 0,0000904 rad face aux angles théoriques.
+- Seeds 201 to 203 cross five frequencies per drone. Roll and
+  pitch must stay below 0.05 rad in absolute value for the last 500 ms.
+- Seeds 210 to 216 inject at 0.4 s a lasting or temporary radio loss,
+  an invalid radio, a frozen gyro, a spike or a non-finite IMU.
+  Seed 220 tests the assistance, pilot takeover, expiry, NaN and removal.
+- State and source must match at every step. The mixing tolerates 2e-6
+  per normalized output and the filtered gyro 2e-6 rad/s per axis.
+  During the persistent spike of 80 rad/s, Python keeps integrating after
+  the stop. Rust must keep the angles and cut the motors.
+- Over 19 040 steps per drone, the threshold of 6e-8 rad covers the measured
+  maximum of 4.60e-8 rad plus about one f32 step at the initial tilt of 0.15 rad.
+  The maximum for the large drone is 2.69e-8 rad.
+- Over 30 min without correction, at [0.001, −0.001, 1] rad/s, the compensation
+  reduces the maximum error from 0.0411 to 0.0000904 rad against the theoretical angles.
 
-## Banc Rust à 1 kHz
+## Rust bench at 1 kHz
 
-Le modèle suit la vitesse par Euler à 1 ms. Deux paliers de 4 s imposent
-[1, −0,5, 0,25] puis [−1, 0,5, 0] rad/s. Sur leurs 500 dernières ms,
-l’erreur doit rester sous 0,01 rad/s. Les tests croisent cinq gains
-de 6 à 14 et les fréquences entières de 63 à 80 Hz pour le grand.
-Horloge irrégulière, gyro périmé, NaN ou régime manquant arrêtent le banc
-dès le défaut à 1 001 ms. La radio expire à 1 051 ms après 50 ms de validité.
+The model follows the speed with Euler at 1 ms. Two 4 s plateaus set
+[1, −0.5, 0.25] then [−1, 0.5, 0] rad/s. Over their last 500 ms,
+the error must stay below 0.01 rad/s. The tests cross five gains
+from 6 to 14 and the integer frequencies from 63 to 80 Hz for the large drone.
+An irregular clock, an expired gyro, NaN or a missing motor speed stop the bench
+at the fault at 1 001 ms. The radio expires at 1 051 ms after 50 ms of validity.
 
-Ces simulations ne valident ni la charge du STM32 ni la sécurité en vol.
-Les essais réels sont réservés aux humains, d’abord au banc sans hélices.
+These simulations do not validate either the STM32 load or flight safety.
+Real tests are reserved for humans, first on the bench without propellers.

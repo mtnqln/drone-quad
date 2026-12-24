@@ -1,6 +1,6 @@
 # Software
 
-Depuis la racine, avec Rust, Cargo, Python 3 et PyYAML, lancer hors ligne
+From the root, with Rust, Cargo, Python 3 and PyYAML, run offline
 
 ```sh
 ./software/drone test
@@ -9,23 +9,22 @@ Depuis la racine, avec Rust, Cargo, Python 3 et PyYAML, lancer hors ligne
 python3 -B -m software.simulation.scenarios petit-drone
 ```
 
-Sans nom, la démo utilise `grand-drone`. Le rejeu Rust couvre les deux drones. La commande `test`
-vérifie les deux drones. En Python, utiliser `charger_specs(drone="petit-drone")`.
+Without a name, the demo uses `grand-drone`. The Rust replay covers both drones. The `test` command checks both drones. In Python, use `charger_specs(drone="petit-drone")`.
 
-Les [interfaces](../partage/interfaces/) fournissent les masses, la poussée,
-les dimensions et les vibrations. Les profils [grand](grand-drone/profil.yaml)
-et [petit](petit-drone/profil.yaml) précisent les hypothèses d’inertie et les
-essais. Les délais radio et IA restent communs.
+The [interfaces](../partage/interfaces/) provide the masses, the thrust,
+the dimensions and the vibrations. The [grand](grand-drone/profil.yaml)
+and [petit](petit-drone/profil.yaml) profiles give the inertia assumptions and the
+tests. The radio and AI delays stay common.
 
-Le [simulateur Rust](simu/README.md) est la référence de vol des deux drones
-depuis la [décision 0005](../partage/decisions/0005-reference-rust.md).
-Les essais incluent le [rejeu historique](simu/tests/rejeu.rs) à 400 Hz.
-Python reste utilisé pour vérifier les interfaces, la physique et les anciens modules.
+The [Rust simulator](simu/README.md) is the flight reference for both drones
+since [decision 0005](../partage/decisions/0005-reference-rust.md).
+The tests include the [historical replay](simu/tests/rejeu.rs) at 400 Hz.
+Python is still used to check the interfaces, the physics and the old modules.
 
-Le petit est prévu pour l’intérieur sans GPS, avec un contrôleur, un gyroscope
-et un accéléromètre. Aucune IA embarquée en V1. En simulation, l’IA propose
-des consignes et le pilote garde la priorité. Aucun matériel validé pour le vol.
+The small one is planned for indoor use without GPS, with a controller, a gyroscope
+and an accelerometer. No embedded AI in V1. In simulation, the AI proposes
+commands and the pilot keeps priority. No hardware is validated for flight.
 
-Le [port IA](port/README.md) reçoit les commandes d'une future IA, dans n'importe quel langage.
+The [AI port](port/README.md) receives commands from a future AI, in any programming language.
 
 The [drivers](drivers/README.md) read the radio and the sensor, arm, and write the motor frames. Tested on PC only.

@@ -1,25 +1,25 @@
-# Statut software
+# Software status
 
-**Fait** — Simulation et rejeu Rust et banc de filtrage pour les deux
-drones. Le noyau Rust en f32 filtre le gyro et estime l’attitude.
-Gaz de descente par profil, intégration couplée, suivi du régime élargi et retard borné.
+**Done** — Rust simulation and replay and filtering bench for both
+drones. The Rust kernel in f32 filters the gyro and estimates attitude.
+Descent throttle by profile, coupled integration, widened motor speed tracking and bounded delay.
 The kernel learns the roll and pitch gyro bias from the air drag ([details](vol/README.md)).
-Les âges sont en microsecondes et la dérive est testée sur 30 min. Les tests couvrent
-les seuils, la reprise radio et le changement de drone. Lancer `./software/drone test` pour tout vérifier.
+Ages are in microseconds and drift is tested over 30 min. The tests cover
+thresholds, radio recovery and drone change. Run `./software/drone test` to check everything.
 
-**En cours** — Confirmer les hypothèses du [simulateur](simu/README.md).
-Carte, IMU et ESC à confirmer pour le grand (demandes 0004
-et 0006). Pour le petit, le modèle suppose un corps central à l’échelle
-et une carte ESC centrale. La poussée et le régime restent estimés.
+**In progress** — Confirm the assumptions of the [simulator](simu/README.md).
+Board, IMU and ESC to confirm for the large drone (requests 0004
+and 0006). For the small drone, the model assumes a scaled central body
+and a central ESC board. Thrust and motor speed remain estimates.
 
-**Prochaine étape** — Measure the drag used by the tilt estimate. Confirmer le matériel et les bus, mesurer les vibrations
-et la charge de calcul, puis rejouer les traces. Aucun portage matériel validé.
+**Next step** — Measure the drag used by the tilt estimate. Confirm the hardware and buses, measure vibrations
+and the compute load, then replay the traces. No hardware port is validated.
 
-**Port IA des deux drones** — ABI 1.0 et tests dans [port](port/README.md).
-Sur 40 000 pas à 8 kHz avec perte radio, aucun écart avec le vol direct.
-Aucune acceptation sur un million d’octets xorshift32 (13, 17, 5), graine 42.
-En attente du choix du transport et de la gestion des sessions après redémarrage.
-Prochain contrôle sur banc sans hélices, mesurer les délais de réception et les cycles.
+**AI port of both drones** — ABI 1.0 and tests in [port](port/README.md).
+Over 40 000 steps at 8 kHz with radio loss, no difference with direct flight.
+No acceptance on one million bytes xorshift32 (13, 17, 5), seed 42.
+Waiting for the choice of transport and session management after restart.
+Next check on the bench without propellers, measure reception delays and cycles.
 
 **Drivers without a board (issue 27, part 1)** — i-BUS, ICM-42688-P, DShot and arming are in [drivers](drivers/README.md).
 Both simulated drones fly through them at 400 and 8000 Hz. All settings are assumptions.

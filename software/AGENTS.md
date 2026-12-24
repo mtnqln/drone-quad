@@ -1,8 +1,8 @@
-# Partie software
-Applique d'abord les règles de `../AGENTS.md`.
+# Software part
+First apply the rules in `../AGENTS.md`.
 
-- **`vol/`** : stabilisation, pilotage, sécurités. **`simulation/`** : modèle du drone et essais virtuels. **`ia/`** : fonctions embarquées ajoutées par-dessus.
-- **Point de départ :** `python3 ../outils/spec.py get chassis` et `get electronique` donnent masses, géométrie, vibrations et matériel. Le code lit ces valeurs ou cite leur nom, il ne les recopie pas sans source.
-- **Séparation :** le vol doit rester sûr si l'IA s'arrête ou se trompe. L'IA envoie des consignes, elle ne commande pas les moteurs.
-- **Ordre des essais :** simulation, puis banc sans hélices, puis vol par un humain.
-- **À publier dans l'interface :** puissance de calcul, capteurs, bus et fréquences nécessaires.
+- **`vol/`**: stabilization, piloting, safety. **`simulation/`**: drone model and virtual tests. **`ia/`**: embedded functions added on top.
+- **Starting point:** `python3 ../outils/spec.py get chassis` and `get electronique` give masses, geometry, vibrations and hardware. The code reads these values or cites their name. It does not copy them without a source.
+- **Separation:** flight must stay safe if the AI stops or makes a mistake. The AI sends commands to the kernel. It does not control the motors.
+- **Order of tests:** simulation, then bench without propellers, then flight by a human.
+- **To publish in the interface:** computing power, sensors, buses and required frequencies.
