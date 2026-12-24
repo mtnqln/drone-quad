@@ -44,6 +44,7 @@ Status words: `mesure`, `calcule`, `exigence`, `hypothese`, `a_definir`. A resul
 | print.bed_xy | Each part and plate fits within 225 mm on X and Y. | 225 / 225 | mm | exigence | print |
 | print.bed_z | Each part fits within 280 mm Z. | 280 / 280 | mm | exigence | print |
 | print.nozzle_diameter | Profile uses a 0.4 mm nozzle. | 0.4 / 0.4 | mm | exigence | print |
+| print.min_wall_thickness | No vertical wall thinner than the nozzle. | 0.4 / 0.4 | mm | calcule | print |
 | print.max_overhang_angle | No overhang steeper than 45° off the bed, except small hole tops. | 45 / 45 | deg | calcule | print |
 | print.max_overhang_area | Overhang area steeper than 45° stays below 60 mm2 per part. | 60 / 60 | mm2 | calcule | print |
 | print.max_flow | Extrude at no more than 12 mm3/s. | 12 / 12 | mm3/s | calcule | print |

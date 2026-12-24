@@ -208,6 +208,17 @@ limits:
       - file: chassis/AGENTS.md
         section: Fixed constraints
     proof: print
+  - id: print.min_wall_thickness
+    group: print
+    rule: "No vertical wall shall be thinner than the nozzle."
+    value: {grand-drone: 0.4, petit-drone: 0.4}
+    comparison: ">="
+    unit: mm
+    status: calcule
+    source:
+      - file: chassis/AGENTS.md
+        section: Fixed constraints
+    proof: print
   - id: print.max_overhang_angle
     group: print
     rule: "Print without supports, with no overhang steeper than 45° off the bed except small horizontal hole tops."

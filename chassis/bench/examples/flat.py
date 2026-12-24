@@ -1,7 +1,7 @@
 """Simple flat frame, one part. good.py passes, each bad_*.py has one defect. Also a short example of an adapter.
 As a script, it is the build step: flat.py '{"motor":[80,80]}' writes plateau_1.stl and mods.json."""
 import json,math,sys
-BASE=dict(motor=[80,80],bay=42,floating=False,hollow=False)
+BASE=dict(motor=[80,80],bay=42,floating=False,hollow=False,thin=False)
 T,POST,HOLE=4.0,18.0,3.4      # plate thickness, height of the 4 screw columns, module holes
 POSTS=[(x,y) for x in(-35,35) for y in(-35,35)]
 def frame(c):
@@ -17,6 +17,7 @@ def frame(c):
             for r in(8,9.5):
                 for a in(0,180) if r==9.5 else (0,90,180,270): w=w.cut(cq.Workplane('XY').center(x+r*math.cos(math.radians(a)),y+r*math.sin(math.radians(a))).circle(1.75).extrude(T))
     if c['floating']: w=w.union(cq.Workplane('XY',origin=(0,38,12)).rect(7,7).extrude(3))
+    if c['thin']: w=w.union(cq.Workplane('XY',origin=(0,42,T)).rect(30,.3).extrude(8))
     return w
 def adapter(**change):
     """All the names that an adapter must define."""

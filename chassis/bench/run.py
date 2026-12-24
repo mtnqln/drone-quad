@@ -22,12 +22,12 @@ COMMON={
  'fit':dict(cmd=[BENCH/'test_fit.py'],limits=['clearance.interference_volume','clearance.propeller_diameter','clearance.esc_stack_envelope','assembly.battery_envelopes',
     'assembly.motor_hole_patterns','assembly.motor_max_diameter','assembly.motor_screw_engagement_min','assembly.motor_screw_engagement_max','modules.hole_pattern','modules.front_cog_x','strength.material_around_module_holes']),
  'mass':dict(cmd=[BENCH/'test_mass.py'],limits=['mass.thrust_to_weight'],after='gcode'),
+ 'print':dict(cmd=[BENCH/'print/test_print.py'],limits=['print.min_wall_thickness'],after='gcode'),
 }
 # Tests still to write. The issue replaces its line here by a line in COMMON.
 PENDING={
  'strength':dict(issue='#97',limits=['strength.min_safety_factor','landing.design_load_factor','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass','assembly.frame_screw_torque','assembly.motor_screw_torque']),
  'vibration':dict(issue='#98',limits=['vibration.min_mode_separation']),
- 'print':dict(issue='#99',limits=[],what='thin walls and risk of lifting corners'),
 }
 
 def run(cmd,out,log,timeout,env):
@@ -135,6 +135,8 @@ def markdown(r):
     t=[f'# {verdict(r)}',f'Design: `{r["design"]}`, limits of `{r["drone"]}`, {r["checks"]} checks in {r["seconds"]:.0f} s. Calculation only: nothing is printed or measured.','']
     if r['failures']: t+=['## Reasons']+[f'- **{f["test"]}**: {f["name"]}: {f["detail"]}'+(f' (`{f["limit"]}`)' if f.get('limit') else '') for f in r['failures']]+['']
     t+=['## Limits','| Limit | Result | Detail |','|---|---|---|']+[f'| {l["id"]} | {l["state"]} | {cell(l["why"])} |' for l in r['limits']]
+    info=[x for x in r['results'] if x['ok'] is None and not x.get('limit')]
+    if info: t+=['','## Information (not judged)']+[f'- {x["name"]}: {x["detail"]}' for x in info]
     if r['pending_tests']: t+=['','## Tests not written yet']+[f'- {p["test"]} ({p["issue"]}): {p["what"]}' for p in r['pending_tests']]
     return '\n'.join(t)+'\n'
 def main():

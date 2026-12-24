@@ -12,6 +12,17 @@ It installs the CAD tools if needed, builds, runs the tests in parallel (6 CPUs 
 - **INCOMPLETE:** some limits are *not judged*: no value yet (`a_definir`), test not written yet, or only a real test can prove them. The report lists them all.
 - All limits come from [`limits.yaml`](limits.yaml). Never change one to make a design pass.
 
+## Print checks (issue 99)
+| Check | Where |
+|---|---|
+| closed solid (watertight), lies on the bed, bed size, overhangs | `test_parts.py` |
+| nozzle, flow, temperatures, floating islands, solid screw columns | `../commun/test_gcode.py` |
+| thin walls, time and filament per plate, lifting corners | `print/test_print.py` |
+
+- A wall thinner than the nozzle (`print.min_wall_thickness`) rejects the design. Walls are searched in horizontal slices every 1 mm: thin floors, details lower than 1 mm and outlines under 2 mm are not seen.
+- Time and filament come from the slicer. The lifting score (0 to 4: long, sharp corners, small contact, narrow brim) is an estimate that never rejects. Both are under *Information* in `report.md`.
+- Tests: `python3 chassis/bench/print/unit.py`.
+
 ## Add an architecture
 Write an `adapter.py` in its folder. Short example: [`examples/flat.py`](examples/flat.py). Real ones: [large](../grand-drone/adapter.py), [small](../petit-drone/adapter.py).
 
@@ -28,4 +39,4 @@ Drone position: z up, +X to the front, millimetres and grams.
 
 ## Add a test
 1. Write a script that uses `Report` of `common.py`: `measure(limit id, value, name)` for a number, `check(name, yes or no)` for the rest, `done()` at the end.
-2. Add it to `COMMON` in [`run.py`](run.py) with the limits it proves, and remove its line from `PENDING`. Waiting today: strength (#97), vibration (#98), thin walls and lifting corners (#99).
+2. Add it to `COMMON` in [`run.py`](run.py) with the limits it proves, and remove its line from `PENDING`. Waiting today: strength (#97), vibration (#98).
