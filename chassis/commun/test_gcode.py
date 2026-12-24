@@ -1,12 +1,12 @@
-"""Controles du gcode, un test du banc (chassis/bench/run.py). Usage: test_gcode.py plateau_1.gcode [...]
-Limites de la machine, ilots imprimes dans le vide, densite des colonnes de vis. Limites lues dans limits.yaml."""
+"""Gcode checks, one test of the bench (chassis/bench/run.py). Usage: test_gcode.py plateau_1.gcode [...]
+Machine limits, islands printed in mid-air, screw column density. Limits read from limits.yaml."""
 import sys,json,re,pathlib,numpy as np
 from scipy import ndimage
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'bench'))
 from common import Report,current
 PAS=.2;A_FIL=np.pi*1.75**2/4
 def lire(f):
-    """Segments (x0,y0,x1,y1,z,e,F) + temperatures. E relatif (M83)."""
+    """Segments (x0,y0,x1,y1,z,e,F) + temperatures. Relative E (M83)."""
     p=dict(X=0.,Y=0.,Z=0.,F=1500.);S=[];temp=[];typ=''
     for l in open(f):
         if l.startswith(';TYPE:'): typ=l[6:].strip()
@@ -17,12 +17,12 @@ def lire(f):
         S.append((p['X'],p['Y'],q['X'],q['Y'],q['Z'],d.get('E',0),q['F'],typ!='Custom'));p=q
     return np.array(S),temp
 def points(S,pas):
-    """Echantillonne les extrusions: x,y et volume par point."""
+    """Samples extrusions: x, y and volume per point."""
     L=np.hypot(S[:,2]-S[:,0],S[:,3]-S[:,1]);n=np.maximum(1,np.ceil(L/pas)).astype(int);i=np.repeat(np.arange(len(S)),n)
     t=(np.arange(len(i))-np.repeat(np.cumsum(n)-n,n)+.5)/n[i]
     return S[i,0]+t*(S[i,2]-S[i,0]),S[i,1]+t*(S[i,3]-S[i,1]),S[i,5]*A_FIL/n[i]
 def controle(f,R,colonnes=None):
-    """colonnes: [(x,y,rayon,hauteur,rayon du trou)] a trouver pleines. None: celles de mods.json."""
+    """colonnes: [(x,y,radius,height,hole radius)] to find solid. None: those from mods.json."""
     S,temp=lire(f);nom=pathlib.Path(f).name;lit=R.limit('print.bed_xy');N=int(lit/PAS)
     xy=S[:,:4];R.check(f'{nom} X/Y inside the bed',xy.min()>=0 and xy.max()<=lit,f'{xy.min():.1f} to {xy.max():.1f} mm, limit 0 to {lit}','print.bed_xy')
     R.measure('print.bed_z',float(S[:,4].max()),f'{nom} highest Z')
@@ -30,7 +30,7 @@ def controle(f,R,colonnes=None):
     b=re.search(r'^; nozzle_diameter = ([\d.]+)',open(f).read(),re.M);R.measure('print.nozzle_diameter',float(b[1]),f'{nom} nozzle diameter')
     L=np.hypot(S[:,2]-S[:,0],S[:,3]-S[:,1]);P=S[(S[:,5]>0)&(L>0)&(S[:,7]>0)];L=np.hypot(P[:,2]-P[:,0],P[:,3]-P[:,1]);k=L>.5
     q=(P[k,5]*A_FIL/L[k]*P[k,6]/60).max();R.measure('print.max_flow',float(q),f'{nom} flow')
-    # ilots: composante d'une couche qui ne touche pas la couche d'avant (elargie de 0.4 mm)
+    # islands: component of a layer that does not touch the previous layer (dilated by 0.4 mm)
     prec=None;vide=[];rond=ndimage.generate_binary_structure(2,1)
     for z in np.unique(P[:,4]):
         x,y,_=points(P[P[:,4]==z],PAS/2);g=np.zeros((N,N),bool);g[np.clip((x/PAS).astype(int),0,N-1),np.clip((y/PAS).astype(int),0,N-1)]=1
@@ -39,7 +39,7 @@ def controle(f,R,colonnes=None):
             lab,n=ndimage.label(g);touche=np.unique(lab[prec&g]);vide+=[(round(float(z),1),i) for i in range(1,n+1) if i not in touche]
         prec=ndimage.binary_dilation(g,rond)
     R.measure('print.no_floating_islands',len(vide),f'{nom} islands in free air (z, number) {vide[:5] or str()}')
-    # colonnes pleines de mods.json qui portent un rayon de trou: matiere entre le trou et le bord de la colonne
+    # solid columns in mods.json that carry a hole radius: material between the hole and the column edge
     p=pathlib.Path(f);r=[]
     if colonnes is None: colonnes=json.loads((p.parent/'mods.json').read_text()).get(p.stem.split('_')[-1],[])
     for X,Y,rc,h,*t in colonnes:
