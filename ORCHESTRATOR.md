@@ -100,6 +100,25 @@ mistral() {  # empty folder, then brief: mistral build/orchestration/tiny "$(cat
 
 Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call a helper. Tell it to leave the easy parts in a list, `TODO for helper`, with a clear brief for each: the orchestrator gives them to DeepSeek.
 
+## An agent can be a small orchestrator
+An agent you start may split its own task and start subagents. Say it in the brief of every big task, and copy the rules below into it.
+
+| Tool | Subagents | Use |
+|---|---|---|
+| codex | yes, add `--subagents` to `codex exec` | independent parts, or a second look at its own work |
+| DeepSeek (`opencode`) | yes, tested: two at the same time | many similar files. Free, so use it a lot |
+| Claude Code | yes | independent parts, but this uses the orchestrator's quota |
+| agy (Gemini) | *not verified* | ask for it in the brief, it works alone if it cannot |
+| Mistral (`vibe`) | *not verified* | tiny tasks only, no need |
+
+1. **Split only independent parts**, with different files for each subagent. Otherwise work alone, it is faster.
+2. **3 subagents at most, one level only:** a subagent starts no other agent.
+3. They use the **same quota** as their parent. Under 30 % left, a paid agent works alone. The easy parts still go to the free helpers.
+4. The parent gives each one a full brief: files, expected result, check command, and every ban of its own brief.
+5. The parent stays responsible. It reads each result, runs the final tests alone, and gives one report that says who did what.
+6. Still one issue, one branch, one pull request. Subagents never commit, push or take a lock.
+7. Heavy builds: one `CARGO_TARGET_DIR` per subagent, never two campaigns at the same time.
+
 ## Launch an agent
 One worktree per task, in `.claude/worktrees/`. Briefs and reports go in `build/orchestration/`, ignored by Git.
 
@@ -108,7 +127,7 @@ git worktree add .claude/worktrees/NAME -b PART/TOPIC origin/main
 R=$PWD/build/orchestration
 
 # codex: writes in its worktree, without network or access to .git
-codex exec -s workspace-write -C .claude/worktrees/NAME -o $R/report.md - < $R/brief.txt
+codex exec --subagents -s workspace-write -C .claude/worktrees/NAME -o $R/report.md - < $R/brief.txt
 
 # agy: one task, or resuming a conversation. Always name the model.
 agy --mode auto --model gemini-helium-medium --new-project -p "$(cat $R/brief.txt)" > $R/report.md
