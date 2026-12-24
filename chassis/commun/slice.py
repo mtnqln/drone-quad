@@ -1,5 +1,5 @@
-"""Tranche les plateaux (PrusaSlicer 2.7.x). Usage, depuis build/: python3 slice.py 1 2 3 [-- --brim-width 5 ...]
-mods.json: {plateau: [[x,y,rayon,hauteur(,rayon du trou)],...]} = colonnes imprimees a 100 %."""
+"""Slices the plates (PrusaSlicer 2.7.x). Usage, from build/: python3 slice.py 1 2 3 [-- --brim-width 5 ...]
+mods.json: {plate: [[x,y,radius,height(,hole radius)],...]} = columns printed at 100% infill."""
 import os,sys,trimesh,json,zipfile,numpy as np,subprocess,re
 from multiprocessing import Pool
 import pathlib
@@ -41,8 +41,8 @@ def mk(i):
             X=d.get('X',X);Y=d.get('Y',Y)
             if d.get('E',0)>0 and('X' in d or 'Y' in d):
                 if typ!='Custom': x.append(X);y.append(Y)
-    txt.append(f'{i} bornes {min(x)} {max(x)} {min(y)} {max(y)}'); return '\n'.join(txt)
-A=sys.argv[1:];k=A.index('--') if '--' in A else len(A);OPT=A[k+1:]     # options PrusaSlicer apres --, prioritaires sur l'ini
+    txt.append(f'{i} bounds {min(x)} {max(x)} {min(y)} {max(y)}'); return '\n'.join(txt)
+A=sys.argv[1:];k=A.index('--') if '--' in A else len(A);OPT=A[k+1:]     # PrusaSlicer options after --, overriding the ini file
 if __name__=='__main__':
     with Pool(min(3,k)) as pool:
         for t in pool.imap(mk,map(int,A[:k])): print(t,flush=True)
