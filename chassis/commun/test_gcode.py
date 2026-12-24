@@ -1,8 +1,10 @@
-"""Controles du gcode. Usage, depuis build/: python3 test_gcode.py plateau_1.gcode [...]
-Limites de la machine, ilots imprimes dans le vide, densite des colonnes de vis."""
+"""Controles du gcode, un test du banc (chassis/bench/run.py). Usage: test_gcode.py plateau_1.gcode [...]
+Limites de la machine, ilots imprimes dans le vide, densite des colonnes de vis. Limites lues dans limits.yaml."""
 import sys,json,re,pathlib,numpy as np
 from scipy import ndimage
-PAS=.2;N=int(225/PAS);A_FIL=np.pi*1.75**2/4
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'bench'))
+from common import Report,current
+PAS=.2;A_FIL=np.pi*1.75**2/4
 def lire(f):
     """Segments (x0,y0,x1,y1,z,e,F) + temperatures. E relatif (M83)."""
     p=dict(X=0.,Y=0.,Z=0.,F=1500.);S=[];temp=[];typ=''
@@ -19,30 +21,33 @@ def points(S,pas):
     L=np.hypot(S[:,2]-S[:,0],S[:,3]-S[:,1]);n=np.maximum(1,np.ceil(L/pas)).astype(int);i=np.repeat(np.arange(len(S)),n)
     t=(np.arange(len(i))-np.repeat(np.cumsum(n)-n,n)+.5)/n[i]
     return S[i,0]+t*(S[i,2]-S[i,0]),S[i,1]+t*(S[i,3]-S[i,1]),S[i,5]*A_FIL/n[i]
-def controle(f):
-    S,temp=lire(f);ok=True
-    def chk(n,c,v):
-        nonlocal ok;ok&=bool(c);print('OK   ' if c else 'ECHEC',pathlib.Path(f).name,n,v)
-    xy=S[:,:4];chk('X/Y dans 0-225',xy.min()>=0 and xy.max()<=225,f'{xy.min():.1f} a {xy.max():.1f}')
-    chk('Z dans 0-280',S[:,4].max()<=280,f'max {S[:,4].max():.1f}')
-    chk('temperatures',max(t for c,t in temp if c in('M104','M109'))<=230 and max(t for c,t in temp if c in('M140','M190'))<=70,sorted(set(temp)))
+def controle(f,R,colonnes=None):
+    """colonnes: [(x,y,rayon,hauteur,rayon du trou)] a trouver pleines. None: celles de mods.json."""
+    S,temp=lire(f);nom=pathlib.Path(f).name;lit=R.limit('print.bed_xy');N=int(lit/PAS)
+    xy=S[:,:4];R.check(f'{nom} X/Y inside the bed',xy.min()>=0 and xy.max()<=lit,f'{xy.min():.1f} to {xy.max():.1f} mm, limit 0 to {lit}','print.bed_xy')
+    R.measure('print.bed_z',float(S[:,4].max()),f'{nom} highest Z')
+    R.measure('print.max_hotend_temperature',max(t for c,t in temp if c in('M104','M109')),f'{nom} nozzle temperature');R.measure('print.max_bed_temperature',max(t for c,t in temp if c in('M140','M190')),f'{nom} bed temperature')
+    b=re.search(r'^; nozzle_diameter = ([\d.]+)',open(f).read(),re.M);R.measure('print.nozzle_diameter',float(b[1]),f'{nom} nozzle diameter')
     L=np.hypot(S[:,2]-S[:,0],S[:,3]-S[:,1]);P=S[(S[:,5]>0)&(L>0)&(S[:,7]>0)];L=np.hypot(P[:,2]-P[:,0],P[:,3]-P[:,1]);k=L>.5
-    q=(P[k,5]*A_FIL/L[k]*P[k,6]/60).max();chk('debit <= 12 mm3/s',q<=12,f'{q:.1f}')
+    q=(P[k,5]*A_FIL/L[k]*P[k,6]/60).max();R.measure('print.max_flow',float(q),f'{nom} flow')
     # ilots: composante d'une couche qui ne touche pas la couche d'avant (elargie de 0.4 mm)
     prec=None;vide=[];rond=ndimage.generate_binary_structure(2,1)
     for z in np.unique(P[:,4]):
         x,y,_=points(P[P[:,4]==z],PAS/2);g=np.zeros((N,N),bool);g[np.clip((x/PAS).astype(int),0,N-1),np.clip((y/PAS).astype(int),0,N-1)]=1
         g=ndimage.binary_dilation(g,rond)
         if prec is not None:
-            lab,n=ndimage.label(g);touche=np.unique(lab[prec&g]);vide+=[(round(z,1),i) for i in range(1,n+1) if i not in touche]
+            lab,n=ndimage.label(g);touche=np.unique(lab[prec&g]);vide+=[(round(float(z),1),i) for i in range(1,n+1) if i not in touche]
         prec=ndimage.binary_dilation(g,rond)
-    chk('aucun ilot dans le vide',not vide,vide[:5])
+    R.measure('print.no_floating_islands',len(vide),f'{nom} islands in free air (z, number) {vide[:5] or str()}')
     # colonnes pleines de mods.json qui portent un rayon de trou: matiere entre le trou et le bord de la colonne
-    p=pathlib.Path(f);i=p.stem.split('_')[-1];r=[]
-    for X,Y,R,h,*t in json.loads((p.parent/'mods.json').read_text()).get(i,[]):
+    p=pathlib.Path(f);r=[]
+    if colonnes is None: colonnes=json.loads((p.parent/'mods.json').read_text()).get(p.stem.split('_')[-1],[])
+    for X,Y,rc,h,*t in colonnes:
         if not t: continue
         a=(1.2,h-1.2) if h<8 else (6.5,h-6.5);Q=P[(P[:,4]>a[0])&(P[:,4]<a[1])&(np.minimum(P[:,0],P[:,2])<X+9)&(np.maximum(P[:,0],P[:,2])>X-9)&(np.minimum(P[:,1],P[:,3])<Y+9)&(np.maximum(P[:,1],P[:,3])>Y-9)]
-        x,y,v=points(Q,.1);d=np.hypot(x-X,y-Y);r.append(v[(d>t[0])&(d<R)].sum()/(np.pi*(R**2-t[0]**2)*PAS*len(np.unique(Q[:,4]))))
-    if r: chk('colonnes de vis pleines (>= 85 %)',min(r)>=.85,f'{min(r):.0%} a {max(r):.0%}')
-    return ok
-if __name__=='__main__': sys.exit(not all([controle(f) for f in sys.argv[1:]]))
+        x,y,v=points(Q,.1);d=np.hypot(x-X,y-Y);r.append(v[(d>t[0])&(d<rc)].sum()/(np.pi*(rc**2-t[0]**2)*PAS*len(np.unique(Q[:,4]))))
+    if r: R.measure('strength.screw_column_fill',float(min(r))*100,f'{nom} solid screw columns, worst of {len(r)}')
+if __name__=='__main__':
+    R=Report();c=current().design().columns
+    for f in sys.argv[1:]: controle(f,R,None if c is None else c.get(int(pathlib.Path(f).stem.split('_')[-1]),[]))
+    sys.exit(R.done())

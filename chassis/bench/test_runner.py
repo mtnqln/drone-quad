@@ -1,0 +1,79 @@
+"""Tests of the bench itself: python3 chassis/bench/test_runner.py [-k example]
+Fake tests that crash, hang or lie, then real bad designs (examples/) that must be rejected for the right reason."""
+import os,subprocess,sys,tempfile,time,unittest
+from pathlib import Path
+from unittest import mock
+BENCH=Path(__file__).resolve().parent; sys.path.insert(0,str(BENCH))
+if __name__=='__main__' and not os.environ.get('BENCH_PYTHON'):
+    p=subprocess.run([str(BENCH.parent/'tools.sh'),'--path'],stdout=subprocess.PIPE,text=True,check=True).stdout.strip(); py=p.split(':')[0]+'/python3'
+    os.environ.update(PATH=p+':'+os.environ['PATH'],BENCH_PYTHON=py); os.execv(py,[py,'-B',*sys.argv])
+import run
+from common import load_limits,within
+
+HEAD='from common import Report\nR=Report()\n'
+GOOD=HEAD+"R.measure('print.max_flow',5,'flow')\nR.done()\n"
+BUILD="open('plateau_1.stl','w').write('x'); open('mods.json','w').write('{}')\n"
+ADAPTER="DRONE='petit-drone'\nBUILD=[['build.py']]\nPLATES={1:1}\ndef design(): pass\n"
+
+class Fake(unittest.TestCase):
+    """A design and tests made of a few lines, in a temporary folder of the project."""
+    def setUp(self):
+        base=BENCH/'build'; base.mkdir(exist_ok=True); t=tempfile.TemporaryDirectory(dir=base); self.addCleanup(t.cleanup); self.d=Path(t.name)
+        for f,s in(('adapter.py',ADAPTER),('build.py',BUILD),('plate.py',GOOD)): (self.d/f).write_text(s)
+    def go(self,test=GOOD,limits=('print.max_flow',),name='t.py',pending={},**k):
+        if test is not None: (self.d/'t.py').write_text(test)
+        with mock.patch.object(run,'PLATE',self.d/'plate.py'),mock.patch.object(run,'GCODE',['print.max_flow']):
+            return run.bench(self.d/'adapter.py',common={'t':dict(cmd=[self.d/name],limits=list(limits))},pending=pending,say=lambda s:None,**k)
+    def rejected(self,word,r):
+        self.assertFalse(r['accepted']); self.assertIn('REJECTED',run.verdict(r)); why=' ; '.join(f'{f["test"]} {f["name"]} {f["detail"]}' for f in r['failures']); self.assertIn(word,why); return why
+    def test_clean(self):
+        r=self.go(); self.assertTrue(r['accepted'],r['failures']); self.assertIn('ACCEPTED - INCOMPLETE',run.verdict(r)); self.assertTrue((self.d/'build/report.md').read_text().startswith('# ACCEPTED - INCOMPLETE'))
+    def test_exception(self): self.rejected('ValueError: boom',self.go(HEAD+"R.measure('print.max_flow',5,'flow')\nraise ValueError('boom')"))
+    def test_segfault(self): self.rejected('exit code -11',self.go(HEAD+"R.measure('print.max_flow',5,'flow')\nimport os; os.kill(os.getpid(),11)"))
+    def test_stops_early_with_code_0(self): self.rejected('t crash exit code 0',self.go(HEAD+"R.measure('print.max_flow',5,'flow')"))
+    def test_code_1_without_failed_check(self): self.rejected('without a failed check',self.go(GOOD+'raise SystemExit(1)'))
+    def test_no_result(self): self.rejected('empty test',self.go(HEAD+'R.done()',limits=()))
+    def test_unreadable_result(self): self.rejected('unreadable',self.go("import os; open(os.environ['BENCH_RESULT'],'w').write('{oops')"))
+    def test_missing(self): self.rejected('missing test',self.go(name='nothing.py'))
+    def test_timeout_kills_the_children(self):
+        s=time.time(); mark=self.d/'late'
+        child="import sys,time; time.sleep(4); open(sys.argv[1],'w')"
+        r=self.go(f"import subprocess,sys,time\nsubprocess.Popen([sys.executable,'-c',{child!r},{str(mark)!r}])\ntime.sleep(60)",timeout=2)
+        self.rejected('timeout stopped after 2 s',r); self.assertLess(time.time()-s,20); time.sleep(4); self.assertFalse(mark.exists())
+    def test_claimed_limit_without_result(self): self.rejected('no result for a limit print.bed_z',self.go(limits=('print.max_flow','print.bed_z')))
+    def test_unknown_limit(self): self.rejected('unknown limit',self.go(limits=('print.max_flow','print.typo')))
+    def test_over_the_limit(self): self.rejected('too fast',self.go(GOOD.replace("5,'flow'","99,'too fast'")))
+    def test_nan(self): self.rejected('flow nan',self.go(GOOD.replace('5,',"float('nan'),")))
+    def test_undefined_limit_is_never_a_pass(self):
+        r=self.go(HEAD+"R.measure('strength.min_safety_factor',99.0,'factor')\nR.done()",limits=['strength.min_safety_factor'])
+        l=next(l for l in r['limits'] if l['id']=='strength.min_safety_factor'); self.assertEqual(l['state'],'not judged'); self.assertIn('99',l['why']); self.assertIn(l['id'],r['not_judged'])
+    def test_pending_test_is_not_judged(self):
+        r=self.go(pending={'strength':dict(issue='#97',limits=['landing.design_load_factor'])})
+        self.assertIn('landing.design_load_factor',r['not_judged']); self.assertIn('strength (#97)',(self.d/'build/report.md').read_text())
+    def test_every_limit_has_a_line(self): self.assertEqual([l['id'] for l in self.go()['limits']],list(load_limits()))
+    def test_limits_come_from_the_file(self):
+        f=self.d/'limits.yaml'; t=(BENCH/'limits.yaml').read_text(); i=t.index('id: print.max_flow'); f.write_text(t[:i]+t[i:].replace('petit-drone: 12','petit-drone: 4',1))
+        self.rejected('limit <= 4',self.go(limits_file=f))
+    def test_broken_limits(self):
+        f=self.d/'limits.yaml'; f.write_text('version: 1\nlimits: []\n'); self.rejected('limits.yaml',self.go(limits_file=f))
+    def test_build_fails(self): (self.d/'build.py').write_text("raise RuntimeError('no CAD')"); self.rejected('no CAD',self.go())
+    def test_old_files_do_not_count(self):
+        self.go(); (self.d/'build.py').write_text(''); os.utime(self.d/'build/plateau_1.stl',(1,1)); os.utime(self.d/'build/mods.json',(1,1)); self.rejected('did not write',self.go())
+    def test_bad_adapters(self):
+        for text,word in(('DRONE=(','SyntaxError'),("DRONE='petit-drone'",'missing BUILD'),(ADAPTER.replace('petit-','other-'),'no limits for'),(ADAPTER.replace('{1:1}','{}'),'no print plate'),
+                         (ADAPTER+"TESTS={'t':dict(cmd=['t.py'],limits=[])}",'used by the bench'),('raise SystemExit(0)','SystemExit')):
+            with self.subTest(word): (self.d/'adapter.py').write_text(text); self.rejected(word,self.go())
+    def test_comparisons(self):
+        for v,c,l,ok in((12,'<=',12,1),(12.01,'<=',12,0),(2,'>=',2,1),(1.99,'>=',2,0),(70,'in',[70],1),(40,'in',[70],0),([1,2],'<=',[1,3],1),([1,4],'<=',[1,3],0),([1],'<=',[1,3],0),(float('inf'),'>=',2,0)):
+            self.assertEqual(within(v,c,l),bool(ok),(v,c,l))
+
+class Examples(unittest.TestCase):
+    """The whole bench on real shapes. The set of failed limits must be exactly the expected one."""
+    WANT=dict(good=set(),bad_too_large={'print.bed_xy'},bad_battery={'assembly.battery_envelopes'},bad_propellers={'clearance.interference_volume'},
+        bad_floating={'print.no_floating_islands'},bad_hollow_columns={'strength.screw_column_fill'})
+    def test_examples(self):
+        for n,want in self.WANT.items():
+            with self.subTest(n):
+                r=run.bench(BENCH/'examples'/f'{n}.py',say=lambda s:None); print(f'{n}: {run.verdict(r)}, {r["seconds"]:.0f} s:',r['failures'][0]['name']+', '+r['failures'][0]['detail'] if want and r['failures'] else '',file=sys.stderr)
+                self.assertEqual(r['accepted'],not want,r['failures']); self.assertEqual({l['id'] for l in r['limits'] if l['state']=='failed'},want)
+if __name__=='__main__': unittest.main()
