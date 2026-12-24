@@ -1,5 +1,7 @@
 # Software
 
+**Goal:** our own flight firmware in Rust, to replace Betaflight: safer, faster and simpler to use ([decision 0006](../partage/decisions/0006-own-flight-firmware.md)). Today it flies in simulation only.
+
 From the root, with Rust, Cargo, Python 3 and PyYAML, run offline
 
 ```sh
