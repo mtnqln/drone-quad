@@ -81,7 +81,8 @@ class Design:
     masses: dict                # {name: (g, status)} everything on board except battery, modules and printed frame
     motor: dict=None            # chosen motor: {diameter, pattern: [a,b], screw, head}: diameters of the motor, of its screws and of their heads
     columns: dict=None          # {plate: [(x,y,R,height,hole radius)]} columns that must be solid. None: those of mods.json
-    loads: dict=field(default_factory=dict)   # for strength (#97) and vibration (#98): {name: (value, unit, source)}
+    loads: dict=field(default_factory=dict)   # for strength and vibration (#98): {name: (value, unit, source)}
+    structure: dict=None        # for strength: where the loads act, see README.md
 
 NEEDED=('DRONE','BUILD','PLATES')
 def load_adapter(path):
