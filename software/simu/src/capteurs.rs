@@ -1,10 +1,10 @@
-//! IMU bruitée et vibrante, trame radio et pannes programmées, comme `capteurs.py`.
+//! Noisy and vibrating IMU, radio frame and scheduled failures, like `capteurs.py`.
 //!
-//! Ajout au Python : une raie facultative à la vitesse des rotors, coupée par défaut.
+//! Addition to Python: an optional line at the rotor speed, off by default.
 use crate::{alea::Alea, modele::Etat, params::ParamsDrone, V3};
 use std::f64::consts::TAU;
 
-/// Trame du pilote. Axes roulis (rad), tangage (rad), lacet (rad/s), gaz de 0 à 1.
+/// Pilot frame. Roll (rad), pitch (rad), yaw (rad/s) axes, throttle from 0 to 1.
 #[derive(Clone, Copy, Debug)]
 pub struct Radio {
     pub date_us: u64,
@@ -33,13 +33,13 @@ pub enum TypePanne {
     AccelInvalide,
 }
 
-/// Panne active de `debut_us` inclus à `fin_us` exclu.
+/// Active failure from `debut_us` inclusive to `fin_us` exclusive.
 #[derive(Clone, Copy, Debug)]
 pub struct Panne {
     pub genre: TypePanne,
     pub debut_us: u64,
     pub fin_us: u64,
-    /// Rad/s ajoutés par un pic, sur un axe ou sur les trois.
+    /// Rad/s added by a spike, on one axis or on all three.
     pub amplitude: f64,
     pub axe: Option<usize>,
 }
@@ -67,7 +67,7 @@ pub struct Injecteur {
 }
 
 impl Injecteur {
-    /// Au plus huit pannes ; une neuvième est une erreur d'écriture de l'essai.
+    /// At most eight failures; a ninth is a test writing error.
     pub fn new(pannes: &[Panne]) -> Self {
         assert!(pannes.len() <= 8, "huit pannes au plus");
         Self {
@@ -128,7 +128,7 @@ pub struct ConfigCapteurs {
     pub frequence_vibration_hz: f64,
     pub amplitude_gyro: f64,
     pub amplitude_accel: f64,
-    /// Écart type par échantillon.
+    /// Standard deviation per sample.
     pub bruit_gyro: f64,
     pub bruit_accel: f64,
     pub biais_gyro: V3,
@@ -136,7 +136,7 @@ pub struct ConfigCapteurs {
     pub ponderation_gyro: V3,
     pub ponderation_accel: V3,
     pub proportionnelle_poussee: bool,
-    /// Raie des rotors, en part des amplitudes ci-dessus. Hypothèse d'essai, 0 par défaut.
+    /// Rotor line, as a fraction of the amplitudes above. Test hypothesis, 0 by default.
     pub part_rotor: f64,
 }
 
@@ -162,7 +162,7 @@ impl ConfigCapteurs {
 pub struct Capteurs {
     config: ConfigCapteurs,
     poids_n: f64,
-    /// (sinus, cosinus) des phases : trois axes de gyro, puis trois d'accéléromètre.
+    /// (sine, cosine) of the phases: three gyro axes, then three accelerometer.
     phases: [[(f64, f64); 3]; 2],
 }
 
@@ -177,7 +177,7 @@ impl Capteurs {
     pub fn phases(alea: &mut Alea) -> [V3; 2] {
         [(); 2].map(|_| [(); 3].map(|_| alea.entre(0.0, TAU)))
     }
-    /// `bruit` : tirages gaussiens réduits. `rotor` : angle des rotors en radians.
+    /// `bruit`: standard Gaussian draws. `rotor`: rotor angle in radians.
     pub fn mesurer(&self, t_s: f64, e: &Etat, force: V3, rotor: f64, bruit: &[V3; 2]) -> Imu {
         let c = &self.config;
         let echelle = if c.proportionnelle_poussee {
@@ -185,7 +185,7 @@ impl Capteurs {
         } else {
             1.0
         };
-        // sin(a + phase) développé : un seul couple sinus-cosinus pour les six axes.
+        // sin(a + phase) expanded: a single sine-cosine pair for the six axes.
         let (mut s, mut co) = (TAU * c.frequence_vibration_hz * t_s).sin_cos();
         if c.part_rotor > 0.0 {
             let (sr, cr) = rotor.sin_cos();

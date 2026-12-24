@@ -1,11 +1,11 @@
-//! Ce que le simulateur attend d'un pilote automatique, et le noyau de vol derrière ce trait.
+//! What the simulator expects from an autopilot, and the flight kernel behind that trait.
 use crate::{params::ParamsDrone, V3, V4};
 use controle::{
     guard::{self, Request},
     Profil, Vol,
 };
 
-/// Demande du pilote ou de l'aide. Axes en rad, rad, rad/s ; gaz de 0 à 1.
+/// Command from the pilot or the helper. Axes in rad, rad, rad/s; throttle from 0 to 1.
 #[derive(Clone, Copy, Debug)]
 pub struct Consigne {
     pub age_us: i64,
@@ -20,7 +20,7 @@ pub struct Mesures {
     pub imu_us: u64,
     pub gyro: V3,
     pub accel: V3,
-    /// Régime mécanique en tr/min, daté du pas courant.
+    /// Mechanical motor speed in rpm, dated at the current step.
     pub regime: Option<f64>,
     pub aide_demandee: bool,
 }
@@ -36,7 +36,7 @@ pub enum Mode {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sortie {
-    /// Commandes de M1 à M4, de 0 à 1.
+    /// Commands for M1 to M4, from 0 to 1.
     pub moteurs: V4,
     pub angles: V3,
     pub mode: Mode,
@@ -44,12 +44,12 @@ pub struct Sortie {
     pub regime_suivi: bool,
 }
 
-/// Appelé une fois par tour de boucle, à période fixe.
+/// Called once per loop iteration, at a fixed period.
 pub trait Controleur {
     fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie;
 }
 
-/// Essais en boucle ouverte : toujours les mêmes commandes.
+/// Open-loop test flights: always the same commands.
 pub struct Fixe(pub V4);
 
 impl Controleur for Fixe {
@@ -64,11 +64,11 @@ impl Controleur for Fixe {
     }
 }
 
-/// Le noyau embarqué (`software/vol`), en f32, à `F` tours par seconde.
+/// The embedded kernel (`software/vol`), in f32, at `F` iterations per second.
 pub struct Noyau<const F: u32>(Vol<F>);
 
-/// Le régime varie comme la racine de la poussée. Plage de gaz de l'aide.
-/// On désactive le suivi si la plage franchit Nyquist.
+/// Motor speed varies like the square root of the thrust. Throttle range of the helper.
+/// Tracking is disabled if the range crosses Nyquist.
 pub fn bande_regime(p: &ParamsDrone, hz: u32) -> Option<[f32; 2]> {
     let [a, b] = p.rotation_stationnaire_hz;
     let eq = p.commande_equilibre();

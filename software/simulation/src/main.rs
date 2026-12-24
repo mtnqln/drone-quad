@@ -2,7 +2,7 @@
 use controle::{notch::RpmNotch, Fault, Frame, Loop};
 use std::process::ExitCode;
 
-// Dernière trame radio à 1000 ms, les autres pannes démarrent à 1001 ms.
+// Last radio frame at 1000 ms, the other faults start at 1001 ms.
 const FAULTS: [(Fault, u64); 5] = [
     (Fault::Radio, 1051),
     (Fault::Gyro, 1001),

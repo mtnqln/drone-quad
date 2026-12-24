@@ -1,4 +1,4 @@
-//! Vols au hasard, tous rejouables par leur graine, répartis sur plusieurs fils.
+//! Random flights, all replayable by their seed, spread across several threads.
 use crate::{
     aide::{Aide, Genre},
     alea::{melanger, Alea},
@@ -15,34 +15,34 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-/// Ce qu'on retient d'un vol.
+/// What is kept from a flight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bilan {
     pub fin: Etat,
     pub mode: Mode,
-    /// Première date de descente, de coupure et d'arrêt.
+    /// First date of descent, cutoff and stop.
     pub descente_us: Option<u64>,
     pub coupure_us: Option<u64>,
     pub arret_us: Option<u64>,
-    /// Angle entre l'axe des hélices et la verticale (rad), en mode pilote.
+    /// Angle between propeller axis and vertical (rad), in pilot mode.
     pub inclinaison_max: f64,
-    /// Plus grand écart entre angles vrais et estimés, roulis et tangage (rad), en mode pilote.
+    /// Largest difference between true and estimated angles, roll and pitch (rad), in pilot mode.
     pub erreur_angle_max: f64,
-    /// Pendant la dernière seconde en mode pilote : rotation vraie efficace (rad/s, par axe),
-    /// variation efficace d'une commande moteur autour de la moyenne des quatre,
-    /// et part du temps où une commande touche 0 ou 1.
+    /// During the last second in pilot mode: RMS true rotation (rad/s, per axis),
+    /// RMS variation of a motor command around the mean of the four,
+    /// and share of time when a command touches 0 or 1.
     pub agitation: f64,
     pub ecart_moteurs: f64,
     pub saturation: f64,
     /// Time with a motor command at 0 or 1 during the whole piloted flight, throttle > 0.2 (s).
     pub saturated_s: f64,
     pub altitude_max: f64,
-    /// Hauteur gagnée pendant la descente sans radio (m). Devrait rester proche de zéro.
+    /// Height gained during the descent without radio (m). Should stay close to zero.
     pub montee_sans_radio: f64,
-    /// Vitesse verticale au premier contact après le décollage (m/s, négative).
+    /// Vertical speed at first contact after takeoff (m/s, negative).
     pub impact: Option<f64>,
     pub aide_suivie: bool,
-    /// Commande non nulle alors que le noyau dit être arrêté, coupé ou au repos.
+    /// Non-zero command while the kernel says it is stopped, cut off or at rest.
     pub moteurs_apres_arret: bool,
     pub commande_invalide: bool,
 }
@@ -105,7 +105,7 @@ pub fn observer(
         }
         if s.mode == Mode::Pilote && !t.avant.au_sol {
             cos_min = cos_min.min(t.avant.cos_inclinaison());
-            // Les angles vrais coûtent cher : une fois par milliseconde suffit.
+            // True angles are expensive: once per millisecond is enough.
             if k.is_multiple_of(milliseconde) {
                 let vrais = t.avant.angles();
                 for (vrai, estime) in vrais.iter().zip(s.angles).take(2) {
@@ -120,7 +120,7 @@ pub fn observer(
                 b.agitation += t.avant.omega.iter().map(|o| o * o).sum::<f64>() / 3.0;
                 b.ecart_moteurs +=
                     s.moteurs.iter().map(|m| (m - moyenne).powi(2)).sum::<f64>() / 4.0;
-                // Gaz presque coupés, toucher 0 vient du pilote et non d'une agitation.
+                // Throttle almost cut, touching 0 comes from the pilot and not from agitation.
                 if t.radio.gaz > 0.2 {
                     b.saturation += f64::from(s.moteurs.iter().any(|m| *m <= 0.0 || *m >= 1.0));
                 }
@@ -138,7 +138,7 @@ pub fn observer(
     Ok(b)
 }
 
-/// Fait voler le noyau. Cadences : 400, 1000, 2000, 4000 et 8000 Hz.
+/// Flies the kernel. Rates: 400, 1000, 2000, 4000 and 8000 Hz.
 pub fn voler(essai: &Essai, hz: u32, pilote: &Pilote, aide: Option<Aide>) -> Result<Bilan, Erreur> {
     fn lancer<const F: u32>(e: &Essai, p: &Pilote, aide: Option<Aide>) -> Result<Bilan, Erreur> {
         let mut noyau = Noyau::<F>::new(e.drone, e.depart.angles()).ok_or(Erreur::Parametre)?;
@@ -195,25 +195,25 @@ pub const INCIDENTS: [Incident; 16] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Echec {
-    /// Calcul impossible ou état infini.
+    /// Impossible calculation or infinite state.
     Calcul(Erreur),
     CommandeInvalide,
     MoteursApresArret,
-    /// Mode final ou date de réaction différents de ce que la panne impose.
+    /// Final mode or reaction date different from what the failure requires.
     MauvaiseReaction,
-    /// Plus de 60° d'inclinaison sous contrôle du pilote.
+    /// More than 60° tilt under pilot control.
     Bascule,
-    /// Le drone tourne encore à plus de 0,3 rad/s efficaces, manches au neutre.
+    /// The drone still turns at more than 0.3 rad/s RMS, sticks at neutral.
     Oscillation,
-    /// Manches au neutre, une commande touche 0 ou 1 plus d'un tour sur cinq.
+    /// Sticks at neutral, a command touches 0 or 1 more than one loop out of five.
     MoteursSatures,
-    /// Plus de 1 m gagné pendant la descente sans radio.
+    /// More than 1 m gained during the descent without radio.
     MonteeSansRadio,
-    /// Contact avec le sol sans panne qui l'explique.
+    /// Contact with the ground without a failure that explains it.
     Chute,
 }
 
-/// Un vol tiré au hasard, entièrement déterminé par sa graine et son drone.
+/// A randomly drawn flight, fully determined by its seed and its drone.
 pub struct Plan {
     pub essai: Essai,
     pub pilote: Pilote,
@@ -233,8 +233,8 @@ pub fn tirer(drone: &'static ParamsDrone, graine: u64) -> Plan {
     };
     let mut e = Essai::new(drone, depart, 7_000_000, melanger(graine));
 
-    // Dispersions choisies pour l'essai, pas mesurées : la plupart des paramètres
-    // physiques du projet sont encore des hypothèses.
+    // Variations chosen for the test flight, not measured: most of the project's
+    // physical parameters are still hypotheses.
     let p = &mut e.physique;
     p.masse *= a.entre(0.9, 1.1);
     p.inertie = p.inertie.map(|i| i * a.entre(0.8, 1.25));
@@ -349,7 +349,7 @@ pub fn draw_gusts(drone: &'static ParamsDrone, seed: u64) -> Plan {
 }
 
 impl Plan {
-    /// Compare le vol à ce que `software/vol` promet pour cet incident.
+    /// Compares the flight to what `software/vol` promises for this incident.
     pub fn juger(&self, b: &Result<Bilan, Erreur>, hz: u32) -> Option<Echec> {
         let b = match b {
             Ok(b) => b,
@@ -373,7 +373,7 @@ impl Plan {
             RadioLongue => {
                 entre(b.descente_us, t, t) && entre(b.coupure_us, t + 3_000_000, t + 3_000_000)
             }
-            // La dernière trame a jusqu'à 20 ms au début de la fenêtre, puis 500 ms de sursis.
+            // The last frame has up to 20 ms at the start of the window, then 500 ms of grace.
             RadioMuette => {
                 entre(b.descente_us, t + 480_000, t + 500_000)
                     && entre(b.coupure_us, t + 3_480_000, t + 3_500_000)
@@ -397,7 +397,7 @@ impl Plan {
             if b.saturation > 0.2 {
                 return Some(Echec::MoteursSatures);
             }
-            // Une descente peut poser le drone ; le pilote le fait ensuite repartir.
+            // A descent can land the drone; the pilot then makes it take off again.
             if b.impact.is_some() && b.descente_us.is_none() {
                 return Some(Echec::Chute);
             }
@@ -414,9 +414,9 @@ pub struct Resultat {
     pub echec: Option<Echec>,
 }
 
-/// Graine du vol `i` : elle suffit à le rejouer avec `jouer`.
+/// Seed of flight `i`: it is enough to replay it with `jouer`.
 pub fn graine_du_vol(base: u64, i: u64) -> u64 {
-    // 32 bits pour rester facile à recopier.
+    // 32 bits to stay easy to copy.
     melanger(base ^ melanger(i)) >> 32
 }
 
@@ -438,7 +438,7 @@ fn play(plan: Plan, hz: u32, graine: u64) -> Resultat {
     }
 }
 
-/// Résultats dans l'ordre des vols, identiques quel que soit le nombre de fils.
+/// Results in flight order, identical whatever the number of threads.
 pub fn campagne(
     drone: &'static ParamsDrone,
     hz: u32,
@@ -485,8 +485,8 @@ pub fn campaign(
     tous.into_iter().map(|(_, r)| r).collect()
 }
 
-/// Quatre vols supplémentaires sans modifier le tirage des graines historiques.
-/// À 1 s, suspendre les tops ou tenir la dernière IMU, jusqu'à la limite puis au-delà.
+/// Four additional flights without changing the draw of historical seeds.
+/// At 1 s, suspend the ticks or hold the last IMU, up to the limit and then beyond.
 pub fn incidents_temps(p: &'static ParamsDrone, hz: u32) -> bool {
     use crate::controleur::{Consigne, Mesures, Sortie};
     struct Retard<C> {

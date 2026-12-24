@@ -9,8 +9,8 @@ use simu::{
     pilote::Pilote,
 };
 
-/// Un type `Copy` ne peut pas posséder de mémoire allouée : la compilation prouve que la
-/// boucle n'en transporte pas. Le noyau, `no_std` sans `alloc`, ne peut pas en demander.
+/// A `Copy` type cannot own allocated memory: the build proves that the
+/// loop carries none. The kernel, `no_std` without `alloc`, cannot request any.
 #[test]
 fn boucle_sans_allocation() {
     fn copiable<T: Copy>() {}
@@ -23,8 +23,8 @@ fn boucle_sans_allocation() {
     copiable::<simu::aide::Aide>();
 }
 
-/// La commande reste constante pendant un tour. On joue une seconde de commandes agitées,
-/// avec le pas de la boucle à 400 Hz puis avec un pas vingt fois plus fin (8 kHz).
+/// The command stays constant during a loop. We run one second of jittered commands,
+/// with the loop step at 400 Hz then with a step twenty times finer (8 kHz).
 #[test]
 fn pas_de_la_physique_suffisant() {
     for p in TOUS {
@@ -52,7 +52,7 @@ fn pas_de_la_physique_suffisant() {
         let (gros, fin) = (finir(1), finir(20));
         let e = ecart(gros, fin);
         println!("{} : {:.1e} m, {:.1e} rad", p.nom, e[0], e[1]);
-        // Bien en dessous du bruit des capteurs (0,004 rad/s et 0,05 m/s²).
+        // Well below sensor noise (0.004 rad/s and 0.05 m/s²).
         assert!(e[0] < 1e-5 && e[1] < 1e-5, "{e:?}");
     }
 }
@@ -70,7 +70,7 @@ fn chute_libre_et_vitesse_limite() {
         d.pas([0.0; 4]).unwrap();
     }
     assert!((d.etat().position[2] - (100.0 - 0.5 * 9.81)).abs() < 1e-9);
-    // Puis il se pose sans traverser le sol, et n'en repart qu'avec assez de poussée.
+    // Then it lands without crossing the ground, and only takes off again with enough thrust.
     for _ in 0..5000 {
         d.pas([0.0; 4]).unwrap();
     }
@@ -133,7 +133,7 @@ fn entrees_invalides_refusees() {
 #[test]
 fn retard_et_capteur_lent() {
     let p = TOUS[0];
-    // Commande maximale retardée de 10 tours : poussée nulle pendant 10 tours exactement.
+    // Maximum command delayed by 10 loops: zero thrust for exactly 10 loops.
     let mut essai = Essai::new(p, Etat::default(), 50_000, 1);
     essai.retard = 10;
     let pilote = Pilote::new(p, None);
@@ -163,7 +163,7 @@ fn raie_des_rotors_visible() {
     let p = TOUS[1];
     let mut essai = Essai::new(p, Etat::stationnaire(p, 2.0, [0.0; 3]), 1_000_000, 3);
     essai.capteurs = ConfigCapteurs {
-        // Le mode du châssis est éloigné : seule la raie à 200 Hz doit dominer.
+        // The chassis mode is far away: only the line at 200 Hz must dominate.
         ponderation_gyro: [1.0; 3],
         part_rotor: 3.0,
         ..essai.capteurs

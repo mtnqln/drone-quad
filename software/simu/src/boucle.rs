@@ -1,7 +1,7 @@
-//! Un vol : capteurs, radio, aide, contrôleur, puis physique. Rien n'est alloué.
+//! A flight: sensors, radio, assistance, controller, then physics. Nothing is allocated.
 //!
-//! La physique avance au pas du contrôleur : la commande est constante entre deux tours,
-//! et `tests/physique.rs` mesure que réduire encore ce pas ne change pas le vol.
+//! Physics advances at the controller step: the command is constant between two loops,
+//! and `tests/physique.rs` measures that reducing this step further does not change the flight.
 use crate::{
     aide::{Aide, ConsigneAide, Telemetrie},
     alea::Alea,
@@ -25,17 +25,17 @@ pub struct Essai {
     pub depart: Etat,
     pub graine: u64,
     pub duree_us: u64,
-    /// Une trame radio et une consigne d'aide toutes les `periode_us`, au moins une par pas.
+    /// One radio frame and one assist setpoint every `periode_us`, at least one per step.
     pub periode_us: u64,
-    /// Fenêtre sans nouvelle trame : la dernière reçue vieillit.
+    /// Window without a new frame: the last received one ages.
     pub radio_muette: Option<(u64, u64)>,
-    /// Lectures de l'IMU par seconde, au plus une par tour. La valeur est tenue entre deux.
+    /// IMU reads per second, at most one per loop. The value is held between two.
     pub imu_hz: u32,
-    /// Tours entre le calcul d'une commande et son effet, au plus `RETARD_MAX`.
+    /// Loops between the computation of a command and its effect, at most `RETARD_MAX`.
     pub retard: usize,
-    /// Régime des hélices en stationnaire. Il suit la racine de la poussée totale.
+    /// Motor speed of the propellers in hover. It follows the square root of the total thrust.
     pub rotor_hz: f64,
-    /// Fenêtre où le régime n'est pas mesuré.
+    /// Window where the motor speed is not measured.
     pub regime_perdu: Option<(u64, u64)>,
     /// Random wind added to the constant one.
     pub gusts: Option<Gusts>,
@@ -66,7 +66,7 @@ impl Essai {
     }
 }
 
-/// Un tour de boucle. `avant` est l'état mesuré, `apres` celui obtenu avec `commandes`.
+/// A loop. `avant` is the measured state, `apres` the one obtained with `commandes`.
 pub struct Tour<'a> {
     pub t_us: u64,
     pub avant: &'a Etat,
@@ -80,7 +80,7 @@ fn dans(fenetre: Option<(u64, u64)>, t: u64) -> bool {
     fenetre.is_some_and(|(a, b)| (a..b).contains(&t))
 }
 
-/// Joue l'essai à `hz` tours par seconde et montre chaque tour à `observer`.
+/// Plays the test flight at `hz` loops per second and shows each loop to `observer`.
 pub fn simuler(
     essai: &Essai,
     hz: u32,
@@ -89,7 +89,7 @@ pub fn simuler(
     mut aide: Option<Aide>,
     mut observer: impl FnMut(&Tour),
 ) -> Result<Etat, Erreur> {
-    // Les dates entières doivent tomber juste.
+    // The integer dates must land exactly.
     if hz == 0
         || !1_000_000u32.is_multiple_of(hz)
         || essai.retard > RETARD_MAX
@@ -168,7 +168,7 @@ pub fn simuler(
             ),
         };
         brute = Some(lue);
-        // Une panne injectée peut modifier la sortie entre deux acquisitions.
+        // An injected failure can modify the output between two acquisitions.
         let imu = injecteur.imu(lue, t_us);
         if k.is_multiple_of(diviseur_imu) || precedente != Some(imu) {
             date_imu = t_us;

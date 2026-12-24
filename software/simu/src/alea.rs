@@ -1,11 +1,11 @@
-//! Hasard à graine : xoshiro256++ initialisé par SplitMix64. Même suite sur toute machine.
+//! Seeded randomness: xoshiro256++ initialised by SplitMix64. Same sequence on every machine.
 use crate::V3;
 use std::f64::consts::TAU;
 
 #[derive(Clone, Copy)]
 pub struct Alea([u64; 4]);
 
-/// Mélange de 64 bits : donne aussi la graine du vol `i` d'une campagne.
+/// 64-bit mixing: also gives the seed of flight `i` of a campaign.
 pub fn melanger(x: u64) -> u64 {
     let z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -34,7 +34,7 @@ impl Alea {
         s[3] = s[3].rotate_left(45);
         r
     }
-    /// Uniforme dans [0, 1).
+    /// Uniform in [0, 1).
     pub fn unite(&mut self) -> f64 {
         (self.entier() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
     }
@@ -44,13 +44,13 @@ impl Alea {
     pub fn parmi(&mut self, n: usize) -> usize {
         (self.unite() * n as f64) as usize
     }
-    /// Deux tirages gaussiens réduits et indépendants (Box-Muller).
+    /// Two independent standard Gaussian draws (Box-Muller).
     fn paire(&mut self) -> (f64, f64) {
         let r = (-2.0 * (1.0 - self.unite()).ln()).sqrt();
         let (s, c) = (TAU * self.unite()).sin_cos();
         (r * c, r * s)
     }
-    /// Bruit réduit d'une mesure : trois axes de gyro puis trois d'accéléromètre.
+    /// Standard noise of a measurement: three gyro axes then three accelerometer axes.
     pub fn bruit(&mut self) -> [V3; 2] {
         let (a, b) = self.paire();
         let (c, d) = self.paire();
@@ -65,7 +65,7 @@ mod tests {
 
     #[test]
     fn suite_de_reference() {
-        // SplitMix64 : première sortie connue pour la graine 0.
+        // SplitMix64: first known output for seed 0.
         assert_eq!(melanger(0), 0xe220_a839_7b1d_cdaf);
         let (mut a, mut b, mut c) = (Alea::new(7), Alea::new(7), Alea::new(8));
         let suite = [(); 8].map(|_| a.entier());
@@ -86,7 +86,7 @@ mod tests {
                 q += x.powi(4) / (6 * n) as f64;
             }
         }
-        // Écarts types attendus : 0,0022 (moyenne), 0,0032 (variance), 0,009 (ordre 4).
+        // Expected standard deviations: 0.0022 (mean), 0.0032 (variance), 0.009 (order 4).
         assert!(m.iter().all(|x| x.abs() < 0.011), "{m:?}");
         assert!(v.iter().all(|x| (x - 1.0).abs() < 0.016), "{v:?}");
         assert!((q - 3.0).abs() < 0.045, "{q}");

@@ -1,5 +1,5 @@
-//! Marge de phase en roulis au stationnaire, par injection sinusoïdale.
-//! Pour une perturbation d ajoutée après le régulateur, L = -u / (d + u).
+//! Roll phase margin at hover, by sinusoidal injection.
+//! For a disturbance d added after the controller, L = -u / (d + u).
 use simu::{
     boucle::{simuler, Essai},
     controleur::*,

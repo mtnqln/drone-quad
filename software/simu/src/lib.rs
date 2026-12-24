@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
-//! Simulateur du drone, en f64. Aucun matériel connecté.
+//! Drone simulator, in f64. No hardware connected.
 //!
-//! `modele` (physique) et `capteurs` (IMU, radio, pannes) reproduisent le Python de
-//! `software/simulation/`, `aide` et `diagnostic` celui de `software/ia/`.
-//! `boucle` les relie à un `Controleur` sans allouer de mémoire pendant le vol.
-//! Repères : monde Est-Nord-Haut, corps avant-gauche-haut. Unités SI, dates en µs.
+//! `modele` (physics) and `capteurs` (IMU, radio, failures) reproduce the Python of
+//! `software/simulation/`, `aide` and `diagnostic` that of `software/ia/`.
+//! `boucle` links them to a `Controleur` without allocating memory during the flight.
+//! Frames: world East-North-Up, body forward-left-up. SI units, dates in µs.
 pub mod aide;
 pub mod alea;
 pub mod boucle;

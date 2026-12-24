@@ -1,5 +1,5 @@
-//! Pas simulés par seconde. Même vol que `stationnaire_equilibre` du Python, puis campagne.
-//! À comparer à `python3 -B software/simu/reference/vitesse.py`.
+//! Steps simulated per second. Same flight as Python's `stationnaire_equilibre`, then campaign.
+//! To compare with `python3 -B software/simu/reference/vitesse.py`.
 use simu::{
     boucle::{simuler, Essai},
     campagne::campagne,

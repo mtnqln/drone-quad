@@ -1,4 +1,4 @@
-//! Les sept scénarios physiques de `scenarios.py`, puis des vols avec le noyau.
+//! The seven physical scenarios of `scenarios.py`, then test flights with the kernel.
 use crate::{
     aide::{Aide, Genre},
     boucle::{simuler, Essai},
@@ -21,7 +21,7 @@ pub struct Scenario {
 
 const HZ: u32 = 400;
 
-/// Vol en boucle ouverte à 400 Hz, noté à chaque pas : état puis mesures.
+/// Open-loop flight at 400 Hz, recorded at each step: state then measurements.
 fn noter(essai: &Essai, commandes: V4) -> Result<Vec<Note>, Erreur> {
     let mut notes = Vec::new();
     let mut pilote = Pilote::new(essai.drone, None);
@@ -202,7 +202,7 @@ pub fn physiques(p: &'static ParamsDrone) -> Result<Vec<Scenario>, Erreur> {
     Ok(out)
 }
 
-/// Vols de référence du noyau, avec bruit et vibration du châssis.
+/// Reference test flights of the kernel, with noise and chassis vibration.
 pub fn noyau(p: &'static ParamsDrone, hz: u32) -> Result<Vec<Scenario>, Erreur> {
     let mut out = Vec::new();
     let mut essayer = |nom,
@@ -372,7 +372,7 @@ pub fn noyau(p: &'static ParamsDrone, hz: u32) -> Result<Vec<Scenario>, Erreur> 
             pilote.aide_us = Some((500_000, 1_500_000));
             a
         },
-        // L'aide demande 180° : le noyau la borne à 0,25 rad par axe.
+        // The helper demands 180°: the kernel clamps it to 0.25 rad per axis.
         &|b| b.mode == Mode::Pilote && b.aide_suivie && b.inclinaison_max < 0.7,
     )?;
     Ok(out)
