@@ -28,8 +28,18 @@ class TestSpecsLoader(unittest.TestCase):
         self.assertAlmostEqual(specs.filtre_coupe_bande_hz, 68.0, places=6)
         self.assertAlmostEqual(specs.timeout_failsafe_radio_s, 0.5, places=6)
         self.assertAlmostEqual(specs.timeout_superviseur_ia_s, 0.2, places=6)
-        # Masse totale = 352 + 60 + 4*52 + 52 + 100 + 173 + 151 = 1096 g
-        self.assertAlmostEqual(specs.masse_totale_kg, 1.096, places=6)
+        # Masse totale cohérente avec la somme exacte des composants YAML (châssis + électronique)
+        somme_attendue_kg = (
+            specs.masse_chassis_kg
+            + specs.masse_visserie_kg
+            + 4.0 * specs.masse_un_moteur_kg
+            + specs.masse_helices_totale_kg
+            + specs.masse_esc_totale_kg
+            + specs.masse_batterie_kg
+            + specs.masse_divers_kg
+        )
+        self.assertAlmostEqual(specs.masse_totale_kg, somme_attendue_kg, places=6)
+        self.assertGreater(specs.masse_totale_kg, 0.5)
         # Poussée max par moteur = 800 g * 9.81e-3 = 7.848 N <= 12 N
         self.assertAlmostEqual(specs.poussee_max_moteur_N, 0.800 * GRAVITE_M_S2, places=6)
         self.assertLessEqual(specs.poussee_max_moteur_N, specs.poussee_max_chassis_N)

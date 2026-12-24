@@ -12,6 +12,7 @@ specs:
     pile_logicielle: {valeur: Betaflight, unite: "-", statut: hypothese, source: "software/README.md"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
     filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "point de départ, à régler sur un journal de vol"}
+    filtre_dynamique_regime: {valeur: "coupe_bande_dynamique_60_250hz_et_rpm_si_dshot_bidir", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "réponse demande 0003 ; filtre RPM conditionné à DShot bidirectionnel (demande 0004)"}
     timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "passage en descente contrôlée puis coupure moteurs"}
     strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "coupure immédiate sur défaut IMU critique"}
   ia:

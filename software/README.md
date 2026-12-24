@@ -18,7 +18,7 @@ de la carte seule avant de valider la mécanique.
 
 Électronique doit confirmer l'entrée UART pour iBus et quatre sorties
 DShot compatibles avec les ESC retenus (voir aussi la demande non bloquante
-`partage/demandes/0003-details-fc-et-capteurs-v1.md`). Fréquence de boucle à
+`partage/demandes/0004-details-fc-et-capteurs-v1.md`). Fréquence de boucle à
 déterminer après identification de l'IMU et mesure de charge. La fréquence
 propre calculée du châssis (`68 Hz`) reste une piste à confronter aux journaux
 de vibration.
@@ -89,7 +89,7 @@ python3 -B -m software.simulation.scenarios
   capacité batterie minimale sont `exigence`) : **aucune valeur n'est encore
   au statut `mesure`**.
 - `software.vol.frequence_boucle` reste `a_definir` en attente de la référence
-  IMU et des confirmations matérielles demandées dans `0003`.
+  IMU et des confirmations matérielles demandées dans `0004`.
 - Ces modèles et spécifications ne valident aucun achat matériel.
 - Conformément à `AGENTS.md`, l'armement de moteurs réels, l'essai au banc
   **sans hélices** puis tout essai en vol sont strictement réservés à un humain.

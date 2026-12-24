@@ -17,7 +17,12 @@ from software.vol.betaflight_v1 import (
     valider_config_betaflight_v1,
 )
 from software.vol.controleur import ControleurVol, EstimateurAttitude, GainsPID
-from software.vol.filtres import FiltreCoupeBande, FiltreGyro3Axes, FiltrePasseBas
+from software.vol.filtres import (
+    FiltreCoupeBande,
+    FiltreCoupeBandeDynamique,
+    FiltreGyro3Axes,
+    FiltrePasseBas,
+)
 from software.vol.securite import ConfigSecurite, DecisionSecurite, SuperviseurSecurite
 
 
@@ -134,6 +139,31 @@ class TestFiltres(unittest.TestCase):
         self.assertLess(max_axes[0], 0.15)
         self.assertLess(max_axes[1], 0.15)
         self.assertLess(max_axes[2], 0.10)
+
+    def test_coupe_bande_dynamique_suit_regime_moteur_63_a_80_hz(self):
+        # Répond à la demande 0003 : suivi du régime moteur sur 63-80 Hz (mode châssis 70 Hz ±10 %)
+        filtre = FiltreCoupeBandeDynamique(
+            freq_initiale_hz=self.specs.filtre_coupe_bande_hz,
+            freq_echantillonnage_hz=self.fs_hz,
+            freq_min_hz=55.0,
+            freq_max_hz=120.0,
+            facteur_q=3.0,
+        )
+        for freq_regime in (63.0, 70.0, 80.0):
+            with self.subTest(freq_regime_hz=freq_regime):
+                filtre.reinitialiser()
+                filtre.regler_frequence(freq_regime)
+                amp = _amplitude_regime_etabli(filtre, freq_regime, self.fs_hz)
+                self.assertGreater(amp, 0.0)
+                self.assertGreater(-20.0 * math.log10(amp), 15.0)
+
+        # Bornage propre hors plage et rejet NaN/Inf
+        filtre.regler_frequence(30.0)
+        self.assertAlmostEqual(filtre.freq_centrale_hz, 55.0, places=6)
+        filtre.regler_frequence(180.0)
+        self.assertAlmostEqual(filtre.freq_centrale_hz, 120.0, places=6)
+        with self.assertRaises(ValueError):
+            filtre.regler_frequence(float("nan"))
 
 
 class TestSuperviseurSecurite(unittest.TestCase):
@@ -604,6 +634,7 @@ class TestBetaflightV1(unittest.TestCase):
         self.assertIn("DSHOT", texte)
         self.assertIn("IBUS", texte)
         self.assertIn(str(int(round(self.specs.filtre_coupe_bande_hz))), texte)
+        self.assertIn("dyn_notch_min_hz", texte)
         self.assertIn("failsafe", texte.lower())
         self.assertIn("SANS HÉLICES", texte.upper())
         self.assertIn("HUMAIN", texte.upper())

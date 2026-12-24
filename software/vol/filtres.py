@@ -79,6 +79,58 @@ class FiltreCoupeBande:
         return y
 
 
+class FiltreCoupeBandeDynamique(FiltreCoupeBande):
+    """Coupe-bande biquad réaccordable en vol pour suivre le régime moteur (ex. 63–80 Hz).
+
+    Répond à la demande 0003 (chassis -> software) : un coupe-bande fixe à 68 Hz ne
+    couvre pas la plage 63–80 Hz ; la fréquence centrale suit ici la télémétrie RPM
+    (ou l'estimation spectrale) dans [freq_min_hz, freq_max_hz].
+    """
+
+    def __init__(
+        self,
+        freq_initiale_hz: float,
+        freq_echantillonnage_hz: float,
+        freq_min_hz: float = 55.0,
+        freq_max_hz: float = 120.0,
+        facteur_q: float = 3.0,
+    ) -> None:
+        nyquist_hz = freq_echantillonnage_hz / 2.0
+        _valider_frequence(freq_min_hz, "freq_min_hz", max_exclusif=nyquist_hz)
+        _valider_frequence(freq_max_hz, "freq_max_hz", max_exclusif=nyquist_hz)
+        if freq_min_hz >= freq_max_hz:
+            raise ValueError("freq_min_hz doit être strictement inférieure à freq_max_hz")
+        self._freq_min_hz = float(freq_min_hz)
+        self._freq_max_hz = float(freq_max_hz)
+        f_init = max(self._freq_min_hz, min(self._freq_max_hz, float(freq_initiale_hz)))
+        super().__init__(f_init, freq_echantillonnage_hz, facteur_q=facteur_q)
+
+    @property
+    def freq_min_hz(self) -> float:
+        return self._freq_min_hz
+
+    @property
+    def freq_max_hz(self) -> float:
+        return self._freq_max_hz
+
+    def regler_frequence(self, nouvelle_freq_hz: float) -> float:
+        """Met à jour les coefficients biquad en conservant l'état interne du filtre."""
+        if not math.isfinite(nouvelle_freq_hz) or nouvelle_freq_hz <= 0.0:
+            raise ValueError(f"nouvelle_freq_hz invalide : {nouvelle_freq_hz!r}")
+        f_bornee = max(self._freq_min_hz, min(self._freq_max_hz, float(nouvelle_freq_hz)))
+        self._freq_centrale_hz = f_bornee
+        omega0 = 2.0 * math.pi * f_bornee / self._freq_echantillonnage_hz
+        cos_w0 = math.cos(omega0)
+        alpha = math.sin(omega0) / (2.0 * self._facteur_q)
+        a0 = 1.0 + alpha
+        self._b0 = 1.0 / a0
+        self._b1 = (-2.0 * cos_w0) / a0
+        self._b2 = 1.0 / a0
+        self._a1 = (-2.0 * cos_w0) / a0
+        self._a2 = (1.0 - alpha) / a0
+        return f_bornee
+
+
 class FiltrePasseBas:
     """Filtre passe-bas du premier ordre (PT1)."""
 

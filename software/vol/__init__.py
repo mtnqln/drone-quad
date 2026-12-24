@@ -5,7 +5,12 @@ from software.vol.betaflight_v1 import (
     valider_config_betaflight_v1,
 )
 from software.vol.controleur import ControleurVol, EstimateurAttitude, GainsPID
-from software.vol.filtres import FiltreCoupeBande, FiltreGyro3Axes, FiltrePasseBas
+from software.vol.filtres import (
+    FiltreCoupeBande,
+    FiltreCoupeBandeDynamique,
+    FiltreGyro3Axes,
+    FiltrePasseBas,
+)
 from software.vol.securite import (
     ConfigSecurite,
     DecisionSecurite,
@@ -14,6 +19,7 @@ from software.vol.securite import (
 
 __all__ = [
     "FiltreCoupeBande",
+    "FiltreCoupeBandeDynamique",
     "FiltrePasseBas",
     "FiltreGyro3Axes",
     "ConfigSecurite",
