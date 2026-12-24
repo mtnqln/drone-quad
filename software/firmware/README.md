@@ -158,23 +158,20 @@ access and 2.7–3.6 V), cache reset, stall while busy, watchdog reload time. Re
 
 ### Connect over USB (never tested on a board)
 
-Remove all propellers and keep the drone disarmed. USB runs on OTG FS (PA11/PA12, 48 MHz clock)
-and disconnects while armed. It never arms the drone or moves a motor.
+Remove all propellers, unplug the battery, and keep the drone disarmed. USB runs on OTG FS (PA11/PA12, 48 MHz) and disconnects while armed; it never arms or moves a motor.
+The board shows no prompt, does not echo what you type, sends LF-only lines, and needs DTR high (default in the tools below).
 
-1. Plug the board into a computer with a USB data cable. It shows up as a serial port:
-   - Linux: `/dev/ttyACM0` (run `picocom /dev/ttyACM0` or `screen /dev/ttyACM0`)
-   - macOS: `/dev/cu.usbmodem*` (run `screen /dev/cu.usbmodem*`)
-   - Windows: a `COM` port in Device Manager (open with PuTTY, Serial mode)
-2. Press Enter, then type one command per line and press Enter:
-   ```text
-   list
-   read max_tilt
-   write max_tilt 40
-   confirm
-   save
-   ```
-3. After `save`, the board restarts and the USB port closes briefly. Open it again and type `list`
-   to check that it says `Confirmed and saved.` Use `reset` to go back to defaults.
+1. Plug a **data** USB cable (charge-only cables do not work) and open the new serial port (any baud rate works):
+   - Linux: check `ls /dev/ttyACM*`, then run `picocom --imap lfcrlf --echo /dev/ttyACM0` (quit: `Ctrl-A` then `Ctrl-X`; if permission is denied, add your user to `dialout` or `uucp` and log in again).
+   - macOS: run `screen /dev/cu.usbmodem*` (quit: `Ctrl-A` then `K`, then `Y`).
+   - Windows: find the `COM` port in Device Manager, open PuTTY in **Serial** mode, and in *Terminal* turn on **Implicit CR in every LF** and **Local echo: Force on**.
+2. Type one command per line and press Enter (a blank Enter prints nothing; CR, LF and CR LF all work):
+   - `list` — print all 14 settings and whether arming is allowed.
+   - `read max_tilt` — show one setting, its **unit** and its allowed range. Always run `read NAME` before changing a value.
+   - `write max_tilt 40` — set `max_tilt` to `40` in units of `0.01 rad` (**0.40 rad ≈ 23 deg**, not 40 degrees). Use a comma to swap two channels in one line, e.g. `write roll 2 normal, pitch 1 normal`.
+   - `list`, then `confirm`, then `save` — review every line, confirm, and save to flash (takes 1–2 s).
+   - `reset` — restore defaults (you still need `list`, `confirm`, and `save`).
+3. After `save`, the board restarts and the USB port closes briefly. Open the port again and type `list`: it must end with `Confirmed and saved.`
 
 On the board, verify USB enumeration, the 48 MHz clock, PA8/PA9/PA10 levels, erase time and restart.
 

@@ -423,14 +423,19 @@ fn ground_overrun_recovers_after_single_miss_but_periodic_overruns_block_arming(
     assert!(tick(&mut fc, PERIOD, true).is_some(), "single overrun must not lock drone");
 }
 
-/// Q7: CR, LF, and CR LF all run one command cleanly without double execution or stray errors.
+/// Q7 & Q8: CR, LF, and CR LF all run one command cleanly, and README example commands work.
 #[test]
-fn line_endings_cr_lf_and_crlf_all_work() {
+fn line_endings_and_readme_commands_work() {
     let mut b = ReviewBench::new();
     assert!(b.say("read arm\r").starts_with("arm = 5\n"));
     assert!(b.say("read arm\n").starts_with("arm = 5\n"));
     assert!(b.say("read arm\r\n").starts_with("arm = 5\n"));
     assert_eq!(b.say("\r\n"), "");
+    assert!(b.say("write max_tilt 40\n").starts_with("Changed."));
+    assert!(b
+        .say("write roll 2 normal, pitch 1 normal\n")
+        .starts_with("Changed."));
+    assert!(b.say("reset\n").starts_with("Back to the defaults."));
 }
 
 
