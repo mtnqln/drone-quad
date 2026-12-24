@@ -35,7 +35,7 @@ The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). E
 1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
 2. **Claim** each one, lock its folders, create its worktree and its branch.
 3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
-   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. Easy parts go to a helper (copy of the helper section). Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step if you can, never push or merge. Too big or blocked? Stop and say how to split it. Final answer: what is done, checks run with results, doubts, 15 lines at most.
+   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Nano: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step if you can, never push or merge. Too big or blocked? Stop and say how to split it. Final answer: what is done, checks run with results, doubts, 15 lines at most.
 4. **Review and test** the result, then open the pull request with `Closes #N` and merge it after CI.
 5. **Unblock** what was waiting: replace `blocked` with `ready` when every blocker is closed. Update the roadmap, then take the next issue.
 
@@ -98,7 +98,7 @@ mistral() {  # empty folder, then brief: mistral build/orchestration/tiny "$(cat
    - Mistral: the free plan may train on what it receives, unless the user [turns it off](https://docs.mistral.ai/admin/security-access/privacy). Until the user confirms that, give it no project file. It can read outside its folder, so never ask it to. The `git init` in the command hides the project's Git state and `AGENTS.md` from it, keep it.
    - Never send a secret to either.
 
-Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call a helper: the orchestrator prepares or finishes the easy parts for it.
+Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call a helper. Tell it to leave the easy parts in a list, `TODO for helper`, with a clear brief for each: the orchestrator gives them to DeepSeek.
 
 ## Launch an agent
 One worktree per task, in `.claude/worktrees/`. Briefs and reports go in `build/orchestration/`, ignored by Git.

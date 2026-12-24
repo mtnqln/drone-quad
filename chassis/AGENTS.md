@@ -1,6 +1,8 @@
 # Chassis part
 Follow the rules in `../AGENTS.md` first.
 
+**Goal for the next versions:** one automatic test bench that accepts or rejects any chassis architecture, see [decision 0007](../partage/decisions/0007-chassis-test-bench.md).
+
 - **Source of truth:** `grand-drone/src/frame.py` and `petit-drone/src/frame.py` (dictionary `P`). Never edit a STEP, STL, or gcode by hand.
 - **Rebuild:** in the drone's folder, run `./build.sh`, then `./build.sh --publier` once checked. Needs `chassis/requirements.txt` and PrusaSlicer 2.7.x.
 - **Fixed constraints:** Elegoo Neptune 3 Pro, 225x225x280 mm, 0.4 nozzle, stock firmware, PLA+, no supports.

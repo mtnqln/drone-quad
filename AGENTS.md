@@ -19,6 +19,14 @@ Tu pilotes d'autres agents ? Lis [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
 
 The issue says who works on what. The live channel below locks the files.
 
+### Use the free helpers
+You are a strong model (codex, Claude, Gemini)? Do not spend your tokens on easy work. Two free models do it for you: **DeepSeek Flash** (`opencode`) and **Mistral Nano** (`vibe`). Use them as much as possible: translations, repetitive tests, small scripts, formatting, first drafts, summaries of long files.
+
+1. Before each step, ask: "can a helper do this with a clear brief?" If yes, give it away. The commands and the limits are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md#use-deepseek-and-mistral-as-helpers).
+2. You keep the design, the safety code and the final check. Always read and test what a helper wrote.
+3. Mistral gets no project file until the user confirms that training is turned off.
+4. In your final report, say what you gave to the helpers, or why nothing.
+
 ### Language
 Code, comments, messages, documents, issues and pull requests are in English. Only the main `README.md` is in French. Older French text is translated in [issue 30](https://github.com/mtnqln/drone-quad/issues/30).
 
