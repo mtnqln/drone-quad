@@ -9,7 +9,7 @@ Each drone would have its own GEPRC kit so both share the same Rust target.
 See the [status](STATUT.md) and the [rules](AGENTS.md).
 
 ## Board and wiring
-This applies to both drones. The buying files link here.
+This applies to both drones. The buying files link here. Complete beginner guide: [Wiring guide](WIRING.md).
 
 - One kit per drone for a single Rust target, [GEPRCF405](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h).
 - The report lists M3 screws, nuts, rubber grommets, a capacitor, and an XT60 plug as included.
