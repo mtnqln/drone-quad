@@ -107,6 +107,7 @@ fn bruit() {
 fn vol() {
     let init = || {
         Vol::<8000>::initialiser(Profil {
+            gaz_descente: 0.25,
             frequence: 68.,
             angles: [0.; 3],
             bande: None,

@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR="$PWD/target"
 usage() {
     echo "Usage : ./software/drone [demo|backtest|test] [grand-drone|petit-drone]"
     echo "  demo       sept essais Rust rapides (par défaut)"
-    echo "  backtest   comparer le pilotage Rust au Python sur le drone virtuel"
+    echo "  backtest   rejouer les scénarios Rust des deux drones"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
 }
 if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
@@ -39,12 +39,7 @@ if [ "$mode" != demo ] || [ "$drones" = petit-drone ]; then
     fi
 fi
 if [ "$mode" != demo ]; then
-    echo "Simulation virtuelle · comparaison Rust et Python en cours…"
-    cargo build --quiet --frozen --release --bin replay
-    for drone in $drones; do
-        echo "$drone"
-        (cd .. && python3 -B -m software.simulation.backtest "$drone")
-    done
+    cargo run --quiet --frozen --release -p simu -- scenarios
     if [ "$mode" = backtest ]; then exit 0; fi
     echo "Vérification des modules et des interfaces…"
     cargo test --quiet --frozen --workspace

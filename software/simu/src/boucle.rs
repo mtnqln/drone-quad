@@ -105,6 +105,8 @@ pub fn simuler(
     let mut trame = pilote.trame(0, &essai.depart);
     let mut proposition: Option<ConsigneAide> = None;
     let mut brute = None;
+    let mut date_imu = 0;
+    let mut precedente = None;
     let mut mode = Mode::Repos;
     let mut rotor = 0.0;
 
@@ -148,7 +150,12 @@ pub fn simuler(
             ),
         };
         brute = Some(lue);
+        // Une panne injectée peut modifier la sortie entre deux acquisitions.
         let imu = injecteur.imu(lue, t_us);
+        if k.is_multiple_of(diviseur_imu) || precedente != Some(imu) {
+            date_imu = t_us;
+        }
+        precedente = Some(imu);
 
         let tours_hz =
             essai.rotor_hz * (avant.poussees.iter().sum::<f64>().max(0.0) / poids).sqrt();
@@ -156,8 +163,7 @@ pub fn simuler(
 
         let mesures = Mesures {
             temps_us: t_us,
-            // Le noyau exige une IMU datée du tour courant : une valeur tenue est redatée.
-            imu_us: t_us,
+            imu_us: date_imu,
             gyro: if imu.valide { imu.gyro } else { [f64::NAN; 3] },
             accel: imu.accel,
             regime: (!dans(essai.regime_perdu, t_us)).then_some(tours_hz * 60.0),

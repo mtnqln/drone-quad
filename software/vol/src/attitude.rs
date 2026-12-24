@@ -1,4 +1,4 @@
-//! Filtre complémentaire FLU de controleur.py.
+//! Cinématique FLU, angles ZYX en radians.
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 // Réduction à |t| <= tan(pi/8), puis série alternée jusqu'au degré 17.
@@ -47,6 +47,26 @@ fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
     let sum = *angle + delta;
     *residual = (sum - *angle) - delta;
     *angle = sum;
+}
+
+// Transformation inverse des vitesses du corps en dérivées des angles ZYX.
+// La représentation devient singulière à la verticale, hors domaine de pilotage.
+fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<[f32; 3]> {
+    let trig = |a: f32| {
+        let mut a = if a.abs() > PI { a % TAU } else { a };
+        if a.abs() > PI {
+            a -= TAU.copysign(a);
+        }
+        let (c, s) = crate::notch::cos_sin(a.abs());
+        (c, s.copysign(a))
+    };
+    let (cr, sr) = trig(r);
+    let (ct, st) = trig(t);
+    if ct.abs() < 1e-4 {
+        return None;
+    }
+    let lacet = (sr * q + cr * w) / ct;
+    Some([p + st * lacet, cr * q - sr * w, lacet])
 }
 
 pub struct EstimateurAttitude {
@@ -99,7 +119,17 @@ impl EstimateurAttitude {
     ) -> Option<[f32; 3]> {
         let mut next = self.angles;
         let mut residual = self.residual;
-        for ((angle, error), rate) in next.iter_mut().zip(&mut residual).zip(gyro) {
+        // Point milieu pour tenir compte de la rotation des axes pendant le pas.
+        let vitesse = if gyro[1] == 0. && gyro[2] == 0. {
+            gyro
+        } else {
+            let debut = derivee(next, gyro)?;
+            derivee(
+                core::array::from_fn(|i| next[i] + debut[i] * (dt * 0.5)),
+                gyro,
+            )?
+        };
+        for ((angle, error), rate) in next.iter_mut().zip(&mut residual).zip(vitesse) {
             add(angle, error, rate * dt);
         }
         if !next.iter().chain(&residual).all(|v| v.is_finite()) {
@@ -118,7 +148,7 @@ impl EstimateurAttitude {
         let norm2 = x * x + y * y + z * z;
         // Arrondi des composantes puis du carré au seuil de 0,5 g.
         let low = ((0.5 * G) * (0.5 * G)).next_down().next_down();
-        if (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
+        if gain > 0. && (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
             for (i, measure) in [atan2(y, z), atan2(-x, hypot(y, z))]
                 .into_iter()
                 .enumerate()

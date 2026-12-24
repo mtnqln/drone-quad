@@ -440,3 +440,68 @@ pub fn campagne(
     tous.sort_unstable_by_key(|(i, _)| *i);
     tous.into_iter().map(|(_, r)| r).collect()
 }
+
+/// Quatre vols supplémentaires sans modifier le tirage des graines historiques.
+/// À 1 s, suspendre les tops ou tenir la dernière IMU, jusqu'à la limite puis au-delà.
+pub fn incidents_temps(p: &'static ParamsDrone, hz: u32) -> bool {
+    use crate::controleur::{Consigne, Mesures, Sortie};
+    struct Retard<C> {
+        noyau: C,
+        top: bool,
+        fin: u64,
+        dernier: Option<(Mesures, Sortie)>,
+    }
+    impl<C: Controleur> Controleur for Retard<C> {
+        fn pas(&mut self, m: &Mesures, r: Option<Consigne>, a: Option<Consigne>) -> Sortie {
+            let mut x = *m;
+            if (1_000_000..self.fin).contains(&m.temps_us) {
+                let (ancien, s) = self.dernier.unwrap();
+                if self.top {
+                    return s;
+                }
+                x.imu_us = ancien.imu_us;
+                x.gyro = ancien.gyro;
+                x.accel = ancien.accel;
+            }
+            let s = self.noyau.pas(&x, r, a);
+            self.dernier = Some((x, s));
+            s
+        }
+    }
+    fn verifier<const F: u32>(p: &'static ParamsDrone) -> bool {
+        let tour = 1_000_000 / u64::from(F);
+        let e = Essai::new(p, Etat::stationnaire(p, 2., [0.; 3]), 3_000_000, 1);
+        for top in [true, false] {
+            for long in [false, true] {
+                let fin = 1_002_500 + if long { tour } else { 0 };
+                let mut c = Retard {
+                    noyau: Noyau::<F>::new(p, [0.; 3]).unwrap(),
+                    top,
+                    fin,
+                    dernier: None,
+                };
+                let Ok(b) = observer(&e, F, &mut c, &Pilote::new(p, Some(2.)), None) else {
+                    return false;
+                };
+                let ok = if long {
+                    b.mode == Mode::Arret && b.arret_us == Some(if top { fin } else { 1_002_500 })
+                } else {
+                    b.mode == Mode::Pilote
+                        && b.arret_us.is_none()
+                        && b.impact.is_none()
+                        && b.agitation < 0.05
+                };
+                if !ok || b.moteurs_apres_arret || b.commande_invalide {
+                    eprintln!("top {top} long {long} {b:?}");
+                    return false;
+                }
+            }
+        }
+        true
+    }
+    match hz {
+        400 => verifier::<400>(p),
+        8000 => verifier::<8000>(p),
+        _ => false,
+    }
+}

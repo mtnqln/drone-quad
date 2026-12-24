@@ -42,7 +42,6 @@ fn calme(p: &'static ParamsDrone, duree_us: u64, angles: [f64; 3]) -> Essai {
 }
 
 /// Ce que la boucle supporte avant d'osciller : retard de commande et moteurs plus vifs.
-/// Mesuré : 5 à 6,5 ms et un gain de 2,1 à 3,9 pour le petit, 17,5 ms et 5,5 pour le grand.
 #[test]
 fn marges_de_stabilite() {
     for (p, retard_us, gain) in [(TOUS[0], 12_500, 4.0), (TOUS[1], 2_500, 1.8)] {
@@ -54,6 +53,30 @@ fn marges_de_stabilite() {
                 voler(&e, hz, &Pilote::new(p, Some(2.0)), None).unwrap()
             };
             let stable = |b: Bilan| b.impact.is_none() && b.agitation < 0.05;
+            if !RAPIDE && matches!(hz, 400 | 8000) {
+                let limite = |mut haut: u32, gain: bool| {
+                    let mut bas = 0;
+                    while haut - bas > 1 {
+                        let m = (bas + haut) / 2;
+                        if stable(if gain {
+                            essayer(0, 1. + f64::from(m) / 10.)
+                        } else {
+                            essayer(m * (1_000_000 / hz), 1.)
+                        }) {
+                            bas = m
+                        } else {
+                            haut = m
+                        }
+                    }
+                    bas
+                };
+                println!(
+                    "marges {} {hz} {} us gain {:.1}",
+                    p.nom,
+                    limite(hz / 30, false) * (1_000_000 / hz),
+                    1. + f64::from(limite(70, true)) / 10.
+                );
+            }
             let nominal = essayer(0, 1.0);
             assert!(stable(nominal) && nominal.agitation < 0.005, "{nominal:?}");
             assert!(stable(essayer(retard_us, 1.0)), "{} {hz} Hz, retard", p.nom);
@@ -64,9 +87,7 @@ fn marges_de_stabilite() {
     }
 }
 
-/// Dispersion des paramètres, bruit, vibrations et pannes. Aucune oscillation, bascule, chute
-/// ni mauvaise réaction. Deux échecs restent admis : des commandes saturées, causées par la
-/// vibration comme le montre le test suivant, et la montée sans radio du petit drone.
+/// Toute défaillance du juge est bloquante.
 #[test]
 fn campagne_sans_perte_de_controle() {
     for p in TOUS {
@@ -77,13 +98,7 @@ fn campagne_sans_perte_de_controle() {
         } {
             let r = campagne(p, hz, 1, vols, 16);
             for r in &r {
-                let attendu = match r.echec {
-                    None | Some(Echec::MoteursSatures) => true,
-                    // Défaut connu du petit drone, voir plus bas.
-                    Some(Echec::MonteeSansRadio) => p.nom == "petit-drone",
-                    _ => false,
-                };
-                assert!(attendu, "{} {hz} Hz {r:#?}", p.nom);
+                assert!(r.echec.is_none(), "{} {hz} Hz {r:#?}", p.nom);
             }
             for i in INCIDENTS.into_iter().filter(|_| vols >= 300) {
                 assert!(r.iter().any(|r| r.incident == i), "{i:?} jamais tiré");
@@ -107,12 +122,7 @@ fn sans_vibration_aucune_saturation() {
                 plan.essai.capteurs.amplitude_accel = 0.0;
                 let b = voler(&plan.essai, hz, &plan.pilote, plan.aide);
                 let echec = plan.juger(&b, hz);
-                let connu = p.nom == "petit-drone" && echec == Some(Echec::MonteeSansRadio);
-                assert!(
-                    echec.is_none() || connu,
-                    "{} {hz} Hz {graine} {echec:?}",
-                    p.nom
-                );
+                assert!(echec.is_none(), "{} {hz} Hz {graine} {echec:?}", p.nom);
             }
         }
     }
@@ -164,59 +174,46 @@ fn manche_tenu(p: &'static ParamsDrone, hz: u32, axes: [f64; 3], secondes: u64) 
     voler(&e, hz, &pilote, None).unwrap()
 }
 
-/// DÉFAUT CONNU du noyau, constaté ici pour ne pas l'oublier. En vol incliné,
-/// l'accéléromètre ne voit presque que la poussée et indique « à plat ». Le filtre de 2 s
-/// ramène l'angle estimé vers zéro et le drone penche de plus en plus.
-/// À remplacer par la borne inverse quand l'estimateur sera corrigé.
 #[test]
-fn defaut_connu_inclinaison_qui_augmente_manche_tenu() {
+fn inclinaison_bornee_manche_tenu() {
     for hz in [400, 8000] {
-        for (p, vrai) in [(TOUS[0], 0.6), (TOUS[1], 0.5)] {
+        for p in TOUS {
             let b = manche_tenu(p, hz, [0.3, 0.0, 0.0], 4);
             assert_eq!(b.mode, Mode::Pilote);
-            assert!(b.inclinaison_max > vrai, "corrigé ? {} {hz} {b:?}", p.nom);
+            assert!(b.inclinaison_max < 0.35, "{} {hz} {b:?}", p.nom);
         }
     }
 }
 
-/// DÉFAUT CONNU : l'estimateur ajoute les vitesses du corps aux angles sans les coupler.
-/// En virage incliné, roulis et tangage estimés deviennent faux de plus de 0,4 rad.
 #[test]
-fn defaut_connu_angles_faux_en_virage_incline() {
+fn angles_en_virage_incline() {
     for hz in [400, 8000] {
         for p in TOUS {
             let b = manche_tenu(p, hz, [0.3, 0.0, 1.5], 3);
-            assert!(b.erreur_angle_max > 0.4, "corrigé ? {} {hz} {b:?}", p.nom);
+            assert!(b.erreur_angle_max < 0.04, "{} {hz} {b:?}", p.nom);
         }
     }
 }
 
-/// LIMITE CONNUE : la descente sans radio utilise 0,25 de gaz pour les deux drones. Le grand
-/// a besoin de 0,35 pour tenir en l'air : depuis 2 m il touche le sol à plus de 3 m/s.
 #[test]
-fn limite_connue_descente_sans_radio_rapide() {
+fn descente_sans_radio_du_grand() {
     let mut e = calme(TOUS[0], 5_000_000, [0.0; 3]);
     e.radio_muette = Some((500_000, u64::MAX));
     let b = voler(&e, 400, &Pilote::new(TOUS[0], Some(2.0)), None).unwrap();
-    assert!(b.impact.unwrap() < -3.0, "corrigé ? {b:?}");
+    assert!(b.impact.unwrap() > -3.0, "{b:?}");
 }
 
-/// DÉFAUT CONNU : ce même gaz de 0,25 est presque l'équilibre du petit drone (0,263). S'il est
-/// un peu plus léger ou plus puissant que prévu, il monte sans radio, puis tombe à la coupure.
 #[test]
-fn defaut_connu_le_petit_monte_sans_radio() {
+fn le_petit_ne_monte_pas_sans_radio() {
     for hz in [400, 8000] {
         let r = jouer(TOUS[1], hz, 3_935_308_148);
-        assert_eq!(r.echec, Some(Echec::MonteeSansRadio), "corrigé ? {r:?}");
+        assert_ne!(r.echec, Some(Echec::MonteeSansRadio), "{r:?}");
         // Seule la masse change : 10 % de moins suffisent.
         let mut e = calme(TOUS[1], 7_000_000, [0.0; 3]);
         e.physique.masse *= 0.9;
         e.radio_muette = Some((500_000, u64::MAX));
         let b = voler(&e, hz, &Pilote::new(TOUS[1], Some(2.0)), None).unwrap();
-        assert!(
-            b.altitude_max > 2.5 && b.impact.unwrap() < -4.0,
-            "corrigé ? {b:?}"
-        );
+        assert!(b.altitude_max < 2.1 && b.impact.unwrap() > -4.0, "{b:?}");
     }
 }
 
@@ -232,7 +229,6 @@ fn chaque_manche_agit_sur_son_axe() {
                 let [roulis, tangage, _] = fin.angles();
                 let vu = [roulis, tangage, fin.omega[2]];
                 for (i, v) in vu.iter().enumerate() {
-                    // La consigne est dépassée d'environ 0,05 en 1 s, voir le défaut connu.
                     let attendu = if i == axe { 0.15..0.27 } else { -0.03..0.03 };
                     assert!(attendu.contains(v), "{} {hz} Hz axe {axe} {vu:?}", p.nom);
                 }
@@ -285,5 +281,116 @@ fn le_juge_voit_une_oscillation() {
         plan.essai.retard = retard;
         let b = voler(&plan.essai, 400, &plan.pilote, None);
         assert_eq!(plan.juger(&b, 400), attendu, "{retard} {b:?}");
+    }
+}
+#[test]
+fn dispersion_sans_radio() {
+    for p in TOUS {
+        let mut meilleur = (0., f64::INFINITY);
+        for i in 720..=783 {
+            let fraction = f64::from(i) / 1000.;
+            let mut pire = 0_f64;
+            for (m, t) in [(0.9, 1.15), (1., 1.), (1.1, 0.85 * 0.93)] {
+                let mut e = calme(p, 10_000_000, [0.; 3]);
+                e.physique.masse *= m;
+                e.physique.poussee_max_moteur *= t;
+                e.radio_muette = Some((4_000_000, u64::MAX));
+                let mut n = Noyau::<400>::avec_descente(p, [0.; 3], fraction).unwrap();
+                let b = simu::campagne::observer(&e, 400, &mut n, &Pilote::new(p, Some(2.)), None)
+                    .unwrap();
+                if i == if p.nom == "grand-drone" { 746 } else { 744 } {
+                    assert_eq!(b.montee_sans_radio, 0.);
+                    let mut ancien =
+                        Noyau::<400>::avec_descente(p, [0.; 3], 0.25 / p.commande_equilibre())
+                            .unwrap();
+                    let avant = simu::campagne::observer(
+                        &e,
+                        400,
+                        &mut ancien,
+                        &Pilote::new(p, Some(2.)),
+                        None,
+                    )
+                    .unwrap();
+                    println!("ancien {} {m} {:?}", p.nom, avant.impact);
+                    println!(
+                        "{} masse {m} impact {:?} montée {}",
+                        p.nom, b.impact, b.montee_sans_radio
+                    );
+                }
+                pire = pire.max(-b.impact.unwrap());
+                if fraction * 1.15 > 0.9 || b.montee_sans_radio > 0. {
+                    pire = f64::INFINITY;
+                }
+            }
+            if pire < meilleur.1 {
+                meilleur = (fraction, pire);
+            }
+        }
+        println!("{} {meilleur:?}", p.nom);
+        assert_eq!(
+            meilleur.0,
+            if p.nom == "grand-drone" { 0.746 } else { 0.744 }
+        );
+        assert!(meilleur.1 < 3.6);
+    }
+}
+#[test]
+fn trajectoires() {
+    let mut max = 0_f64;
+    for p in TOUS {
+        for hz in [400, 8000] {
+            let mut erreurs = vec![];
+            for (d, lacet, biais, fin, angle) in [
+                (4, 0., 0., 20, 0.),
+                (15, 0., 0., 20, 0.),
+                (4, 1.5, 0., 20, 0.),
+                (8, 0., 0., 4, 0.),
+                (15, 0., 0.01, 20, 0.),
+                (4, 0., 0., 0, 0.3),
+            ] {
+                let mut e = calme(p, 500_000 + d * 1_000_000, [angle, -angle, 0.]);
+                e.capteurs.biais_gyro = [biais, -biais, biais];
+                let mut pilote = Pilote::new(p, Some(2.));
+                pilote.manoeuvres[0] = Some(Manoeuvre {
+                    debut_us: 500_000,
+                    fin_us: 500_000 + fin * 1_000_000,
+                    axes: [0.3, 0., lacet],
+                });
+                let b = voler(&e, hz, &pilote, None).unwrap();
+                assert_eq!(b.mode, Mode::Pilote);
+                assert!(b.impact.is_none());
+                if biais == 0. {
+                    assert!(b.erreur_angle_max < 0.02);
+                    if lacet == 0. {
+                        assert!(
+                            (b.fin.angles()[0] - if fin == 20 { 0.3 } else { 0. }).abs() < 0.02
+                        );
+                    }
+                }
+                erreurs.push((b.erreur_angle_max, b.fin.angles()[0]));
+                max = max.max(b.erreur_angle_max);
+            }
+            println!("{} {hz} {erreurs:.5?}", p.nom);
+        }
+    }
+    assert!(max < 0.2);
+}
+#[test]
+fn vibrations() {
+    for p in TOUS {
+        for hz in [400, 8000] {
+            for graine in [2574072546, 1600148816, 1214172697, 1964654005] {
+                let r = jouer(p, hz, graine);
+                assert_ne!(r.echec, Some(Echec::MoteursSatures), "{r:?}");
+            }
+        }
+    }
+}
+#[test]
+fn incidents_temps() {
+    for p in TOUS {
+        for hz in [400, 8000] {
+            assert!(simu::campagne::incidents_temps(p, hz));
+        }
     }
 }

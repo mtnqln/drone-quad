@@ -1,10 +1,10 @@
 # Simulation
 Le modèle simule les deux drones à six degrés de liberté.
-Le rejeu compare Rust et Python sur les mêmes mesures.
+Le rejeu Python décrit ci-dessous est archivé. Le [rejeu Rust](../simu/tests/rejeu.rs) assure désormais les contrôles de sécurité.
 Seules les commandes Rust font avancer le modèle.
 Lancer `./software/drone test` depuis la racine.
 
-## Rejeu à 400 Hz
+## Ancien rejeu à 400 Hz, résultats historiques
 
 `modele.py` utilise RK4, des quaternions, un retard moteur et un sol.
 Les masses, poussées, inerties et vibrations sont estimées ou calculées.

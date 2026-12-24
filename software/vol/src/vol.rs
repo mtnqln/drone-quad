@@ -6,6 +6,7 @@ use crate::{
     Acquisition,
 };
 pub struct Profil {
+    pub gaz_descente: f32,
     pub angles: [f32; 3],
     pub frequence: f32,
     pub bande: Option<[f32; 2]>,
@@ -33,13 +34,16 @@ pub struct Sortie {
 }
 pub struct Vol<const F: u32> {
     garde: Guard,
+    gaz_descente: f32,
     filtre: GyroFilter,
     capteurs: Acquisition,
     bande: Option<[f32; 2]>,
     attitude: EstimateurAttitude,
     pid: Cascade,
     somme: [f32; 3],
-    compte: u32,
+    fenetre_us: u32,
+    imu: Option<(u64, [f32; 3], [f32; 3])>,
+    correction_us: Option<u64>,
 
     radio_precedente: Option<(i64, [f32; 3])>,
     panne: bool,
@@ -54,9 +58,10 @@ impl<const F: u32> Vol<F> {
     } else {
         F / 400
     };
-    const DT: f32 = Self::N as f32 / F as f32;
+
     pub fn initialiser(p: Profil) -> Option<Self> {
         if !matches!(F, 400 | 1000 | 2000 | 4000 | 8000)
+            || !(0. < p.gaz_descente && p.gaz_descente < 1.)
             || p.bande
                 .is_some_and(|[a, b]| !(0. < a && a < b && b < F as f32 * 0.5))
         {
@@ -64,13 +69,16 @@ impl<const F: u32> Vol<F> {
         }
         Some(Self {
             garde: Guard::default(),
+            gaz_descente: p.gaz_descente,
             filtre: GyroFilter::at::<F>(p.frequence)?,
             capteurs: Acquisition::default(),
             bande: p.bande,
             attitude: EstimateurAttitude::new(p.angles)?,
             pid: Cascade::default(),
             somme: [0.; 3],
-            compte: 0,
+            fenetre_us: 0,
+            imu: None,
+            correction_us: None,
 
             radio_precedente: None,
             panne: false,
@@ -99,22 +107,48 @@ impl<const F: u32> Vol<F> {
         assist: Option<Request>,
     ) -> Option<Sortie> {
         let periode = 1_000_000 / F.max(1) as u64;
-        self.capteurs.top(m.temps_us, periode).ok()?;
+        // Un tour à 400 Hz de retard au plus. Une date identique
+        // signifie maintien à ordre zéro, jamais une nouvelle observation.
+        let ecart = match self.capteurs.precedent {
+            Some(t) => m.temps_us.checked_sub(t)?,
+            None => periode,
+        };
+        if !(periode..=periode + 2500).contains(&ecart) || m.temps_us.checked_sub(m.imu_us)? > 2500
+        {
+            return None;
+        }
+        self.capteurs.precedent = Some(m.temps_us);
+        if let Some((date, g, a)) = self.imu {
+            if m.imu_us < date || (m.imu_us == date && (m.gyro != g || m.accel != a)) {
+                return None;
+            }
+        }
+        // Les filtres discrets gardent leur cadence. Sur les tops absents,
+        // prolonger la dernière entrée sans fabriquer de correction inertielle.
+        let mut reste = ecart;
+        if ecart >= 2 * periode {
+            let (_, ancien, _) = self.imu?;
+            while reste >= 2 * periode {
+                let filtre = self.filtre.filter::<F>(ancien)?;
+                for (s, x) in self.somme.iter_mut().zip(filtre) {
+                    *s += x * periode as f32;
+                }
+                reste -= periode;
+            }
+        }
+        self.imu = Some((m.imu_us, m.gyro, m.accel));
+        let dt_us = ecart as u32;
         let input = Input {
             radio,
             assist,
             assist_requested: m.aide_demandee,
-            gyro: if m.imu_us == m.temps_us {
-                m.gyro
-            } else {
-                [f32::NAN; 3]
-            },
+            gyro: m.gyro,
             accel: m.accel,
         };
         let mut radio = input.radio_valide();
         // Trame plus vieille que possible, ou modifiée à date égale : traitée comme une perte radio.
         if let Some((age, axes)) = &mut self.radio_precedente {
-            *age = age.saturating_add(periode as i64);
+            *age = age.saturating_add(ecart as i64);
             if let Some(r) = radio {
                 if r.age_us > *age || (r.age_us == *age && r.axes != *axes) {
                     radio = None;
@@ -125,7 +159,14 @@ impl<const F: u32> Vol<F> {
             self.radio_precedente = Some((r.age_us, r.axes));
         }
         let valide = input.valid_imu();
-        let d = self.garde.at::<F>(input, radio, valide);
+        let d = self.garde.at(
+            input,
+            radio,
+            valide,
+            self.gaz_descente,
+            dt_us,
+            periode as u32,
+        );
         let mut g = if valide { input.gyro } else { [0.; 3] };
         // Sans régime exploitable, le vol continue avec le seul filtre fixe.
         let regime_suivi = self.bande.is_some()
@@ -136,17 +177,27 @@ impl<const F: u32> Vol<F> {
         if valide {
             g = self.filtre.filter::<F>(g)?;
             for (s, x) in self.somme.iter_mut().zip(g) {
-                *s += x;
+                *s += x * reste as f32;
             }
-            self.compte += 1;
-            if self.compte == Self::N {
+            self.fenetre_us += dt_us;
+            if self.fenetre_us >= Self::N * periode as u32 {
+                let dt = self.fenetre_us as f32 * 1e-6;
+                // En translation la poussée ne donne pas la verticale. Correction
+                // lente près du niveau uniquement, si la norme est proche de g.
+                let [r, t, _] = self.attitude.angles();
+                let [x, y, z] = m.accel;
+                let confiance = self.correction_us != Some(m.imu_us)
+                    && r * r + t * t < 0.08 * 0.08
+                    && (9.3 * 9.3..10.3 * 10.3).contains(&(x * x + y * y + z * z))
+                    && z > 9.;
+                self.correction_us = Some(m.imu_us);
                 self.attitude.integrer(
-                    self.somme.map(|x| x * (1. / Self::N as f32)),
+                    self.somme.map(|x| x * (1. / self.fenetre_us as f32)),
                     m.accel,
-                    Self::DT,
-                    Self::DT / (2. + Self::DT),
+                    dt,
+                    if confiance { dt / (30. + dt) } else { 0. },
                 )?;
-                self.compte = 0;
+                self.fenetre_us = 0;
                 self.somme = [0.; 3];
             }
         }
@@ -157,8 +208,8 @@ impl<const F: u32> Vol<F> {
                 [angles[0], angles[1]],
                 g,
                 r.throttle,
-                1. / F as f32,
-                F as f32,
+                dt_us as f32 * 1e-6,
+                1e6 / dt_us as f32,
             )?
         } else {
             self.pid.reset();

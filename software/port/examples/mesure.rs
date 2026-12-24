@@ -24,6 +24,7 @@ fn main() {
 fn run(frames: &[port::Trame], port: bool) {
     let mut p = Port::default();
     let mut v = Vol::<8000>::initialiser(Profil {
+        gaz_descente: 0.25,
         angles: [0.; 3],
         frequence: 68.,
         bande: None,

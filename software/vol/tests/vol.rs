@@ -4,6 +4,7 @@ use controle::{
 };
 fn profil() -> Profil {
     Profil {
+        gaz_descente: 0.25,
         angles: [0.; 3],
         frequence: 45.,
         bande: Some([60., 90.]),
@@ -34,7 +35,7 @@ fn pannes() {
         assert_eq!(v.pas(m(0), Some(r()), None).mode, Mode::Pilot);
         let mut x = m(125);
         match k {
-            0 => x = m(126),
+            0 => x = m(124),
             1 => x.imu_us = 0,
             _ => x.accel[1] = f32::NAN,
         }
@@ -176,9 +177,9 @@ fn capteur_lent_accepte() {
         assert_eq!(v.pas(x, Some(r()), None).mode, Mode::Pilot);
     }
 }
-fn redressement<const F: u32>() -> f32 {
+fn redressement<const F: u32>(depart: f32) -> f32 {
     let mut v = Vol::<F>::initialiser(Profil {
-        angles: [0.2, 0., 0.],
+        angles: [depart, 0., 0.],
         bande: None,
         ..profil()
     })
@@ -194,19 +195,20 @@ fn redressement<const F: u32>() -> f32 {
 }
 #[test]
 fn attitude_identique_a_toute_cadence() {
-    // L'accéléromètre corrige avec une constante de 2 s : 0,2 · exp(-1/2) après 1 s.
-    let attendu = 0.2 * (-0.5_f32).exp();
-    for angle in [
-        redressement::<400>(),
-        redressement::<1000>(),
-        redressement::<2000>(),
-        redressement::<4000>(),
-        redressement::<8000>(),
-    ] {
-        assert!(
-            (angle - attendu).abs() < 2e-4,
-            "{angle} au lieu de {attendu}"
-        );
+    // L'accéléromètre corrige avec une constante de 30 s à faible inclinaison.
+    for (depart, attendu) in [(0.2, 0.2), (0.05, 0.05 * (-1_f32 / 30.).exp())] {
+        for angle in [
+            redressement::<400>(depart),
+            redressement::<1000>(depart),
+            redressement::<2000>(depart),
+            redressement::<4000>(depart),
+            redressement::<8000>(depart),
+        ] {
+            assert!(
+                (angle - attendu).abs() < 2e-4,
+                "{angle} au lieu de {attendu}"
+            );
+        }
     }
 }
 #[test]
@@ -226,5 +228,67 @@ fn regime_perdu_sans_a_coup() {
                 s.gyro
             );
         }
+    }
+}
+#[test]
+fn retard_borne() {
+    for (top, date, mode) in [
+        (250, 200, Mode::Pilot),
+        (2625, 125, Mode::Pilot),
+        (2626, 2626, Mode::Stop),
+        (2625, 124, Mode::Stop),
+        (250, 251, Mode::Stop),
+        (0, 0, Mode::Stop),
+    ] {
+        let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+        v.pas(m(0), Some(r()), None);
+        let mut x = m(top);
+        x.imu_us = date;
+        assert_eq!(v.pas(x, Some(r()), None).mode, mode, "{top} {date}");
+    }
+}
+#[test]
+fn maintien_sans_redater() {
+    let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+    for i in 0..=21 {
+        let mut x = m(0);
+        x.temps_us = i * 125;
+        assert_eq!(
+            v.pas(x, Some(r()), None).mode,
+            if i <= 20 { Mode::Pilot } else { Mode::Stop }
+        );
+    }
+}
+#[test]
+fn pas_manques() {
+    let mut v = Vol::<8000>::initialiser(profil()).unwrap();
+    for i in 0..400 {
+        let mut x = m(i * 2500);
+        x.gyro = [0., 0., 1. + (i % 2) as f32 * 0.0001];
+        x.rpm = None;
+        let s = v.pas(x, Some(r()), None);
+        assert_eq!(s.mode, Mode::Pilot);
+        if i == 399 {
+            assert!((s.angles[2] - 1.).abs() < 0.02);
+        }
+    }
+}
+#[test]
+fn coupure_sur_temps_ecoule() {
+    let mut v = Vol::<1000>::initialiser(profil()).unwrap();
+    v.pas(m(0), Some(r()), None);
+    for i in 1..=1001 {
+        let s = v.pas(m(i * 3000), None, None);
+        assert_eq!(s.mode, if i == 1001 { Mode::Cut } else { Mode::Descent });
+    }
+}
+#[test]
+fn gaz_invalides() {
+    for gaz_descente in [0., 1., -0.1, f32::NAN, f32::INFINITY] {
+        assert!(Vol::<400>::initialiser(Profil {
+            gaz_descente,
+            ..profil()
+        })
+        .is_none());
     }
 }
