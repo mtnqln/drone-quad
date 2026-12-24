@@ -2,10 +2,12 @@
 //! Each defect test failed before its fix.
 mod common;
 use common::*;
+use drivers::icm42688::Sample;
 use firmware::{
     console::{Console, RESTART},
     sectors::Sectors,
-    serial::{LinkState, Port, Text, DISCONNECT_POLLS, PACKET},
+    serial::{can_serve, can_serve_slot, LinkState, Port, Text, DISCONNECT_POLLS, PACKET},
+    *,
 };
 use std::collections::VecDeque;
 
@@ -309,6 +311,129 @@ fn damaged_sector_save_refusal_answer_matches_restart() {
         assert!(answer.contains("lost") && answer.ends_with(RESTART), "{answer}");
     }
 }
+
+/// Defect 5 (Q2): `main.rs` must skip USB on missed or overrun slots so consecutive slow USB steps
+/// cannot starve the 2.89 ms minimum IWDG watchdog into resetting the board.
+#[test]
+fn slow_usb_cannot_starve_watchdog_across_consecutive_slots() {
+    let main_rs = include_str!("../src/main.rs");
+    assert!(
+        main_rs.contains("can_serve_slot(timely, missed"),
+        "main.rs serves USB even on missed/overrun slots where watchdog was not fed"
+    );
+    // Minimum IWDG timeout: (WATCHDOG_RELOAD + 1) * 4 / 47 kHz = 136 / 47 kHz ≈ 2893 us.
+    let min_wd_us = (u64::from(WATCHDOG_RELOAD) + 1) * 4 * 1_000 / 47;
+    let simulate = |use_slot_gate: bool| -> u64 {
+        let mut fc = Supervisor::new(ready());
+        let mut t = 125u64;
+        let mut last = 0u64;
+        let mut last_feed = 0u64;
+        let mut max_gap = 0u64;
+        for _ in 0..40 {
+            let now = slot(t);
+            if now == last {
+                t += PERIOD;
+                continue;
+            }
+            let missed = now != last + PERIOD;
+            last = now;
+            let sample = Sample {
+                date_us: now - PERIOD,
+                gyro: [(now / PERIOD % 2) as f32 * 1e-3; 3],
+                accel: [0., 0., 9.81],
+            };
+            let out = fc.tick(now, Some(sample), false);
+            let work_us = 50u64;
+            let end = t + work_us;
+            let timely = healthy(now, end, (work_us * (CPU as u64 / 1_000_000)) as u32);
+            if !timely {
+                fc.overrun();
+            }
+            if out.watchdog(timely, missed, end - now) {
+                max_gap = max_gap.max(end - last_feed);
+                last_feed = end;
+            } else {
+                max_gap = max_gap.max(end - last_feed);
+            }
+            let age = (end - now) as u32;
+            let serve = if use_slot_gate {
+                can_serve_slot(timely, missed, age)
+            } else {
+                can_serve(age)
+            };
+            t = if serve { end + 200 } else { now + PERIOD };
+        }
+        max_gap
+    };
+    assert!(
+        simulate(false) > min_wd_us,
+        "without gating, slow USB should starve watchdog past {min_wd_us} us"
+    );
+    assert!(
+        simulate(true) <= 3 * PERIOD + 60,
+        "with gating, watchdog must be fed every recovery slot"
+    );
+}
+
+fn ibus(arm_on: bool) -> [u8; 32] {
+    let mut bytes = [0; 32];
+    bytes[..2].copy_from_slice(&[0x20, 0x40]);
+    for (i, pair) in bytes[2..30].as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let v: u16 = match i {
+            2 => 1000,
+            4 if arm_on => 2000,
+            _ => 1500,
+        };
+        pair.copy_from_slice(&v.to_le_bytes());
+    }
+    let sum = bytes[..30].iter().fold(u16::MAX, |a, b| a - u16::from(*b));
+    bytes[30..].copy_from_slice(&sum.to_le_bytes());
+    bytes
+}
+
+/// Q2: a single USB overrun on the ground resets rest/radio (does NOT lock kernel in Stop);
+/// repeating overruns every < 1.1 s make arming impossible while traffic persists.
+#[test]
+fn ground_overrun_recovers_after_single_miss_but_periodic_overruns_block_arming() {
+    let mut fc = Supervisor::new(ready());
+    let mut now = 0u64;
+    let mut tick = |fc: &mut Supervisor, gap: u64, on: bool| -> Option<[f32; 4]> {
+        now += gap;
+        let mut bytes = ibus(on).into_iter();
+        fc.read_radio(now, || bytes.next());
+        let s = Sample {
+            date_us: now - PERIOD,
+            gyro: [(now / PERIOD % 2) as f32 * 1e-3; 3],
+            accel: [0., 0., 9.81],
+        };
+        fc.tick(now, Some(s), false).motors
+    };
+    // Periodic missed slot every 0.9 s keeps resetting the 1.1 s rest+radio window.
+    for _ in 0..3 {
+        for _ in 0..7200 {
+            assert!(tick(&mut fc, PERIOD, false).is_none());
+        }
+        assert!(tick(&mut fc, 2 * PERIOD, false).is_none());
+    }
+    assert!(tick(&mut fc, PERIOD, true).is_none(), "must not arm after periodic overruns");
+    // Once overruns stop, 1.1 s (8800+ ticks) of clean disarmed slots lets it arm normally.
+    for _ in 0..9000 {
+        assert!(tick(&mut fc, PERIOD, false).is_none());
+    }
+    assert!(tick(&mut fc, PERIOD, true).is_some(), "single overrun must not lock drone");
+}
+
+/// Q7: CR, LF, and CR LF all run one command cleanly without double execution or stray errors.
+#[test]
+fn line_endings_cr_lf_and_crlf_all_work() {
+    let mut b = ReviewBench::new();
+    assert!(b.say("read arm\r").starts_with("arm = 5\n"));
+    assert!(b.say("read arm\n").starts_with("arm = 5\n"));
+    assert!(b.say("read arm\r\n").starts_with("arm = 5\n"));
+    assert_eq!(b.say("\r\n"), "");
+}
+
+
 
 
 

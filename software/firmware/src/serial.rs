@@ -53,6 +53,11 @@ pub fn can_serve(age_us: u32) -> bool {
     age_us <= crate::PERIOD as u32 - 40
 }
 
+/// Skip USB on missed or overrun slots so consecutive slow USB steps cannot starve the watchdog.
+pub fn can_serve_slot(timely: bool, missed: bool, age_us: u32) -> bool {
+    timely && !missed && can_serve(age_us)
+}
+
 /// Disarmed polls to keep DCTL.SDIS set after arming (~20 ms at 8 kHz) so the host sees unplug.
 pub const DISCONNECT_POLLS: u16 = 160;
 

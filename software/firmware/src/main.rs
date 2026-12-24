@@ -156,7 +156,8 @@ mod flight {
             let armed = controller.armed();
             #[cfg(feature = "motor-test")]
             let armed = controller.running();
-            let time_left = serial::can_serve(hw::micros().wrapping_sub(now as u32));
+            let time_left =
+                serial::can_serve_slot(timely, missed, hw::micros().wrapping_sub(now as u32));
             if text.step(armed, time_left, &mut usb, &mut console, &mut store) {
                 if store.used() {
                     text.queue(RESTART);
