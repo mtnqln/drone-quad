@@ -42,6 +42,7 @@ if [ "$mode" = firmware ] || [ "$mode" = test ]; then
         for drone in $drones; do
             rm -f "$images/firmware-$drone" "$images/firmware-$drone-motors"
             cargo test --offline --locked --features "$drone"
+            cargo test --offline --locked --features "$drone,motors"
             for motors in "" motors; do
                 name="firmware-$drone${motors:+-motors}"
                 cargo build --offline --locked --release --target "$target" --features "$drone,$motors" --target-dir "$CARGO_TARGET_DIR/$name"

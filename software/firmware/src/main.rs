@@ -42,6 +42,8 @@ mod flight {
         hw::start_rx();
         #[cfg(feature = "motors")]
         hw::output::init();
+        #[cfg(feature = "motors")]
+        let mut motors = hw::output::Motors::default();
         last = slot(clock.read(hw::micros()));
         loop {
             let now = slot(clock.read(hw::micros()));
@@ -54,15 +56,23 @@ mod flight {
             controller.read_radio(now, hw::receive);
             bus.failed = false;
             let sample = imu.poll(&mut bus, now).ok();
-            let out = controller.tick(
+            #[cfg(feature = "motors")]
+            let rpm = motors.rpm(now);
+            #[cfg(not(feature = "motors"))]
+            let rpm = None;
+            let out = controller.tick_with_speed(
                 now,
                 if frames.expired(now) { None } else { sample },
                 bus.failed,
+                rpm,
             );
             #[cfg(feature = "motors")]
-            let sent = hw::output::send_dshot(out.motors, start, now as u32)?;
+            let (sent, on_schedule) = {
+                let frame = motors.update(out.motors, start, now)?;
+                (frame.sent(), frame.on_schedule())
+            };
             #[cfg(not(feature = "motors"))]
-            let sent = true;
+            let (sent, on_schedule) = (true, true);
             if sent {
                 frames.sent(now);
             }
@@ -70,7 +80,7 @@ mod flight {
             let elapsed = hw::cycles().wrapping_sub(start);
             load.record(elapsed);
             hw::publish(&load, raw);
-            let timely = sent && healthy(now, clock.read(hw::micros()), elapsed);
+            let timely = on_schedule && healthy(now, clock.read(hw::micros()), elapsed);
             if !timely {
                 controller.overrun();
             }

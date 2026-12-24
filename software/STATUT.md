@@ -30,3 +30,8 @@ Board checks are pending. Next, check reset levels, timing, sensors and failsafe
 bench firmware retries safe ground faults and bounds flight faults as described
 in [firmware](firmware/README.md). PC tests and both F405 builds pass.
 Next, verify timing, watchdog, SPI recovery, ADC and motor shutdown without propellers.
+
+**Issue 61** — The motors images sample bidirectional DShot300
+with DMA and supply bounded RPM to the kernel. Tracking stays disabled in
+the current profile. Next, verify the 4 kHz command cadence, pin turnaround,
+pole count and timing on a bench without propellers. See [firmware](firmware/README.md).
