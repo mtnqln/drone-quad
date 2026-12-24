@@ -1,4 +1,7 @@
 # Statut software
-**Fait** — Réponses aux demandes `0002` (architecture V1) et `0003` (filtrage dynamique 60–250 Hz / suivi de régime moteur) ; contrat V1 et 60 mutations (`test_architecture.py`, `test_mutations.py`) ; chargeur SI et contrats partagés (`software/specs.py`, `software/contrats.py`) ; pile de vol et sécurités (`software/vol/` : coupe-bande fixe + dynamique `FiltreCoupeBandeDynamique`, superviseur radio/IMU/IA, contrôleur PID + mixeur Quad-X Betaflight, générateur/validateur CLI Betaflight V1) ; simulateur physique 6-DOF, bruit/vibration 68 Hz, injecteur de pannes et intégration boucle fermée (`software/simulation/` : 7 scénarios CLI + 28 tests) ; couche IA découplée et diagnostic spectral FFT (`software/ia/` : pilotes haut niveau, agents fautifs, isolation vérifiée par AST) ; mise à jour additive de `partage/interfaces/software.yaml` (`0.3.0`) et demande non bloquante `partage/demandes/0004-details-fc-et-capteurs-v1.md`.
-**En cours** — Suivi des demandes `0002` (validation carte/bus/montage amorti), `0003` (fermeture côté `chassis`) et `0004` (référence IMU, UART i-BUS, DShot bidirectionnel/Bluejay et capteur tension/courant) avec `electronique` et `chassis`.
-**Prochaine étape** — Exploiter les retours de la demande `0004` pour fixer `software.vol.frequence_boucle` et la configuration Betaflight V1 finale, puis confronter les hypothèses/calculs aux premières mesures réelles lors de l'essai au banc sans hélices réalisé par un humain.
+
+**Fait** — Noyau Rust de simulation sans allocation, PI trois axes, supervision et suivi du régime synthétique. Démonstration et tests via `./software/drone` et `./software/drone test`. Modèle Python 6-DOF et IA de simulation conservés. Décision 0003 et interface 1.0.0.
+
+**En cours** — Demandes 0004 et 0006 pour la carte, l'IMU et les ESC. Demande 0007 pour les fréquences du châssis. Aucun portage matériel validé.
+
+**Prochaine étape** — Raccorder le régulateur Rust au modèle 6-DOF et comparer les trajectoires et les pannes sur les mêmes scénarios avant d'étudier le portage.

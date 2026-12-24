@@ -1,17 +1,31 @@
-# Software
-Pilotage, simulation et IA. Voir `AGENTS.md`.
+# Contrôle Rust et simulation
 
-## Proposition V1 pour la demande 0002
+Depuis la racine du dépôt, avec Rust et Cargo déjà disponibles, lancer
 
-Un contrôleur dédié sous Betaflight assure la stabilisation avec gyroscope
-et accéléromètre. Le premier objectif est le pilotage radio. Aucune fonction
-IA, caméra IA ou carte compagnon prévue à ce stade. Une seconde carte
-nécessitera une demande au châssis et une interface de consignes indépendante
-de la commande des moteurs.
+```sh
+./software/drone
+```
+
+La commande compile hors ligne puis affiche le résultat de sept essais.
+Aucun réglage, périphérique ou accès réseau nécessaire. En cas d'écart
+inattendu elle indique le scénario et renvoie un code d'échec.
+`./software/drone test` ajoute les tests Rust, les contrats et les modèles
+Python (Python 3 et PyYAML requis, voir `outils/requirements.txt`).
+Le script garde les caches Cargo et la compilation dans le projet.
+
+## Ce que l'on teste
+
+Le [noyau Rust](vol/src/lib.rs) contrôle les **vitesses angulaires**
+sur trois axes. Le programme hôte simule une réponse du premier ordre.
+Il ne pilote aucun moteur. Le modèle six degrés de liberté Python garde
+son propre contrôleur. Le raccordement au noyau Rust reste à faire.
+
+Le choix Rust remplace la proposition 0002 (décision 0003). Le gyroscope
+et l'accéléromètre restent candidats. Aucun firmware à flasher à ce stade.
 
 La [PR électronique 1](https://github.com/mtnqln/drone-quad/pull/1) propose
 la SpeedyBee F405 V5 et un récepteur iBus. La [fiche fabricant](https://www.speedybee.com/speedybee-f405-v5-55a-stack/)
-indique Betaflight, cible SPEEDYBEEF405V5, et un carré de 30,5 mm avec
+indique un carré de 30,5 mm avec
 trous de 4 mm. Le test compare seulement les entraxes. Le châssis annonce
 des fixations M3. Vérifier les amortisseurs, les dégagements et le montage
 de la carte seule avant de valider la mécanique.
@@ -23,14 +37,14 @@ déterminer après identification de l'IMU et mesure de charge. La fréquence
 propre calculée du châssis (`68 Hz`) reste une piste à confronter aux journaux
 de vibration.
 
-## Architecture des 4 briques
+## Modèle de référence Python
 
 - **`specs.py` et `contrats.py`** : lecture unique des interfaces publiées dans
   `partage/interfaces/` avec conversion en unités SI, calcul de l'inertie
   Quad-X et conservation des statuts/sources (`ModeleSpecs`). Définition des
   contrats immuables partagés (`TrameRadio`, `MesureIMU`, `ConsigneIA`,
   `TelemetrieIA`, `CommandeMoteurs`, `EtatDrone`, `EtatSecurite`, `TypePanne`)
-  et de la géométrie moteur Quad-X Betaflight en repère corps FLU (`MOTEURS_QUAD_X`).
+  et de la géométrie moteur Quad-X en repère corps FLU (`MOTEURS_QUAD_X`).
 - **`vol/`** : stabilisation, filtrage (coupe-bande initial à `68 Hz`),
   mixage Quad-X, machine à états de sécurité et failsafe (`timeout_failsafe_radio = 0.5 s`,
   descente contrôlée puis coupure moteurs, coupure immédiate sur défaut IMU
@@ -46,7 +60,7 @@ de vibration.
 
 ## Séparation stricte V1 vs simulation et préparation V2
 
-- **V1 (vol réel visé)** : Betaflight seul sur le contrôleur de vol dédié
+- **V1 (vol réel visé)** : noyau Rust prévu sur le contrôleur de vol dédié
   (`vol.controleurs = 1`, `ia.ordinateurs = 0`, `ia.fonctions = []`). Aucune
   IA ne tourne sur le contrôleur de vol.
 - **Simulation et préparation V2** : le module `ia/` n'est exécuté qu'en

@@ -1,9 +1,5 @@
-"""Module de vol, filtrage, sécurité et configuration Betaflight V1."""
+"""Modèle de référence Python de la boucle de vol simulée."""
 
-from software.vol.betaflight_v1 import (
-    generer_config_betaflight_v1,
-    valider_config_betaflight_v1,
-)
 from software.vol.controleur import ControleurVol, EstimateurAttitude, GainsPID
 from software.vol.filtres import (
     FiltreCoupeBande,
@@ -28,6 +24,4 @@ __all__ = [
     "GainsPID",
     "EstimateurAttitude",
     "ControleurVol",
-    "generer_config_betaflight_v1",
-    "valider_config_betaflight_v1",
 ]
