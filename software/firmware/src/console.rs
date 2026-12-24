@@ -1,4 +1,4 @@
-//! Text commands: bytes in, one answer per line. The USB driver is not written yet.
+//! Text commands: bytes in, one answer per line. Driven over USB by `serial`.
 use crate::setup::{self, Refusal, Setup};
 use core::fmt::{self, Write};
 use drivers::arming::State;
@@ -69,6 +69,13 @@ impl Console {
 
     pub fn arming(&self) -> Result<(), Refusal> {
         setup::arming(&self.settings)
+    }
+
+    /// Drops an unfinished line, e.g. when the USB port closes.
+    pub fn clear_line(&mut self) {
+        self.len = 0;
+        self.too_long = false;
+        self.skip = false;
     }
 
     /// Runs one complete line. `save` erases a sector: see `sectors`.

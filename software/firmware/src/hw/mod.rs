@@ -86,7 +86,7 @@ pub fn init() -> Option<()> {
     flash.wait(0, 0x70f, 0x705, 1000)?;
     RCC.field(0, 0, 1 << 16);
     RCC.wait(0, 1 << 17, 1 << 17, 500_000)?;
-    RCC.write(4, PLL_M | PLL_N << 6 | 1 << 22 | 7 << 24);
+    RCC.write(4, PLL_M | PLL_N << 6 | 1 << 22 | PLL_Q << 24);
     RCC.write(8, 5 << 10 | 4 << 13); // APB1 /4, APB2 /2
     RCC.field(0, 0, 1 << 24);
     RCC.wait(0, 1 << 25, 1 << 25, 500_000)?;

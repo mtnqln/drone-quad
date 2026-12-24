@@ -5,7 +5,7 @@ use firmware::{
     board::{FLASH_PINS, PINS, USB_AF, USB_PINS},
     console::{Console, RESTART},
     sectors::Sectors,
-    serial::{motor_pins_free, Port, Text, FINISH_US, OUT, PACKET, TRIES},
+    serial::{can_serve, device_mode_forced, motor_pins_free, Port, Text, FINISH_US, OUT, PACKET, TRIES},
     setup::Refusal,
     *,
 };
@@ -162,7 +162,7 @@ fn a_long_answer_leaves_in_packets_and_the_next_line_waits() {
     assert!(steps >= 300 / PACKET, "one packet per slot");
     b.steps(false, 100);
     let all = String::from_utf8(b.usb.seen.clone()).unwrap();
-    let (list, rest) = all.split_at(all.find("arm = 5\n").unwrap());
+    let (list, rest) = all.split_at(all.rfind("arm = 5\n").unwrap());
     assert!(list.starts_with("roll = ") && list.contains("Type list"), "{list}");
     assert!(rest.starts_with("arm = 5\n") && !rest.contains("roll ="));
 }
@@ -252,6 +252,8 @@ fn a_computer_that_never_reads_only_blocks_the_text() {
     }
     b.usb.reading = true;
     b.steps(false, 100);
+    let seen = String::from_utf8(std::mem::take(&mut b.usb.seen)).unwrap();
+    assert!(seen.starts_with("roll = ") && seen.contains("Changed."), "{seen}");
     assert_eq!(b.max_tilt(), "max_tilt = 20");
 }
 
@@ -414,8 +416,12 @@ fn usb_has_its_own_pins_and_leaves_the_motor_pins_alone() {
         assert!(!PINS.contains(&pin));
         assert!(!FLASH_PINS.unwrap().contains(&pin));
     }
-    // PA9 is VBUS sensing and PA10 the ID pin of the USB core, both motor pads here.
-    assert!(PINS[..4].contains(&(0, 9)) && PINS[..4].contains(&(0, 10)));
+    // PA8 is SOF, PA9 is VBUS sensing and PA10 is ID of the USB core; all three are motor pads.
+    assert!(
+        PINS[..4].contains(&(0, 8))
+            && PINS[..4].contains(&(0, 9))
+            && PINS[..4].contains(&(0, 10))
+    );
     let novbussens = 1 << 21;
     let pwrdwn = 1 << 16;
     assert!(motor_pins_free(novbussens | pwrdwn));
@@ -423,4 +429,52 @@ fn usb_has_its_own_pins_and_leaves_the_motor_pins_alone() {
     for bit in [18, 19, 20] {
         assert!(!motor_pins_free(novbussens | pwrdwn | 1 << bit), "{bit}");
     }
+    let fdmod = 1 << 30;
+    assert!(device_mode_forced(fdmod));
+    assert!(!device_mode_forced(0));
+    for bit in [8, 9, 29] {
+        assert!(!device_mode_forced(fdmod | 1 << bit), "{bit}");
+    }
+    assert!(can_serve(0) && can_serve(85) && !can_serve(86));
+    let hw_text = include_str!("../src/hw/text.rs");
+    assert!(hw_text.contains("motor_pins_free") && hw_text.contains("device_mode_forced"));
+    assert!(hw_text.contains("USB_PINS") && !hw_text.contains("PINS["));
+}
+
+#[test]
+fn arming_drops_a_half_sent_answer() {
+    let mut b = Bench::new();
+    b.usb.reading = false;
+    b.say("list\n");
+    assert!(b.usb.seen.is_empty());
+    b.steps(true, 1);
+    b.usb.chip.clear();
+    b.usb.reading = true;
+    b.steps(false, 100);
+    assert!(b.usb.seen.is_empty(), "{:?}", b.usb.seen);
+    assert_eq!(b.max_tilt(), "max_tilt = 50");
+}
+
+#[test]
+fn finish_handles_microsecond_rollover() {
+    let mut b = Bench::new();
+    b.usb.reading = false;
+    b.text.queue("Saved.\n");
+    let mut clock = u32::MAX - 20;
+    let calls = std::cell::Cell::new(0u32);
+    assert!(!b.text.finish(&mut b.usb, || {
+        calls.set(calls.get() + 1);
+        clock = clock.wrapping_add(13);
+        clock
+    }));
+    let waited = 13 * (calls.get() - 1);
+    assert!((FINISH_US..FINISH_US + 100).contains(&waited), "{waited}");
+}
+
+#[test]
+fn a_panic_drives_the_motor_pads_low() {
+    let hw = include_str!("../src/hw/mod.rs");
+    assert!(hw.contains("fn panic(_: &core::panic::PanicInfo) -> ! {\n    halt()\n}"));
+    assert!(hw.contains("pub fn halt() -> ! {\n    cortex_m::interrupt::disable();\n    inactive();"));
+    assert!(hw.contains("for &p in &PINS[..4] {\n        level(p, false);\n        mode(p, 1)"));
 }

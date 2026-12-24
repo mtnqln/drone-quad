@@ -3,7 +3,7 @@
 **No board tests. Only a human may flash. Remove all propellers before first power.** Steps: [FLASHING.md](FLASHING.md).
 Bench tests without propellers: [BENCH.md](BENCH.md).
 Each image is made for one drone. Its settings come from the simulation. Do not fly it.
-**No image can arm yet:** arming needs saved [settings](#settings), and the USB text port is not written.
+All images refuse arming until the [settings](#settings) are confirmed and saved over USB.
 
 With Rust 1.98.1, the thumbv7em-none-eabihf target and cached crates, run
 `./software/drone firmware petit-drone` from the root (or `grand-drone`, or nothing for both).
@@ -156,9 +156,27 @@ PC tests use a fake flash: a power cut at each access, worn or protected sector,
 *Not verified*, from memory of RM0090 and the datasheet: sector map, unlock keys, erase times (2 s at most with 32-bit
 access and 2.7–3.6 V), cache reset, stall while busy, watchdog reload time. Register bits agree with the `stm32f4` crate.
 
-**What remains:** the USB driver, in [hw/text.rs](src/hw/text.rs). `receive` gives one byte or `None` without waiting.
-`send` waits, with a limit, until the answer has left, because a restart may follow. The 48 MHz USB clock and the pins are not set up.
-On the board, measure the erase time, the pad levels during a save and the restart.
+### Connect over USB (never tested on a board)
+
+Remove all propellers and keep the drone disarmed. USB runs on OTG FS (PA11/PA12, 48 MHz clock)
+and disconnects while armed. It never arms the drone or moves a motor.
+
+1. Plug the board into a computer with a USB data cable. It shows up as a serial port:
+   - Linux: `/dev/ttyACM0` (run `picocom /dev/ttyACM0` or `screen /dev/ttyACM0`)
+   - macOS: `/dev/cu.usbmodem*` (run `screen /dev/cu.usbmodem*`)
+   - Windows: a `COM` port in Device Manager (open with PuTTY, Serial mode)
+2. Press Enter, then type one command per line and press Enter:
+   ```text
+   list
+   read max_tilt
+   write max_tilt 40
+   confirm
+   save
+   ```
+3. After `save`, the board restarts and the USB port closes briefly. Open it again and type `list`
+   to check that it says `Confirmed and saved.` Use `reset` to go back to defaults.
+
+On the board, verify USB enumeration, the 48 MHz clock, PA8/PA9/PA10 levels, erase time and restart.
 
 ## First bench checks, all hardware settings not verified
 

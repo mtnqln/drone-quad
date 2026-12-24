@@ -30,10 +30,27 @@ pub trait Port {
     fn idle(&mut self) -> bool;
 }
 
-/// GCCFG of the USB core (RM0090, bit numbers checked with the `stm32f4` crate): VBUS sensing off
-/// (NOVBUSSENS 21), VBUSASEN 18, VBUSBSEN 19 and SOF output 20 clear. PA9 and PA10 stay motor pads.
+/// OTG_FS_GCCFG (offset 0x38, RM0090, bits checked with `stm32f4` 0.16.0):
+/// - bit 16 PWRDWN = 1 (FS transceiver on)
+/// - bit 18 VBUSASEN = 0, bit 19 VBUSBSEN = 0, bit 21 NOVBUSSENS = 1 (PA9 / M2 stays a motor pad)
+/// - bit 20 SOFOUTEN = 0 (PA8 / M1 stays a motor pad)
+///
+/// Only PA11 (DM) and PA12 (DP) use AF10.
 pub fn motor_pins_free(gccfg: u32) -> bool {
     gccfg & (0xf << 18) == 1 << 21
+}
+
+/// OTG_FS_GUSBCFG (offset 0x0c, RM0090, bits checked with `stm32f4` 0.16.0):
+/// - bit 8 SRPCAP = 0, bit 9 HNPCAP = 0, bit 29 FHMOD = 0, bit 30 FDMOD = 1 (forced device mode)
+///
+/// Keeps PA10 (M3, OTG_FS_ID) unused by the USB core.
+pub fn device_mode_forced(gusbcfg: u32) -> bool {
+    gusbcfg & (1 << 30 | 1 << 29 | 1 << 9 | 1 << 8) == 1 << 30
+}
+
+/// Same 40 us remaining-slot budget as the flight log.
+pub fn can_serve(age_us: u32) -> bool {
+    age_us <= crate::PERIOD as u32 - 40
 }
 
 pub struct Text {
@@ -96,9 +113,9 @@ impl Text {
         }
         port.poll();
         if !port.ready() {
-            // As when armed: what came before is dropped.
+            // Port closed or unplugged: drop any old answer and unfinished line.
             self.clear();
-            console.poll(true, || None, flash);
+            console.clear_line();
             return false;
         }
         if self.sent < self.total {
