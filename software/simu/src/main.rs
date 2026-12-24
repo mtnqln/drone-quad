@@ -2,11 +2,13 @@
 use simu::{
     boucle::Essai,
     campagne::{campagne, jouer, voler, Echec, INCIDENTS},
+    effects::Gusts,
     modele::Etat,
     params::ParamsDrone,
     params_generes::TOUS,
     pilote::{Manoeuvre, Pilote},
     scenarios,
+    study::{worst, Case},
 };
 use std::{process::ExitCode, time::Instant};
 
@@ -14,6 +16,7 @@ const AIDE: &str = "Simulateur, aucun matériel connecté.
   simu demo                      un décollage et un virage, à 400 Hz et 8 kHz
   simu scenarios                 essais de référence des deux drones
   simu campagne N [GRAINE]       N vols au hasard par drone et par cadence
+  simu study N                   60 s flights in gusts, worst of N seeds per line
   simu rejouer DRONE HZ GRAINE   un vol de campagne en détail";
 const CADENCES: [u32; 2] = [400, 8000];
 
@@ -117,6 +120,45 @@ fn lancer_campagne(vols: usize, base: u64) -> bool {
     ok
 }
 
+fn study(seeds: u64) {
+    println!("drone         rate sticks    wind gusts bias | tilt deg (seed) | error deg (seed) | saturated s | lost");
+    for drone in TOUS {
+        for hz in CADENCES {
+            for held in [false, true] {
+                for gusts in [None, Some(Gusts::STRONG)] {
+                    for wind in [0.0, 3.0, 6.0] {
+                        for bias in [0.0, 0.01] {
+                            let w = worst(
+                                &Case {
+                                    drone,
+                                    hz,
+                                    held,
+                                    wind,
+                                    gusts,
+                                    bias,
+                                },
+                                seeds,
+                            );
+                            println!(
+                                "{:<12} {hz:>5} {:<8} {wind:>4} {:>5} {bias:<4} | {:>5.2} ({:>10}) | {:>5.2} ({:>10}) | {:>6.3} | {}/{seeds}",
+                                drone.nom,
+                                if held { "held" } else { "released" },
+                                if gusts.is_some() { "yes" } else { "no" },
+                                w.tilt.0.to_degrees(),
+                                w.tilt.1,
+                                w.error.0.to_degrees(),
+                                w.error.1,
+                                w.saturated_s.0,
+                                w.lost
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn trouver(nom: &str) -> Result<&'static ParamsDrone, String> {
     let mut drones = TOUS.into_iter();
     drones
@@ -130,6 +172,10 @@ fn executer(args: &[&str]) -> Result<bool, String> {
         ["scenarios"] => Ok(tous_les_scenarios()),
         ["campagne", n] => Ok(lancer_campagne(nombre(n)?, 1)),
         ["campagne", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?)),
+        ["study", n] => {
+            study(nombre(n)?);
+            Ok(true)
+        }
         ["rejouer", nom, hz, graine] => {
             let r = jouer(trouver(nom)?, nombre(hz)?, nombre(graine)?);
             println!("{r:#?}");

@@ -19,6 +19,7 @@ pub mod params;
 pub mod params_generes;
 pub mod pilote;
 pub mod scenarios;
+pub mod study;
 
 pub type V3 = [f64; 3];
 pub type V4 = [f64; 4];
