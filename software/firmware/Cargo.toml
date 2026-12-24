@@ -21,6 +21,10 @@ settings = { path = "../settings" }
 cortex-m = "=0.7.10"
 cortex-m-rt = "=0.7.7"
 stm32f4 = { version = "=0.16.0", features = ["stm32f405", "rt"] }
+# USB serial port for the settings, all MIT.
+synopsys-usb-otg = { version = "=0.5.0", features = ["fs"] }
+usb-device = "=0.3.3"
+usbd-serial = "=0.2.2"
 
 [profile.release]
 opt-level = 3
