@@ -117,6 +117,7 @@ impl Acquisition {
         self.precedent = Some(t);
         Ok(())
     }
+    #[inline(always)]
     fn filtrer<const F: u32>(
         &mut self,
         g: &mut [f32; 3],

@@ -55,6 +55,13 @@ pub struct Vol<const F: u32> {
     panne: bool,
     late_idle: Option<Restart>,
 }
+
+#[cold]
+#[inline(never)]
+fn delayed_timing(us: u32, scale: f32) -> (f32, f32) {
+    (us as f32 * 1e-6, scale / us as f32)
+}
+
 impl<const F: u32> Vol<F> {
     // Moyenne du gyro sur une fenêtre entière, sans perdre les rotations intermédiaires.
     // À 1 kHz, 500 Hz est le sous-multiple le plus proche de 400 Hz.
@@ -148,11 +155,17 @@ impl<const F: u32> Vol<F> {
         }
         self.capteurs.precedent = Some(m.temps_us);
         // Bits, because a held NaN differs from itself.
-        let bits = |v: [f32; 3]| v.map(f32::to_bits);
+        let same_bits =
+            |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
         if let Some((date, g, a)) = self.imu {
-            let same = || bits(m.gyro) == bits(g) && bits(m.accel) == bits(a);
-            if m.imu_us < date || (m.imu_us == date && !same()) {
+            if m.imu_us < date {
                 return None;
+            }
+            if m.imu_us == date {
+                core::hint::cold_path();
+                if !same_bits(m.gyro, g) || !same_bits(m.accel, a) {
+                    return None;
+                }
             }
         }
         if ecart > periode + 2500 {
@@ -172,6 +185,7 @@ impl<const F: u32> Vol<F> {
             accel: m.accel,
         };
         if let Some(restart) = self.late_idle.take() {
+            core::hint::cold_path();
             let frame = input.radio_valide().filter(|_| input.valid_imu());
             let stamp = frame.and_then(|r| m.temps_us.checked_sub(r.age_us as u64));
             match (restart, frame, stamp) {
@@ -231,17 +245,24 @@ impl<const F: u32> Vol<F> {
                 .is_ok();
         if valide {
             g = self.filtre.filter::<F>(g)?;
+            // After catch-up the remainder is below two periods (at most 5000 us).
+            let remaining_us = reste as u32;
             for (s, x) in self.somme.iter_mut().zip(g) {
-                *s += x * reste as f32;
+                *s += x * remaining_us as f32;
             }
             self.fenetre_us += dt_us;
-            if self.fenetre_us >= Self::N * periode as u32 {
-                let dt = self.fenetre_us as f32 * 1e-6;
+            let window = Self::N * periode as u32;
+            if self.fenetre_us >= window {
+                let (dt, weight) = if self.fenetre_us == window {
+                    (window as f32 * 1e-6, 1. / window as f32)
+                } else {
+                    delayed_timing(self.fenetre_us, 1.)
+                };
                 // A held measurement must not count twice.
                 let fresh = self.correction_us != Some(m.imu_us);
                 self.correction_us = Some(m.imu_us);
                 self.attitude.update(
-                    self.somme.map(|x| x * (1. / self.fenetre_us as f32)),
+                    self.somme.map(|x| x * weight),
                     fresh.then_some(m.accel),
                     dt,
                 )?;
@@ -255,14 +276,13 @@ impl<const F: u32> Vol<F> {
         let angles = self.attitude.angles();
         g = self.attitude.unbias(g);
         let moteurs = if let Some(r) = d.request {
-            self.pid.control(
-                r.axes,
-                [angles[0], angles[1]],
-                g,
-                r.throttle,
-                dt_us as f32 * 1e-6,
-                1e6 / dt_us as f32,
-            )?
+            let (dt, hz) = if dt_us == periode as u32 {
+                (periode as f32 * 1e-6, F as f32)
+            } else {
+                delayed_timing(dt_us, 1e6)
+            };
+            self.pid
+                .control(r.axes, [angles[0], angles[1]], g, r.throttle, dt, hz)?
         } else {
             self.pid.reset();
             [0.; 4]

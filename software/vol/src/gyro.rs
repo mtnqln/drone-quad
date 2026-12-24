@@ -49,12 +49,9 @@ impl GyroFilter {
             state.z2 = b * *sample - d * y;
             state.low += alpha * (y - state.low);
             *sample = state.low;
-        }
-        if !axes
-            .iter()
-            .all(|s| s.low.is_finite() && s.z1.is_finite() && s.z2.is_finite())
-        {
-            return None;
+            if !state.low.is_finite() || !state.z1.is_finite() || !state.z2.is_finite() {
+                return None;
+            }
         }
         self.axes = axes;
         Some(gyro)

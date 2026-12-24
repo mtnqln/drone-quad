@@ -69,3 +69,29 @@ The bench does not detect a stuck sensor that renews its timestamp.
 `frames.rs` checks offline 14 i-BUS channels and the DShot forward
 words of two bytes with an explicit inversion of the sum. No calibration,
 ESC speed decoding or in-flight fault behavior is validated.
+
+## Estimate one 8 kHz tick on Cortex-M4F
+
+From the repository root with Rust 1.98.1, the hard-float Thumb target,
+Python 3, llvm-nm and llvm-objdump already available, run
+
+```sh
+sh software/vol/tools/build.sh "$PWD/software/build/tick-after"
+python3 -B software/vol/tools/tick.py software/build/tick-after/tick --trace
+python3 -B -m unittest discover software/vol/tools
+```
+
+Use a different output directory for each revision. The probe keeps all
+outputs of a radio-only tick with no RPM. Firmware LTO can inline it and
+discard unused outputs. The tool lists the whole probe, then estimates
+longest paths through a fresh sample with an observer update, including
+the case with 20 missed slots. It assumes angles below one turn in
+magnitude. Large angles can reach software division via fmodf. Check
+the printed branch exclusions against the assembly after compiler changes.
+Only hardware can establish actual timing.
+
+For a host comparison run `cargo run --offline --release -p controle
+--example bits` from software/ with separate CARGO_TARGET_DIR values.
+Redirect stdout to a different file for each revision and use cmp.
+Use the same example on both revisions. The recorded IMU samples are
+sparse and replayed consecutively. Random inputs cover 128 seeds per drone.
