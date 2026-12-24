@@ -1,8 +1,8 @@
 # Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
 partie: software
-version: 1.3.0
+version: 1.4.0
 maj: 2026-12-24
-resume: Noyau Rust en simulation uniquement, sans pilote matériel ni IA embarquée.
+resume: Large drone Rust kernel and offline F405 build. No board tests.
 specs:
   vol:
     controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
@@ -10,7 +10,8 @@ specs:
     radio: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "software/README.md"}
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "software/README.md"}
     pile_logicielle: {valeur: "Rust", unite: "-", statut: exigence, source: "partage/decisions/0003-controle-rust.md", note: "Rust demandé, no_std retenu pour le noyau"}
-    frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
+    frequence_boucle: {valeur: 8000, unite: Hz, statut: hypothese, source: "software/firmware/src/lib.rs", note: "Firmware target, timing unmeasured"}
+    firmware: {valeur: "STM32F405 168 MHz, ICM-42688-P SPI3, i-BUS USART2 RX PA3", unite: "-", statut: hypothese, source: "software/firmware/README.md", note: "Confirm pad and board revision. DShot300 disabled by default."}
     filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "simulation Rust, point de départ à confirmer"}
     filtre_dynamique_regime: {valeur: "suivi_rpm_43.28_117.32_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Bande arrondie, désactivée si elle atteint la moitié de la cadence. Régime synthétique."}
     gaz_descente: {valeur: 0.2601675, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Fraction de poussée en simulation, coupure après 3 s. Impact non maîtrisé."}

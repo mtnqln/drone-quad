@@ -1,0 +1,36 @@
+# GEPRC TAKER F405 bench firmware
+
+**No board tests. Only a human may flash. Remove all propellers before first power.**
+This build uses the grand-drone simulation profile. Do not fly it.
+
+With Rust 1.98.1, the thumbv7em-none-eabihf target and cached crates, run
+`./software/drone firmware` from the root. It runs PC tests and builds two release
+ELFs in `software/target/thumbv7em-none-eabihf/release/`.
+
+- `firmware` drives all four motor pads low from early initialization. No output driver is linked.
+- `firmware-motors` enables the `motors` feature. It can spin motors. Check first with the ESC disconnected.
+  TODO implement bidirectional telemetry after measuring the lines. RPM stays absent.
+
+[Board table](src/board.rs) uses facts from the [public pin map](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h).
+HSE is 8 MHz. TIM2 runs at 1 MHz. One polling loop uses 125 µs boundaries.
+Before kernel creation, 800 distinct still samples near level set roll and pitch.
+Yaw starts at zero. Motion resets the window. Slow motion and steady acceleration can fool it.
+Any missed running slot, bus failure or kernel stop ends the run even on the ground.
+The watchdog resets the board. The switch must go off then on after each boot.
+
+First time only, with a network, from `software/firmware/`: `rustup target add thumbv7em-none-eabihf`, then
+`CARGO_HOME=../build/cargo cargo fetch --locked`.
+
+PC tests cover timing math, rollover, load, queue loss, resource conflicts, DMA rows and flags,
+tilt, arming and late ticks. PC time cannot predict chip time.
+Debugger `STATS` holds peak and mean work cycles (divide by 21,000 for load),
+raw voltage and current, an overrun flag, then the radio line errors. A damaged radio byte costs one frame and never stops the run. Work includes DMA wait and excludes
+statistics and watchdog bookkeeping. The mean restarts after 2³²−1 samples.
+
+## First bench checks, all hardware settings not verified
+
+1. Confirm board revision, MCU, supply for five flash wait states, 8 MHz crystal and reset pulls. Disconnect ESCs.
+2. Human flashes the default image. Scope all four pads through reset and faults. Check 168 MHz, tick timing, DWT and watchdog (nominal 4 ms after startup).
+3. Confirm SPI3 identity, CW180 axis signs, rest rejection and raw ADC channels. Input impedance, sample time and scales are unknown.
+4. Check assumed non-inverted PA3 RX, 115200 baud, channel order, switch and [radio loss behavior](../drivers/README.md).
+5. With ESCs still isolated, scope TIM1/TIM8 DShot300 and DMA2 routes, order, idle and shutdown. Check worst-case load and the assumed 65 µs frame budget.
