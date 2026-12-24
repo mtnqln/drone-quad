@@ -17,6 +17,7 @@
 | Bras imprimé face moteur sur le lit | aucun support ; en vol, l'effort suit les couches |
 | Pied intégré au bras | aucune pièce en plus, mais c'est la zone la plus chargée à l'atterrissage |
 | 3 parois, 15 % de remplissage, plein aux boulons | plus léger et plus rapide que 4 parois, qui rempliraient moins bien la zone serrée |
+| ESC 4 en 1 au centre, sous le contrôleur | libère les bras ; 62 x 62 x 27 mm disponibles sous l'étage |
 | PLA+ | facile à imprimer, mais ramollit vers 55-60 °C |
 
 ## Ajouter un module
@@ -35,6 +36,7 @@ Tous les modules utilisent la même attache : **deux trous M3 espacés de 70 mm*
 - **Nouveau module :** partir de `src/modules.py` et réutiliser `MOD_PTS`.
 
 ## Limites
+- **ESC au centre :** place vérifiée par calcul, pas la chaleur. Laisser l'air circuler et contrôler la température au premier essai : le PLA+ ramollit.
 - **Chute :** une chute de 0.5 m sur sol dur casse le châssis. Le calcul donne environ 5 cm absorbés sans casse. Des patins souples sont conseillés.
 - **Vibrations :** le châssis résonne vers 70 Hz, comme la rotation des moteurs en stationnaire (66 à 80 Hz). Il faut un filtre qui suit leur régime (demande 0003, répondue).
 - **Serrage :** 0.25 N·m au plus sur les M3x50, avec une rondelle de chaque côté ; 0.12 N·m sur les vis moteur.

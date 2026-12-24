@@ -1,6 +1,6 @@
 # Petit drone : ce que la partie chassis garantit aux autres. Seule la partie chassis modifie ce fichier.
 partie: chassis
-version: 1.0.1
+version: 2.0.0
 maj: 2026-12-24
 resume: Quad en X de 260 mm pour l'intérieur, corps en un seul bloc PLA+, hélices de 5 pouces protégées sur les côtés.
 specs:
@@ -23,7 +23,7 @@ specs:
   helice:
     diametre_max: {valeur: 127, unite: mm, statut: calcule, source: "frame.py prop_r", note: "5 pouces ; 3.5 mm de jeu avec la protection"}
   esc:
-    enveloppe_max_LxlxH: {valeur: [45, 16, null], unite: mm, statut: hypothese, source: "frame.py bras()", note: "sur un bras, non testé ; préférer une carte 4 en 1 de 30.5 au centre"}
+    enveloppe_max_LxlxH: {valeur: [62, 62, 27], unite: mm, statut: calcule, source: "chassis/petit-drone/src/test_modules.py interf", note: "pile entière au centre, sous l'étage : ESC 4 en 1, contrôleur, silentblocs et vis M3x30 au plus. Pas d'ESC sur les bras"}
   batterie:
     enveloppes_validees_LxlxH: {valeur: [[72, 36, 23], [80, 38, 30]], unite: mm, statut: calcule, source: "test_modules.py", note: "sous la plaque"}
     baie_largeur_x_hauteur: {valeur: [38, 30], unite: mm, statut: calcule, source: "frame.py bay_w, bat_h"}
@@ -40,5 +40,5 @@ specs:
     masse_max_avant: {valeur: 80, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "support compris, centre de gravité à x=95 mm (pivot de la caméra), avec 150 g au plus sur l'étage"}
   vibrations:
     premier_mode: {valeur: 45, unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md"}
-    modes_calcules: {valeur: [45, 68, 100, 101, 104, 121, 140, 175, 194, 205, 214, 230], unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "étage de 250 g, caméra de 20 g"}
+    modes_calcules: {valeur: [45, 68, 95, 101, 102, 113, 140, 152, 195, 205, 213, 229], unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "étage de 250 g, caméra de 20 g"}
     rotation_stationnaire: {valeur: [180, 220], unite: Hz, statut: hypothese, source: "estimation, hélice de 5 pouces, environ 700 g", note: "plusieurs modes dans cette plage : filtre suivant le régime et carte sur amortisseurs"}

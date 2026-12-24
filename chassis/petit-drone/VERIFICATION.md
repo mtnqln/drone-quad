@@ -4,7 +4,7 @@ Contrôles par calcul, menés par trois agents indépendants, puis refaits sur l
 ## Rejoués par `./build.sh`
 | Contrôle | Résultat |
 |---|---|
-| Assemblage : corps, protections, hélices, moteurs, vis, cartes, 2 batteries, modules | 53 contrôles OK, aucune interférence |
+| Assemblage : corps, protections, hélices, moteurs, vis, cartes, pile ESC + contrôleur de 62x62x27 mm, 2 batteries, modules | 56 contrôles OK, aucune interférence |
 | Accès du tournevis aux vis moteur | tige de 6 mm de rayon |
 | Garde au sol sous la sangle de batterie | 8 mm au moins |
 | Champ caméra standard et grand angle | dégagé sans incliner |
@@ -23,7 +23,7 @@ Masse calculée : 706 g, dont batterie 120 g, étage 150 g et caméra 20 g. Le c
 | Le même, étage à 150 g et avant à 80 g / 100 g | 3.2 / 2.9, d'où la limite de 80 g |
 | **Chute à plat sur sol dur** | **casse vers 5 cm** |
 
-Modes propres (étage 250 g, calculés sans visserie) : 45, 68, 100, 101, 104, 121, 140, 175, 194, 205, 214, 230 Hz.
+Modes propres (étage 250 g, caméra 20 g) : 45, 68, 95, 101, 102, 113, 140, 152, 195, 205, 213, 229 Hz.
 
 ## Masses
 | Élément | Masse |
