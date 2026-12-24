@@ -7,8 +7,15 @@ Quadricoptère de 440 mm imprimé en 3D : batterie 3S d'au moins 2200 mAh, Raspb
 | Partie | État |
 |---|---|
 | [`chassis/`](chassis/) | v2 conçue et simulée, pas encore imprimée |
-| [`electronique/`](electronique/) | [liste d'achat](electronique/ACHATS.md) proposée (environ 300 €), rien de commandé |
+| [`electronique/`](electronique/) | achats proposés, rien de commandé |
 | [`software/`](software/) | à démarrer |
+
+## Électronique
+- Liste d'achat proposée, environ 400 € hors port ; rien n'est commandé.
+- 4 moteurs A2212, 4 ESC 30 A, contrôleur de vol F405, radio FlySky, batterie 3S 2200 mAh.
+- Commander d'abord 1 seul moteur pour mesurer ses filetages.
+- Contrôleur de vol : attendre le choix de l'architecture logicielle (demande 0002).
+- Détail, câblage et sécurité : [`electronique/ACHATS.md`](electronique/ACHATS.md).
 
 Les parties échangent par [`partage/`](partage/) : dimensions, contraintes, questions et décisions. **Humains et agents commencent par [`AGENTS.md`](AGENTS.md).**
 
