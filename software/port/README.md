@@ -17,7 +17,7 @@ trame(1, 1, struct.pack("<4f", 0.125, -0.125, 1.0, 0.5))   # roll, pitch, yaw, t
 
 | Type | Direction | Content |
 |---|---|---|
-| 1 | pilot assistance | 4 floats: roll and pitch (rad), yaw (rad/s), throttle (0 to 1) |
+| 1 | pilot assistance | 4 floats: roll and pitch (rad), yaw (rad/s), throttle (0 to 1, otherwise the message is refused) |
 | 2 | remove assistance | empty |
 | 3 | request capabilities | empty |
 | 131 | reply to type 3 | version, then accepted types |
