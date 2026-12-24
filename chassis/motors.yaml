@@ -8,6 +8,9 @@
 #   prop      height of the propeller seat above the motor seat: the lowest one of the family
 #   lengths   screws [with guard, without] for the small drone, [length] for the large one
 #   torque    maximum, N.m
+# Small drone: the version changes the body and the guards, there is no bolted adapter plate between motor and arm. A plate would
+# add 8 screws that can loosen, lift the propeller out of its guard, and need its own strength proof. The price: another motor
+# size means printing the body again (11 h 30).
 # motors: real motors with their public source. The first one is used by the bench for mass and thrust.
 #   interface: true   the numbers come from partage/interfaces (electronique)
 #   bench: [volts, throttle, grams, propeller]  row of the maker's table that is nearest to a 3S battery (11.1 V)
