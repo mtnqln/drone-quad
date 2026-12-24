@@ -23,10 +23,11 @@ COMMON={
     'assembly.motor_hole_patterns','assembly.motor_max_diameter','assembly.motor_screw_engagement_min','assembly.motor_screw_engagement_max','modules.hole_pattern','modules.front_cog_x','strength.material_around_module_holes']),
  'mass':dict(cmd=[BENCH/'test_mass.py'],limits=['mass.thrust_to_weight'],after='gcode'),
  'print':dict(cmd=[BENCH/'print/test_print.py'],limits=['print.min_wall_thickness'],after='gcode'),
+ 'strength':dict(cmd=[BENCH/'strength/test_strength.py'],limits=['strength.min_safety_factor','landing.design_load_factor','landing.min_survivable_drop_height','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass',
+    'assembly.frame_screw_torque','assembly.motor_screw_torque']),
 }
 # Tests still to write. The issue replaces its line here by a line in COMMON.
 PENDING={
- 'strength':dict(issue='#97',limits=['strength.min_safety_factor','landing.design_load_factor','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass','assembly.frame_screw_torque','assembly.motor_screw_torque']),
  'vibration':dict(issue='#98',limits=['vibration.min_mode_separation']),
 }
 
@@ -83,7 +84,7 @@ def judge(limits,tests,rows,pending):
     for i,l in limits.items():
         got=[r for r in rows if r.get('limit')==i]; bad=[r for r in got if r['ok'] is False]; line=dict(id=i,rule=l['rule'],status=l['status'])
         if bad: line.update(state='failed',why=f'{len(bad)} of {len(got)} checks: {bad[0]["name"]}, {bad[0]["detail"]}')
-        elif l['status']=='a_definir': line.update(state='not judged',why='no value in limits.yaml (a_definir)'+(f', found: {got[0]["detail"]}' if got else ''))
+        elif l['status']=='a_definir': line.update(state='not judged',why='no value in limits.yaml (a_definir)'+(', found: '+'; '.join(f'{r["name"]}: {r["detail"].removesuffix(" -")}' for r in got) if got else ''))
         elif got: line.update(state='ok',why=f'{len(got)} checks')
         elif i in claimed: line.update(state='failed',why=f'test {claimed[i]} gave no result'); extra.append(fail(claimed[i],'no result for a limit',i))
         elif i in later: line.update(state='not judged',why=f'test not written yet, issue {later[i]}')

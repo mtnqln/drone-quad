@@ -79,12 +79,20 @@ class Fake(unittest.TestCase):
 
 class Examples(unittest.TestCase):
     """The whole bench on real shapes. The set of failed limits must be exactly the expected one."""
+    BREAKS={'landing.design_load_factor','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass'}      # a loose piece: no strength result at all
     WANT=dict(good=set(),bad_too_large={'print.bed_xy'},bad_battery={'assembly.battery_envelopes'},bad_propellers={'clearance.interference_volume'},
-        bad_floating={'print.no_floating_islands'},bad_hollow_columns={'strength.screw_column_fill'},
-        bad_motor_pattern={'assembly.motor_hole_patterns'},bad_motor_diameter={'assembly.motor_max_diameter'},bad_motor_screw={'assembly.motor_hole_patterns'})
+        bad_floating={'print.no_floating_islands'}|BREAKS|{'assembly.frame_screw_torque','assembly.motor_screw_torque'},bad_hollow_columns={'strength.screw_column_fill'},
+        bad_motor_pattern={'assembly.motor_hole_patterns'},bad_motor_diameter={'assembly.motor_max_diameter'},bad_motor_screw={'assembly.motor_hole_patterns'},bad_thin_arm=BREAKS)
     def test_examples(self):
+        low={}
         for n,want in self.WANT.items():
             with self.subTest(n):
                 r=run.bench(BENCH/'examples'/f'{n}.py',say=lambda s:None); print(f'{n}: {run.verdict(r)}, {r["seconds"]:.0f} s:',r['failures'][0]['name']+', '+r['failures'][0]['detail'] if want and r['failures'] else '',file=sys.stderr)
                 self.assertEqual(r['accepted'],not want,r['failures']); self.assertEqual({l['id'] for l in r['limits'] if l['state']=='failed'},want)
+                low[n]={x['name']:float(x['detail'].split()[0]) for x in r['results'] if x.get('limit')=='strength.min_safety_factor'}
+        for k,v in low['good'].items():      # thin arms: weaker at every landing
+            if 'landing' in k: self.assertLess(low['bad_thin_arm'][k],.5*v,k)
+class Strength(unittest.TestCase):
+    def test_known_beams(self):
+        p=subprocess.run([sys.executable,'-B',str(BENCH/'strength/verify.py'),'3'],capture_output=True,text=True); print(p.stdout,file=sys.stderr); self.assertEqual(p.returncode,0,p.stdout+p.stderr)
 if __name__=='__main__': unittest.main()

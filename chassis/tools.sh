@@ -3,6 +3,7 @@
 #   ./tools.sh          install what is missing (about 3 GB with the download cache)
 #   ./tools.sh --path   same, then print the folders to put in PATH (used by build.sh)
 # Place: build/cad-tools of the main checkout, shared by all worktrees. Other place: CAD_TOOLS_DIR=/path
+# The strength solver has its own folder, fem/, so that a change does not rebuild the CAD environment used by the other worktrees.
 # After a change of requirements.txt, run: uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +26,14 @@ exec 9>"$dir/lock"; flock 9     # two builds may start at the same time
     TMPDIR="$dir/tmp" "$dir/venv/bin/python" -m pip --isolated --cache-dir "$dir/cache/pip" --disable-pip-version-check \
       install -q --only-binary :all: --require-hashes -r "$here/requirements.lock"
     echo "$want" > "$dir/venv/ok"
+  fi
+  lock="$here/bench/strength/requirements.lock"; want="$dir $(cat "$lock" "$here/requirements.lock" | sha256sum)"
+  if [ "$(cat "$dir/fem/ok" 2>/dev/null)" != "$want" ]; then
+    echo "Installing the strength solver in $dir/fem"
+    "$dir/venv/bin/python" -m venv --clear --without-pip "$dir/fem"
+    TMPDIR="$dir/tmp" "$dir/venv/bin/python" -m pip --python "$dir/fem/bin/python" --isolated --cache-dir "$dir/cache/pip" --disable-pip-version-check \
+      install -q --no-deps --only-binary :all: --require-hashes -r "$lock"
+    echo "$want" > "$dir/fem/ok"
   fi
   if [ "$(cat "$dir/$slicer/ok" 2>/dev/null)" != "$sha" ]; then
     [ "$(uname -sm)" = "Linux x86_64" ] || die "the pinned PrusaSlicer is for Linux x86_64"

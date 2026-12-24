@@ -1,14 +1,14 @@
 """Simple flat frame, one part. good.py passes, each bad_*.py has one defect. Also a short example of an adapter.
 As a script, it is the build step: flat.py '{"motor":[80,80]}' writes plateau_1.stl and mods.json."""
 import json,math,sys
-BASE=dict(motor=[80,80],bay=42,floating=False,hollow=False,thin=False,chosen=[28,[16,19]],blocked=False)      # motor: positions, chosen: diameter and hole pattern
+BASE=dict(motor=[80,80],arm=28,bay=42,floating=False,hollow=False,thin=False,chosen=[28,[16,19]],blocked=False)      # motor: positions, chosen: diameter and hole pattern
 T,POST,HOLE=4.0,18.0,3.4      # plate thickness, height of the 4 screw columns, module holes
 POSTS=[(x,y) for x in(-35,35) for y in(-35,35)]
 def frame(c):
     import cadquery as cq
     X,Y=c['motor']; w=cq.Workplane('XY').rect(90,90).extrude(T)
     for s in(-1,1):
-        bar=cq.Workplane('XY').rect(2*math.hypot(X,Y),20).extrude(T).rotate((0,0,0),(0,0,1),s*math.degrees(math.atan2(Y,X))); w=w.union(bar)
+        bar=cq.Workplane('XY').rect(2*math.hypot(X,Y),c['arm']).extrude(T).rotate((0,0,0),(0,0,1),s*math.degrees(math.atan2(Y,X))); w=w.union(bar)
         w=w.union(cq.Workplane('XY').box(50,2.4,10,centered=(True,True,False)).translate((0,s*(c['bay']/2+1.2),T)))      # walls of the battery bay
     w=w.union(cq.Workplane('XY').pushPoints([(x,y) for x in(-X,X) for y in(-Y,Y)]).circle(14.5).extrude(T)).union(cq.Workplane('XY').pushPoints(POSTS).circle(10).extrude(POST))
     w=w.cut(cq.Workplane('XY').pushPoints(POSTS).circle(HOLE/2).extrude(POST))
@@ -26,11 +26,17 @@ def adapter(**change):
     def design():
         import cadquery as cq
         from common import Design,Part,Mount
-        f=frame(c)
+        f=frame(c); seats=[(x,y,T) for x in(-X,X) for y in(-Y,Y)]; on=dict(part='frame',ring=(HOLE/2,2.9))
+        structure=dict(parts=['frame'],size=6.,motor_part='frame',motors=seats,motor_ring=(4.5,11),foot_part='frame',feet=[(x,y,0,5) for x,y,_ in seats],
+            carried=dict(stack=dict(on,z=0,at=POSTS,centre=(0,0,-13)),battery=dict(part='frame',z=T,at=[(0,0)],size=(72,36),centre=(0,0,T+15)),
+                centre=dict(on,z=POST,at=POSTS,centre=(0,0,POST+10)),front=dict(part='frame',z=POST,at=POSTS[2:],size=(12,12),centre=(95,0,POST+10))),
+            centre_with_front=150,clamps=[dict(name='post screws',part='frame',z=POST,at=POSTS,screw=3,head=5.5,limit='assembly.frame_screw_torque'),
+                dict(name='motor screws',part='frame',z=0,at=[(x+a,y+b) for x,y,_ in seats for a,b in((8,0),(-8,0),(0,8),(0,-8))],screw=3,head=5.5,limit='assembly.motor_screw_torque')])
         return Design(parts=dict(frame=Part(f,[f])),modules={},mounts=[Mount('frame',[((x,-35),(x,35)) for x in(-35,35)],HOLE)],
-            motors=[(x,y,T) for x in(-X,X) for y in(-Y,Y)],motor_height=16,propeller_z=(20,30),motor_screws=[(7.5,T)],motor=dict(diameter=c['chosen'][0],pattern=c['chosen'][1],screw=3,head=5.5),propeller=127,
+            motors=seats,motor_height=16,propeller_z=(20,30),motor_screws=[(7.5,T)],motor=dict(diameter=c['chosen'][0],pattern=c['chosen'][1],screw=3,head=5.5),propeller=127,
             battery=lambda l,w,h:cq.Workplane('XY').box(l,w,h,centered=(True,True,False)).translate((0,0,T)),
-            stack=(0,0,-27),front_module_x=0,thrust=(500,'example'),masses=dict(components=(200,'example')),columns={1:[(112.5+x,112.5+y,6,POST,HOLE/2) for x,y in POSTS]})
+            stack=(0,0,-27),front_module_x=0,thrust=(500,'example'),masses=dict(components=(200,'example')),columns={1:[(112.5+x,112.5+y,6,POST,HOLE/2) for x,y in POSTS]},
+            loads=dict(motor_thrust=(12,'N','example')),structure=structure)
     return dict(DRONE='petit-drone',BUILD=[['flat.py',json.dumps(c)]],PLATES={1:1},design=design)
 if __name__=='__main__':
     import cadquery as cq
