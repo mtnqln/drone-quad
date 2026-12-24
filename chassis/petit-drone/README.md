@@ -17,7 +17,7 @@ A single-piece body and four propeller guards. Choices and limits: [`COMPTE_REND
 Check with the real motor on `motor_test.gcode` before printing the body (use M3x8 without guard, or add a guard from plate 2 with M3x10):
 - **Diameter:** motor fits inside the pad outline (29 mm max; 32 mm on 25xx, 25 mm on 20xx).
 - **4 screws go in:** all 4 screws drop through the holes/slots and start cleanly in the motor threads.
-- **No winding contact:** tighten gently and check that no screw tip reaches the copper windings.
+- **No winding contact:** turn each screw by hand. If it resists before its head touches the plastic, stop: it is too long and can damage the copper windings.
 - **Shaft turns free:** spin the bell by hand; the shaft and C-clip clear the centre hole without rubbing.
 - **Flat contact:** motor base sits flat on the seat with no gap or rocking.
 
