@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 24 December 2026, 18:30
+**Last update:** 24 December 2026, 18:55
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -15,8 +15,7 @@ That sentence is the approval to start the wave below. Do this:
 ## Open work to finish first
 | Work | State | Next step |
 |---|---|---|
-| Flight defects, #23 | codex is writing in worktree `noyau-v2`, branch `software/defauts-vol`, not committed. Brief: `build/orchestration/defauts-vol.txt` | review, run the mutation tests, rebase on main, regenerate the `software/simu` parameters and traces (the small drone limit is now 12 N), merge |
-| Rules, PR #35 | waiting for the user's approval | merge, then follow the new rules |
+| Flight defects, #23 | codex's work is on branch `software/defauts-vol`, tests pass, **not merged**: a gyro bias now tilts the drone without limit | follow the 4 next steps in the last comment of #23. Best agent: codex |
 
 ## Next wave
 These tasks do not touch the same files.
@@ -31,7 +30,6 @@ These tasks do not touch the same files.
 Later: translate `software/` and `partage/` (#30), remove the old Python code (#31).
 
 ## Waiting for the user
-- Approve PR #35.
 - Print the small drone. Advice given: buy the motors first, measure one, print a single mount as a test.
 - Choose the small drone motors, #25. Advice given: Velox V2306. An agent must first confirm its diameter (29 mm max).
 - Approve the removal of the Python code, #31, once #23 is merged.
@@ -46,6 +44,7 @@ Later: translate `software/` and `partage/` (#30), remove the old Python code (#
 - Everything is in English, except the main `README.md` and the messages to the user, which are in French.
 
 ## Lessons learned
+- A campaign with 0 failures proves only what it tests. Also try long flights and constant sensor errors, on the old and the new kernel, each with its own `CARGO_TARGET_DIR`.
 - CAD tools are not installed in the project. The chassis session ran them from its own temporary folder, `~/.claude/jobs/70b6aa09/tmp` (`venv/bin` and `bin` in PATH), which may disappear. Reinstall them in `build/` if needed.
 - Read the code, not only the report. Review found three cases where the new kernel stopped the motors in flight, although all tests passed.
 - Before injecting faults, check that the tests are green. Otherwise every fault looks "detected".
