@@ -58,20 +58,30 @@ and the motors were at a limit for 0.02 s at most. A battery at 20 % with the mo
 
 | Air | Gyro bias | Sticks | Grand: true tilt / estimate error | Petit: true tilt / estimate error |
 |---|---|---|---|---|
-| constant wind | 0.01 rad/s | released | 3.8° / 3.6° | 2.8° / 2.5° |
-| gusts | 0 | released | 7.3° / 7.4° | 4.7° / 4.6° |
-| gusts | 0.01 rad/s | released | 8.9° / 8.1° | 9.5° / 7.7° |
-| gusts | 0 | held at 17° | 22.5° / 6.7° | 20.7° / 5.4° |
-| gusts | 0.01 rad/s | held at 17° | 21.7° / 8.9° | 26.7° / 10.4° |
+| constant wind | 0.01 rad/s | released | 1.9° / 1.4° | 1.9° / 1.3° |
+| gusts | 0 | released | 4.3° / 4.2° | 4.3° / 4.2° |
+| gusts | 0.01 rad/s | released | 6.4° / 6.0° | 6.4° / 6.0° |
+| gusts | 0 | held at 17° | 19.8° / 4.0° | 20.0° / 4.0° |
+| gusts | 0.01 rad/s | held at 17° | 19.1° / 5.8° | 18.8° / 5.8° |
+
+These flights start in the air: the kernel never saw its bias at rest. A bias of 0.02 rad/s gives 8.3° in gusts
+and 3.1° in constant wind. The sensors do not allow much better: in gusts, a filter that knows the exact gusts,
+drag and size of the bias still reaches 5.8° at 0.01 rad/s.
+
+**After 3 s on the ground with the motors off**, the error in gusts stays under 3° at 0.01 rad/s and 4.5° at 0.02 rad/s.
+This includes a drag wrong by 50 %, long turns and an accelerometer bias of 0.1 m/s² (40 seeds per case at 400 Hz).
+Gusts, drag and bias are assumptions: these numbers compare kernels, they do not predict a real flight.
 
 Weak points of the kernel, not fixed, locked by the `known_limit_*` tests in [`tests/gust_flights.rs`](tests/gust_flights.rs):
-- **Gusts with a gyro bias.** The tilt error grows up to 10.4°, against 2.5° without gusts (petit).
 - **Descent without radio.** The throttle is fixed. From 5 m, the drone hits the ground at 7.1 m/s (grand) or 6.9 m/s (petit)
   with a battery at 20 % and the motor curve, against 4.6 and 4.1 m/s. Setting the throttle with the real curve gives 5.9 and 5.5 m/s.
 
 A frozen assistant that holds a constant throttle made 20 (grand) and 3 (petit) of these 2000 flights fall to the ground.
 The kernel now gives control back to the pilot after 0.2 s, and `gusts 2000` has no failure
 ([rule and limits](../vol/README.md#frozen-ai)).
+
+Weak point not locked by a test: no rest, half the expected drag, gusts and long held sticks. With a bias of 0.01 rad/s
+the error reaches 15° (grand) and 12° (petit).
 
 ## What the results are worth
 - Physics is compared to the Python model on recorded traces (`reference/`). Maximum difference: 5e-13.

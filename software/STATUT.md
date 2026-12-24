@@ -61,3 +61,6 @@ Next, an AI that keeps changing a low throttle still needs an altitude sensor or
 
 **Issue 91, both drones** — The firmware reads its [settings](firmware/README.md#settings) from two sectors of the internal flash and refuses arming until they are confirmed and saved.
 PC tests with a fake flash only. Next, write the USB text port: without it no image can arm. Then check a save on the board.
+
+**Issue 87, both drones** — The tilt error in gusts is smaller: 6 deg instead of 9 to 10 with a gyro bias of 0.01 rad/s, and
+1.9 deg after 3 s of rest on the ground with the motors off (simulation). Next, measure the real drag (#43) and the time on the board.

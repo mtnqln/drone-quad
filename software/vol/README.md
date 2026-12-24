@@ -69,13 +69,19 @@ The time counts only while the AI flies. A gap in its messages does not restart 
 In flight the accelerometer does not see gravity. Across the propellers it only sees air drag,
 which follows the tilt with a delay (about 7 s for `grand-drone`, 3.5 s for `petit-drone`).
 `observer.rs` predicts this drag from the tilt and compares it with the measurement.
-The gap slowly corrects the tilt and the roll and pitch gyro bias (0.02 rad/s at most).
-The correction is bounded, so a shock or a gust moves the estimate only a little.
+The gap corrects the tilt and the roll and pitch gyro bias (0.02 rad/s at most).
+A gust also makes a gap. So a small Kalman filter sets the gains: it learns fast in calm air,
+and more slowly when the recent gaps are large. The drag itself is learned from the tilt changes.
 
-With a bias of 0.01 rad/s on roll and pitch, the true tilt stays under 1.5 deg, then goes back to zero.
+**With the motors off and the drone still, the bias and the tilt are learned in 3 s.** Rest is refused
+if the drone turns at more than 0.04 rad/s, or if the acceleration is far from gravity (hand, fall).
+Leave the drone still for 3 s before arming: in gusts, the tilt error is then about two to three times smaller.
+
+With a bias of 0.01 rad/s on roll and pitch, without rest and in calm air, the true tilt stays under 2 deg, then goes back to zero.
+Results in gusts are in the [simulator README](../simu/README.md).
 
 - `Profil::drag` is the linear drag divided by the mass. **It is an assumption, never measured.**
-- If the real drag is half the assumed one, a tilt held for 20 s can be wrong by 12 deg on `grand-drone`.
+- If the real drag is half the assumed one, a tilt held for 20 s can be wrong by 10 deg on `grand-drone`.
 - Not observable with a gyro and an accelerometer: the yaw bias, an accelerometer bias
   (0.2 m/s² looks like 1.2 deg on each axis), and any slow tilt if there is no drag at all.
   Position or speed measurements would be needed, for example optical flow.

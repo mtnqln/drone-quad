@@ -538,3 +538,78 @@ fn a_large_tilt_in_flight_does_not_cut() {
     }
     assert!(most > 2.5, "{most}");
 }
+/// Motors off for `seconds`, with this gyro and this acceleration. Gives the last output.
+fn motors_off(v: &mut Vol<400>, from_s: u64, seconds: u64, gyro: [f32; 3], a: [f32; 3]) -> Sortie {
+    let mut off = r();
+    off.enabled = false;
+    let mut last = None;
+    for i in from_s * 400..(from_s + seconds) * 400 {
+        let mut x = m(i * 2500);
+        x.gyro = gyro;
+        x.accel = a;
+        x.rpm = None;
+        last = Some(v.pas(x, Some(off), None));
+    }
+    last.unwrap()
+}
+fn without_band() -> Vol<400> {
+    let p = Profil {
+        bande: None,
+        ..profil()
+    };
+    Vol::initialiser(p).unwrap()
+}
+#[test]
+fn three_seconds_of_rest_are_enough() {
+    // On a slope of 0.1 rad in roll and -0.05 rad in pitch.
+    let (roll, pitch) = (0.1_f32, -0.05_f32);
+    let slope = [
+        -9.81 * pitch.sin(),
+        9.81 * roll.sin() * pitch.cos(),
+        9.81 * roll.cos() * pitch.cos(),
+    ];
+    let s = motors_off(&mut without_band(), 0, 3, [0.015, -0.01, 0.], slope);
+    assert_eq!(s.mode, Mode::Idle);
+    assert!((s.angles[0] - roll).abs() < 2e-3, "{:?}", s.angles);
+    assert!((s.angles[1] - pitch).abs() < 2e-3, "{:?}", s.angles);
+    assert!(s.gyro[0].abs() < 2e-4 && s.gyro[1].abs() < 2e-4);
+}
+#[test]
+fn a_movement_is_not_a_bias() {
+    let mut v = without_band();
+    let level = [0., 0., 9.81];
+    motors_off(&mut v, 0, 3, [0.01, 0., 0.], level);
+    // Carried by hand, then falling: the bias must stay.
+    let turn = motors_off(&mut v, 3, 2, [0.3, 0., 0.], level);
+    assert!((turn.gyro[0] - 0.29).abs() < 2e-4, "{:?}", turn.gyro);
+    let before = turn.angles[0];
+    let fall = motors_off(&mut v, 5, 1, [0.03, 0., 0.], [0.; 3]);
+    assert!((fall.gyro[0] - 0.02).abs() < 2e-4, "{:?}", fall.gyro);
+    // Falling, only the gyro moves the angles.
+    assert!((fall.angles[0] - before - 0.02).abs() < 2e-3);
+}
+#[test]
+fn one_hour_keeps_the_filter_sane() {
+    // One hour of vibration with the motors on, then a tilted force: the observer still learns.
+    let mut v = without_band();
+    let mut s = None;
+    let hour = 3600 * 400;
+    for i in 0..hour + 120 * 400 {
+        let mut x = m(i * 2500);
+        let sign = if i % 2 == 0 { 1. } else { -1. };
+        x.gyro = [0.005 + 0.05 * sign, -0.005, 0.02 * sign];
+        x.accel = [sign, -sign, 9.81];
+        if i >= hour {
+            x.gyro[0] += 0.005;
+        }
+        x.rpm = None;
+        let out = v.pas(x, Some(r()), None);
+        assert!(
+            out.angles[0].abs() < 0.03 && out.angles[1].abs() < 0.03,
+            "{i}"
+        );
+        s = Some(out);
+    }
+    let gyro = s.unwrap().gyro;
+    assert!(gyro[1].abs() < 5e-4, "{gyro:?}");
+}
