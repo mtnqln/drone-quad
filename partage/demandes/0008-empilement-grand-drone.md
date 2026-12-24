@@ -2,7 +2,7 @@
 id: "0008"
 de: electronique
 a: chassis
-statut: repondue
+statut: fermee
 date: 2026-12-24
 bloquant: true
 ---
@@ -23,3 +23,5 @@ L’encombrement réel du kit reste à confirmer par électronique.
 - **Raspberry Pi :** elle va sur l'étage quand la pile occupe le centre.
 
 **À confirmer par l'électronique :** dimensions réelles de la pile montée, connecteurs et fils soudés compris, dans `esc.dimensions_LxlxH`. Chaleur : non calculée, 50 °C au plus au contact du PLA+.
+
+The real size will be measured, see issue 26.

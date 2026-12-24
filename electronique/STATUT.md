@@ -1,9 +1,9 @@
-# Électronique au 24 décembre 2026
+# Electronics as of 24 December 2026
 
-| Drone | Fait | En cours |
+| Drone | Done | In progress |
 |---|---|---|
-| [Grand](grand-drone/ACHATS.md) | Panier et interface 1.0.0 | Filetage A2212 et montage central (0001, 0008) |
-| [Petit](petit-drone/ACHATS.md) | Panier partiel et interface 0.2.0 | Choix des moteurs par un humain (0005) |
+| [Large](grand-drone/ACHATS.md) | Cart and interface 1.0.2 | A2212 thread depth (0001) and real size of the stack ([issue 26](https://github.com/mtnqln/drone-quad/issues/26)) |
+| [Small](petit-drone/ACHATS.md) | Partial cart and interface 0.2.1 | Human motor choice (0005) |
 
-Prochaine étape pour les deux drones, confirmer la révision GEPRC, le port i-BUS, les calibres et la télémétrie Bluejay (0004, 0006).
-Les prix d’agy restent à vérifier. Aucun achat.
+Next step for both drones: confirm the GEPRC revision, the i-BUS port, the sensor ranges, and Bluejay telemetry (0004, 0006).
+Prices found by agy still need a check. Nothing is bought yet.

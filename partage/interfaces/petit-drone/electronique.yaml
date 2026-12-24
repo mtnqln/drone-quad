@@ -1,6 +1,6 @@
 # Propositions d’après les relevés locaux d’agy, sans nouvelle vérification.
 partie: electronique
-version: 0.2.0
+version: 0.2.1
 maj: 2026-12-24
 resume: Petit drone, voir electronique/petit-drone/ACHATS.md. Montage et cible Rust à confirmer.
 specs:
@@ -17,7 +17,7 @@ specs:
   esc:
     modele: {valeur: GEPRC TAKER BLS 50A 4 en 1, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "BLHeli_S, EFM8BB21"}
     position: {valeur: centre, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Fixation commune au contrôleur, M3 30,5 × 30,5 mm"}
-    dimensions_LxlxH: {valeur: null, unite: "mm", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Le contrôle de spec.py concerne le bras. Encombrement central inconnu. Montage central prévu par le châssis."}
+    dimensions_LxlxH: {valeur: null, unite: "mm", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "spec.py checks the centre stack (62 x 62 x 27 mm max, request 0008). Real size will be measured (issue 26)."}
     masse_totale: {valeur: 20, unite: "g", statut: hypothese, source: "estimation initiale, carte 4 en 1", note: "À peser"}
     protocole: {valeur: DShot, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "DShot300/600 sur quatre sorties. Retour de régime après installation de Bluejay G_H_30."}
     courant_continu: {valeur: 50, unite: "A", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Par voie, conditions à vérifier"}

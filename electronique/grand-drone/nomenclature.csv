@@ -1,21 +1,21 @@
 repere,quantite,besoin,modele,prix_unitaire_eur,lien,date_prix,statut,remarque
-controleur_vol,1,Contrôleur et ESC 4 en 1,GEPRC TAKER F405 BLS 50A,79.90,https://www.drone-fpv-racer.com/stack-taker-f405-bls-50a-geprc-11814.html,2026-12-24,propose,
-moteur,4,"Lot de 4, adaptateurs à confirmer",A2212 1000 KV,9.1225,https://www.amazon.fr/dp/B07CV8WH2F,2026-12-24,propose,
-helice,8,4 paires,1045,1.98625,https://www.amazon.fr/dp/B088FH9ZPB,2026-12-24,propose,
-batterie,1,"105 × 32,2 × 23,5 mm, 170 g",EMEPOVGY 3S 2200 mAh 50C XT60,17.99,https://www.amazon.fr/dp/B0FVMDGP2B?th=1,2026-12-24,propose,
-radio,1,Commun,FlySky FS-i6X Mode 2 + FS-iA6B,59.69,https://fr.aliexpress.com/item/1005003052731317.html,2026-12-24,propose,
-chargeur,1,"Commun, prise UE à confirmer",ToolkitRC C3 25 W,16.90,https://www.rcteam.com/products/toolkitrc-chargeur-c3-2-3s-22a-25w-ac-12400,2026-12-24,propose,
-port,1,Chargeur,Port relais RC Team,4.99,https://www.rcteam.com/products/toolkitrc-chargeur-c3-2-3s-22a-25w-ac-12400,2026-12-24,propose,
-rouge,2,Rallonges moteurs,Fil silicone rouge 18 AWG (m),1.90,https://www.drone-fpv-racer.com/cable-silicone-18-awg-1-metre-4131-61837.html#/2-couleur-rouge,2026-12-24,propose,
-noir,2,Rallonges moteurs,Fil silicone noir 18 AWG (m),1.90,https://www.drone-fpv-racer.com/cable-silicone-18-awg-1-metre-4131-61838.html#/9-couleur-noir,2026-12-24,propose,
-gaine,1,Isolation,Assortiment de gaines thermo,7.50,https://www.drone-fpv-racer.com/assortiment-de-gaine-thermoretractable-2027-76556.html#/9-couleur-noir,2026-12-24,propose,
-sangles,2,Batterie,Gemfan 250 × 20 mm,2.90,https://www.drone-fpv-racer.com/strap-batterie-anti-derapant-250x20mm-gemfan-12175.html,2026-12-24,propose,
-limiteur,1,Commun,Cross Smoke Stopper,7.90,https://www.drone-fpv-racer.com/cross-smoke-stopper-xt30-xt60-10622.html,2026-12-24,propose,
-alarme,1,Commun,Testeur LiPo 1–8S avec alarme,3.90,https://www.drone-fpv-racer.com/testeur-de-lipo-18s-avec-alarme-88.html,2026-12-24,propose,
-sac,1,Commun,Sac LiPo 23 × 30 cm,6.90,https://www.drone-fpv-racer.com/dfr-lipo-bag-6603.html,2026-12-24,propose,
-buzzer,1,Localisation,Flywoo Finder autonome,9.90,https://www.drone-fpv-racer.com/buzzer-finder-v10-w-led-flywoo-12221.html,2026-12-24,propose,
-bras,1,Lot de 21,21 × M3×50,3.35,https://www.bricovis.fr/produit-vis-a-tete-cylindrique-hexagonale-creuse-acier-classe-8-8-zingue-blanc-filetage-partiel-din-912-tchca8znpf/,2026-12-24,propose,Prix par lot
-vis_moteur,1,Lot de 21,21 × M3×8 inox,0.58,https://www.bricovis.fr/produit-vis-a-tete-cylindrique-hexagonale-creuse-inox-a2-filetage-total-din-912-tchca2ef/,2026-12-24,propose,Prix par lot
-ecrous,1,Lot de 21,21 × Nylstop M3,0.66,https://www.bricovis.fr/produit-ecrou-nylstop-acier-zingue-6-din-985-ecrnylzn/,2026-12-24,propose,Prix par lot
-rondelles,1,Bras,32 × Rondelles M3,0.29,https://www.bricovis.fr/produit-rondelle-acier-zingue-blanc-din-125a-ron125azn/,2026-12-24,propose,Prix par lot
-colliers,1,Câbles,"50 × Colliers 2,5 × 98 mm",1.41,https://www.bricovis.fr/produit-collier-de-serrage-nylon-noir-colserno/,2026-12-24,propose,Prix par lot
+controleur_vol,1,Flight controller and 4-in-1 ESC,GEPRC TAKER F405 BLS 50A,79.90,https://www.drone-fpv-racer.com/stack-taker-f405-bls-50a-geprc-11814.html,2026-12-24,propose,
+moteur,4,"Pack of 4, adapters to confirm",A2212 1000 KV,9.1225,https://www.amazon.fr/dp/B07CV8WH2F,2026-12-24,propose,
+helice,8,4 pairs,1045,1.98625,https://www.amazon.fr/dp/B088FH9ZPB,2026-12-24,propose,
+batterie,1,"105 × 32.2 × 23.5 mm, 170 g",EMEPOVGY 3S 2200 mAh 50C XT60,17.99,https://www.amazon.fr/dp/B0FVMDGP2B?th=1,2026-12-24,propose,
+radio,1,Shared,FlySky FS-i6X Mode 2 + FS-iA6B,59.69,https://fr.aliexpress.com/item/1005003052731317.html,2026-12-24,propose,
+chargeur,1,"Shared, EU plug to confirm",ToolkitRC C3 25 W,16.90,https://www.rcteam.com/products/toolkitrc-chargeur-c3-2-3s-22a-25w-ac-12400,2026-12-24,propose,
+port,1,Charger,RC Team pickup point shipping,4.99,https://www.rcteam.com/products/toolkitrc-chargeur-c3-2-3s-22a-25w-ac-12400,2026-12-24,propose,
+rouge,2,Motor extension wires,Red 18 AWG silicone wire (m),1.90,https://www.drone-fpv-racer.com/cable-silicone-18-awg-1-metre-4131-61837.html#/2-couleur-rouge,2026-12-24,propose,
+noir,2,Motor extension wires,Black 18 AWG silicone wire (m),1.90,https://www.drone-fpv-racer.com/cable-silicone-18-awg-1-metre-4131-61838.html#/9-couleur-noir,2026-12-24,propose,
+gaine,1,Insulation,Heat-shrink tubing set,7.50,https://www.drone-fpv-racer.com/assortiment-de-gaine-thermoretractable-2027-76556.html#/9-couleur-noir,2026-12-24,propose,
+sangles,2,Battery,Gemfan 250 × 20 mm,2.90,https://www.drone-fpv-racer.com/strap-batterie-anti-derapant-250x20mm-gemfan-12175.html,2026-12-24,propose,
+limiteur,1,Shared,Cross Smoke Stopper,7.90,https://www.drone-fpv-racer.com/cross-smoke-stopper-xt30-xt60-10622.html,2026-12-24,propose,
+alarme,1,Shared,LiPo tester 1–8S with alarm,3.90,https://www.drone-fpv-racer.com/testeur-de-lipo-18s-avec-alarme-88.html,2026-12-24,propose,
+sac,1,Shared,LiPo bag 23 × 30 cm,6.90,https://www.drone-fpv-racer.com/dfr-lipo-bag-6603.html,2026-12-24,propose,
+buzzer,1,Location,Flywoo Finder self-powered buzzer,9.90,https://www.drone-fpv-racer.com/buzzer-finder-v10-w-led-flywoo-12221.html,2026-12-24,propose,
+bras,1,Pack of 21,21 × M3×50,3.35,https://www.bricovis.fr/produit-vis-a-tete-cylindrique-hexagonale-creuse-acier-classe-8-8-zingue-blanc-filetage-partiel-din-912-tchca8znpf/,2026-12-24,propose,Pack price
+vis_moteur,1,Pack of 21,21 × M3×8 stainless,0.58,https://www.bricovis.fr/produit-vis-a-tete-cylindrique-hexagonale-creuse-inox-a2-filetage-total-din-912-tchca2ef/,2026-12-24,propose,Pack price
+ecrous,1,Pack of 21,21 × Nylstop M3,0.66,https://www.bricovis.fr/produit-ecrou-nylstop-acier-zingue-6-din-985-ecrnylzn/,2026-12-24,propose,Pack price
+rondelles,1,Arms,32 × M3 washers,0.29,https://www.bricovis.fr/produit-rondelle-acier-zingue-blanc-din-125a-ron125azn/,2026-12-24,propose,Pack price
+colliers,1,Cables,"50 × Cable ties 2.5 × 98 mm",1.41,https://www.bricovis.fr/produit-collier-de-serrage-nylon-noir-colserno/,2026-12-24,propose,Pack price
