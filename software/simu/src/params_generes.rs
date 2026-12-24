@@ -58,7 +58,7 @@ pub const PETIT_DRONE: ParamsDrone = ParamsDrone {
     inertie_kg_m2: [0.001339551962809917, 0.001339551962809917, 0.002635972262396694],
     bras_levier_xy_m: 0.09192388155425117,
     poussee_max_moteur_n: 4.905,
-    poussee_max_chassis_n: 8.0,
+    poussee_max_chassis_n: 12.0,
     constante_temps_moteur_s: 0.025,
     ratio_couple_poussee_m: 0.016,
     trainee_lineaire_n_s_m: 0.15,
