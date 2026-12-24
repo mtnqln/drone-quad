@@ -1,6 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod board;
+pub mod profile;
 use drivers::icm42688::Sample;
 pub const PLL_M: u32 = board::HSE / 1_000_000;
 pub const PLL_N: u32 = 336;
@@ -177,15 +178,9 @@ pub struct Controller {
 }
 impl Controller {
     pub fn new(angles: [f32; 3]) -> Option<Self> {
-        // grand-drone, partage/interfaces/software.yaml vol. No RPM telemetry.
+        let profil: Profil = profile::profil(angles);
         Some(Self {
-            kernel: Vol::initialiser(Profil {
-                angles,
-                gaz_descente: 0.2601675,
-                drag: 0.1344,
-                frequence: 68.,
-                bande: None,
-            })?,
+            kernel: Vol::initialiser(profil)?,
             gate: Gate::default(),
             radio: Radio::new(Mapping::ASSUMED)?,
         })

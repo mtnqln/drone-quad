@@ -1,14 +1,16 @@
 # GEPRC TAKER F405 bench firmware
 
 **No board tests. Only a human may flash. Remove all propellers before first power.**
-This build uses the grand-drone simulation profile. Do not fly it.
+Each image is made for one drone. Its settings come from the simulation. Do not fly it.
 
 With Rust 1.98.1, the thumbv7em-none-eabihf target and cached crates, run
-`./software/drone firmware` from the root. It runs PC tests and builds two release
-ELFs in `software/target/thumbv7em-none-eabihf/release/`.
+`./software/drone firmware petit-drone` from the root (or `grand-drone`, or nothing for both).
+It runs PC tests and builds two release ELFs per drone in `software/target/thumbv7em-none-eabihf/release/`.
+Without a drone, a direct `cargo build` fails on purpose. The [settings](src/profile.rs) are compared
+with the interfaces by a test.
 
-- `firmware` drives all four motor pads low from early initialization. No output driver is linked.
-- `firmware-motors` enables the `motors` feature. It can spin motors. Check first with the ESC disconnected.
+- `firmware-DRONE` drives all four motor pads low from early initialization. No output driver is linked.
+- `firmware-DRONE-motors` enables the `motors` feature. It can spin motors. Check first with the ESC disconnected.
   TODO implement bidirectional telemetry after measuring the lines. RPM stays absent.
 
 [Board table](src/board.rs) uses facts from the [public pin map](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h).
