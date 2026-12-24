@@ -1,14 +1,19 @@
 # Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
 partie: software
-version: 0.1.0
+version: 0.2.0
 maj: 2026-12-24
-resume: Rien de développé. Seules les contraintes déjà connues sont inscrites.
+resume: Proposition V1 avec un contrôleur de vol dédié, sans IA embarquée.
 specs:
   vol:
-    pile_logicielle: {valeur: null, unite: "-", statut: a_definir, source: "", note: "existante (Betaflight, ArduPilot...) ou maison"}
+    controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
+    capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/README.md"}
+    radio: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "software/README.md"}
+    sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "software/README.md"}
+    pile_logicielle: {valeur: Betaflight, unite: "-", statut: hypothese, source: "software/README.md"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
     filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "point de départ, à régler sur un journal de vol"}
   ia:
-    fonctions: {valeur: null, unite: "-", statut: a_definir, source: "", note: "aucune décidée"}
+    ordinateurs: {valeur: 0, unite: "-", statut: hypothese, source: "software/README.md"}
+    fonctions: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}
     puissance_calcul_requise: {valeur: null, unite: "-", statut: a_definir, source: ""}
-    capteurs_requis: {valeur: null, unite: "-", statut: a_definir, source: "", note: "caméra, télémètre..."}
+    capteurs_requis: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}

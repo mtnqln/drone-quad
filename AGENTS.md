@@ -52,3 +52,11 @@ Chaque valeur a la forme `{valeur, unite, statut, source, note}` :
 - Commander ou payer : un agent propose, un humain achète.
 - Armer des moteurs réels ou lancer un vol. Tout premier essai se fait sans hélices.
 - Aucun mot de passe, clé ou jeton dans le repo.
+
+## Tests, revue et coordination avant push
+
+- Installer les outils et dépendances uniquement dans le projet, dans un environnement isolé et ignoré par Git. Aucune installation globale. Garder les caches locaux au projet.
+- Écrire les tests avant les changements. Vérifier qu'ils détectent le défaut ou la fonctionnalité absente. Couvrir les cas nominaux, limites, entrées invalides, pannes et interactions entre parties.
+- Rejouer les régressions et les scénarios historiques disponibles. Pour les simulations, conserver les paramètres, graines, résultats attendus et écarts observés. Distinguer les hypothèses des mesures.
+- Avant chaque push, faire dix passes de revue distinctes en examinant le besoin, le périmètre, les sources, les unités, les interfaces, les cas limites, les pannes, les régressions, la reproductibilité et le diff final. Corriger les écarts et rejouer les contrôles concernés.
+- Communiquer dès qu'une dépendance apparaît via les demandes et interfaces de partage/. Relire les publications des autres agents avant le push. Documenter dans la PR les commandes, résultats, tests ignorés, limites et validations humaines restantes.
