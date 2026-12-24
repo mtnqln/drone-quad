@@ -25,6 +25,7 @@ trame(1, 1, struct.pack("<4f", 0.125, -0.125, 1.0, 0.5))   # roll, pitch, yaw, t
 
 - Increase `sequence` on each message. After 1 s without an accepted message, it can start again from zero.
 - A command expires after `validite_ms`, 200 ms at most. So it must be sent again regularly.
+- Change the throttle at least every 0.2 s. If it stays the same and is below the pilot's, the pilot flies until it changes ([why](../vol/README.md#frozen-ai)).
 - Damaged, unknown, too old or already seen message: ignored and counted.
 
 ## Format, byte by byte
