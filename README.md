@@ -1,14 +1,17 @@
 # Drone quad 440
 
-Quadricoptère de 440 mm imprimé en 3D : batterie 3S d'au moins 2200 mAh, Raspberry Pi ou Arduino au centre.
+Quadricoptère de 440 mm imprimé en 3D : batterie 3S d'au moins 2200 mAh, Raspberry Pi ou Arduino au centre, caméra ou puce IA en modules.
 
 ![Aperçu du châssis](chassis/docs/apercu.png)
 
 | Partie | État |
 |---|---|
-| [`chassis/`](chassis/) | v2 conçue et simulée, pas encore imprimée |
+| [`chassis/`](chassis/) | v2.1 conçue et simulée, prête pour un essai d'impression |
 | [`electronique/`](electronique/) | achats proposés, rien de commandé |
 | [`software/`](software/) | à démarrer |
+
+## Châssis
+Choix techniques, limites et ajout de modules : [`chassis/COMPTE_RENDU.md`](chassis/COMPTE_RENDU.md).
 
 ## Électronique
 - Liste d'achat proposée, environ 400 € hors port ; rien n'est commandé.

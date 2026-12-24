@@ -1,4 +1,4 @@
-"""Tranche les 2 plateaux (PrusaSlicer 2.7.x) avec zones pleines a 100 %. A lancer via build.sh."""
+"""Tranche les 3 plateaux (PrusaSlicer 2.7.x) avec zones pleines a 100 %. A lancer via build.sh."""
 import trimesh,json,zipfile,numpy as np,subprocess,re
 import pathlib
 INI=pathlib.Path(__file__).resolve().parent/'n3pro_plaplus.ini'
@@ -9,7 +9,7 @@ def mk(i):
         nonlocal nv,nf
         V.append(m.vertices);F.append(m.faces+nv);vols.append((nf,nf+len(m.faces)-1,mod));nv+=len(m.vertices);nf+=len(m.faces)
     add(trimesh.load(f'plateau_{i}.stl'),False)
-    for x,y,r,h in mods:
+    for x,y,r,h in(mods if i<3 else []):
         c=trimesh.creation.cylinder(r,h+1,sections=48);c.apply_translation((x,y,(h+1)/2-1));add(c,True)
     V=np.vstack(V);F=np.vstack(F)
     xml='<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">\n<metadata name="slic3rpe:Version3mf">1</metadata>\n<resources><object id="1" type="model"><mesh><vertices>\n'+''.join('<vertex x="%.5f" y="%.5f" z="%.5f"/>\n'%tuple(v) for v in V)+'</vertices><triangles>\n'+''.join('<triangle v1="%d" v2="%d" v3="%d"/>\n'%tuple(f) for f in F)+'</triangles></mesh></object></resources>\n<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/></build></model>'
@@ -37,5 +37,5 @@ def mk(i):
             if d.get('E',0)>0 and('X' in d or 'Y' in d):
                 if typ not in('Custom',): x.append(X);y.append(Y)
                 if abs(z-3.0)<.01 and (X-171)**2+(Y-200)**2<18**2: solid+=d['E']*2.405
-    print(i,'bornes',min(x),max(x),min(y),max(y),'densite pad z=3: %.2f'%(solid/.2/(np.pi*18**2-np.pi*4.45**2-4*np.pi*1.75**2)))
-for i in(1,2):mk(i)
+    print(i,'bornes',min(x),max(x),min(y),max(y),'' if i>2 else 'densite pad z=3: %.2f'%(solid/.2/(np.pi*18**2-np.pi*4.45**2-4*np.pi*1.75**2)))
+for i in(1,2,3):mk(i)   # 3 = modules d'exemple
