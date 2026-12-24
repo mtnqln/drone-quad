@@ -33,6 +33,8 @@ pub struct Bilan {
     pub agitation: f64,
     pub ecart_moteurs: f64,
     pub saturation: f64,
+    /// Time with a motor command at 0 or 1 during the whole piloted flight, throttle > 0.2 (s).
+    pub saturated_s: f64,
     pub altitude_max: f64,
     /// Hauteur gagnée pendant la descente sans radio (m). Devrait rester proche de zéro.
     pub montee_sans_radio: f64,
@@ -62,6 +64,7 @@ pub fn observer(
         agitation: 0.0,
         ecart_moteurs: 0.0,
         saturation: 0.0,
+        saturated_s: 0.0,
         altitude_max: essai.depart.position[2],
         montee_sans_radio: 0.0,
         impact: None,
@@ -107,6 +110,9 @@ pub fn observer(
                 for (vrai, estime) in vrais.iter().zip(s.angles).take(2) {
                     b.erreur_angle_max = b.erreur_angle_max.max((vrai - estime).abs());
                 }
+            }
+            if t.radio.gaz > 0.2 && s.moteurs.iter().any(|m| *m <= 0.0 || *m >= 1.0) {
+                b.saturated_s += 1.0 / f64::from(hz);
             }
             if t.t_us + 1_000_000 >= essai.duree_us {
                 let moyenne = s.moteurs.iter().sum::<f64>() / 4.0;

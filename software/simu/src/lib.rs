@@ -12,6 +12,7 @@ pub mod campagne;
 pub mod capteurs;
 pub mod controleur;
 pub mod diagnostic;
+pub mod effects;
 pub mod modele;
 pub mod params;
 #[rustfmt::skip]

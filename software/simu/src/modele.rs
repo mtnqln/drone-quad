@@ -223,6 +223,14 @@ impl Dynamique {
         d.force = d.force_specifique();
         Ok(d)
     }
+    /// New air speed, world axes, m/s. It acts from the next step.
+    pub fn set_wind(&mut self, wind: V3) -> Result<(), Erreur> {
+        if !wind.iter().all(|x| x.is_finite()) {
+            return Err(Erreur::Parametre);
+        }
+        self.p.vent = wind;
+        Ok(())
+    }
     pub fn etat(&self) -> &Etat {
         &self.etat
     }

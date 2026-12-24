@@ -7,6 +7,7 @@ use crate::{
     alea::Alea,
     capteurs::{Capteurs, ConfigCapteurs, Imu, Injecteur, Radio},
     controleur::{Consigne, Controleur, Mesures, Mode, Sortie},
+    effects::{Gusts, Wind},
     modele::{Dynamique, Erreur, Etat, ParamsPhysique},
     params::ParamsDrone,
     pilote::Pilote,
@@ -36,6 +37,8 @@ pub struct Essai {
     pub rotor_hz: f64,
     /// Fenêtre où le régime n'est pas mesuré.
     pub regime_perdu: Option<(u64, u64)>,
+    /// Random wind added to the constant one.
+    pub gusts: Option<Gusts>,
 }
 
 impl Essai {
@@ -55,6 +58,7 @@ impl Essai {
             retard: 0,
             rotor_hz: 0.5 * (a + b),
             regime_perdu: None,
+            gusts: None,
         }
     }
 }
@@ -100,6 +104,10 @@ pub fn simuler(
     let phases = Capteurs::phases(&mut alea);
     let capteurs = Capteurs::new(essai.drone, essai.capteurs, phases);
     let mut injecteur = essai.injecteur;
+    let mut wind = essai
+        .gusts
+        .map(|g| Wind::new(g, essai.graine))
+        .transpose()?;
 
     let mut attente = [[0.0; 4]; RETARD_MAX + 1];
     let mut trame = pilote.trame(0, &essai.depart);
@@ -176,6 +184,10 @@ pub fn simuler(
         let i = k as usize % (RETARD_MAX + 1);
         attente[i] = sortie.moteurs;
         let effet = attente[(i + RETARD_MAX + 1 - essai.retard) % (RETARD_MAX + 1)];
+        if let Some(w) = &mut wind {
+            let (mean, gust) = (essai.physique.vent, w.at(t_us));
+            dynamique.set_wind(std::array::from_fn(|i| mean[i] + gust[i]))?;
+        }
         dynamique.pas(effet)?;
         observer(&Tour {
             t_us,
