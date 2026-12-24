@@ -1,0 +1,144 @@
+//! Independent safety review of the USB text port (issue 91).
+//! Each defect test failed before its fix.
+mod common;
+use common::*;
+use firmware::{
+    console::Console,
+    sectors::Sectors,
+    serial::{Port, Text, PACKET},
+};
+use std::collections::VecDeque;
+
+/// Packet-level USB port: each `read` returns at most one USB bulk packet, matching `usbd-serial`
+/// and `synopsys-usb-otg`. Does not auto-clear queued packets on disconnect or close.
+struct PacketUsb {
+    packets: VecDeque<Vec<u8>>,
+    tx: Vec<u8>,
+    seen: Vec<u8>,
+    reading: bool,
+    dtr: bool,
+    configured: bool,
+    connected: bool,
+}
+
+impl PacketUsb {
+    fn new() -> Self {
+        Self {
+            packets: VecDeque::new(),
+            tx: Vec::new(),
+            seen: Vec::new(),
+            reading: true,
+            dtr: true,
+            configured: true,
+            connected: false,
+        }
+    }
+    fn push_packet(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(PACKET) {
+            self.packets.push_back(chunk.to_vec());
+        }
+    }
+}
+
+impl Port for PacketUsb {
+    fn poll(&mut self) {
+        if self.reading && self.configured && self.connected {
+            let n = self.tx.len().min(PACKET);
+            self.seen.extend(self.tx.drain(..n));
+        }
+    }
+    fn read(&mut self, bytes: &mut [u8]) -> usize {
+        let Some(pkt) = self.packets.pop_front() else {
+            return 0;
+        };
+        let n = bytes.len().min(PACKET).min(pkt.len());
+        bytes[..n].copy_from_slice(&pkt[..n]);
+        if n < pkt.len() {
+            self.packets.push_front(pkt[n..].to_vec());
+        }
+        n
+    }
+    fn write(&mut self, bytes: &[u8]) -> usize {
+        let n = bytes.len().min(128usize.saturating_sub(self.tx.len()));
+        self.tx.extend_from_slice(&bytes[..n]);
+        n
+    }
+    fn connect(&mut self, on: bool) {
+        self.connected = on;
+    }
+    fn ready(&mut self) -> bool {
+        self.configured && self.connected && self.dtr
+    }
+    fn idle(&mut self) -> bool {
+        self.tx.is_empty()
+    }
+}
+
+#[allow(dead_code)]
+struct ReviewBench {
+    usb: PacketUsb,
+    text: Text,
+    console: Console,
+    flash: Sectors<Fake>,
+    memory: Memory,
+}
+
+impl ReviewBench {
+    fn new() -> Self {
+        let memory = blank();
+        let mut flash = Sectors::new(Fake::new(&memory));
+        Self {
+            usb: PacketUsb::new(),
+            text: Text::new(),
+            console: Console::load(&mut flash),
+            flash,
+            memory,
+        }
+    }
+    fn step(&mut self, armed: bool) -> bool {
+        self.text
+            .step(armed, true, &mut self.usb, &mut self.console, &mut self.flash)
+    }
+    fn steps(&mut self, armed: bool, n: usize) -> usize {
+        (0..n).filter(|_| self.step(armed)).count()
+    }
+    fn say(&mut self, text: &str) -> String {
+        self.usb.push_packet(text.as_bytes());
+        self.steps(false, 200);
+        String::from_utf8(std::mem::take(&mut self.usb.seen)).unwrap()
+    }
+    fn max_tilt(&mut self) -> String {
+        self.say("read max_tilt\n")
+            .lines()
+            .next()
+            .unwrap_or("")
+            .to_owned()
+    }
+}
+
+/// Defect 1 (Q1): two short USB packets buffered before arming must both be dropped after landing.
+#[test]
+fn multi_packet_stale_text_never_runs_after_landing() {
+    let mut b = ReviewBench::new();
+    assert!(b.say("read arm\n").starts_with("arm = 5\n"));
+    b.usb.push_packet(b"read arm\n");
+    b.usb.push_packet(b"write max_tilt 20\n");
+    b.steps(true, 2);
+    assert_eq!(b.steps(false, 100), 0, "stale packet ran: {:?}", b.usb.seen);
+    assert!(b.usb.seen.is_empty(), "{:?}", b.usb.seen);
+    assert_eq!(b.max_tilt(), "max_tilt = 50");
+}
+
+/// Defect 1 (Q1): a pre-arming half-line terminated by one packet and followed by a second packet
+/// must drop both after landing.
+#[test]
+fn stale_half_line_then_command_packet_never_runs_after_landing() {
+    let mut b = ReviewBench::new();
+    b.say("write max_tilt 20");
+    b.usb.push_packet(b"\n");
+    b.usb.push_packet(b"write max_tilt 30\n");
+    b.steps(true, 2);
+    assert_eq!(b.steps(false, 100), 0, "stale packet ran: {:?}", b.usb.seen);
+    assert_eq!(b.max_tilt(), "max_tilt = 50");
+}
+

@@ -61,6 +61,7 @@ pub struct Text {
     sent: usize,
     total: usize,
     connected: bool,
+    draining: bool,
 }
 
 impl Default for Text {
@@ -79,6 +80,7 @@ impl Text {
             sent: 0,
             total: 0,
             connected: false,
+            draining: false,
         }
     }
 
@@ -102,6 +104,7 @@ impl Text {
                 port.connect(false);
                 self.clear();
             }
+            self.draining = true;
             console.poll(true, || None, flash);
             return false;
         }
@@ -116,6 +119,23 @@ impl Text {
             // Port closed or unplugged: drop any old answer and unfinished line.
             self.clear();
             console.clear_line();
+            return false;
+        }
+        if self.draining {
+            let n = port.read(&mut self.input).min(PACKET);
+            if n == 0 {
+                self.draining = false;
+                console.poll(false, || None, flash);
+            } else {
+                let (input, mut i) = (&self.input, 0);
+                let next = || {
+                    let byte = input.get(i).filter(|_| i < n).copied();
+                    i += usize::from(byte.is_some());
+                    byte
+                };
+                let _ = console.poll(false, next, flash);
+                console.poll(true, || None, flash);
+            }
             return false;
         }
         if self.sent < self.total {
