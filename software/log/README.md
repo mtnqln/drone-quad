@@ -7,6 +7,19 @@ Crate `flight-log`: `no_std`, no allocation, no dependency. **Tested on the PC o
 - `Reader` gives the good blocks of a dump. It skips damaged bytes, finds the next good block at any offset and reports gaps in the numbers.
 - [`read_log.py`](../ia/read_log.py) turns a dump into CSV: `python3 software/ia/read_log.py LOG.bin OUT.csv`
 
+## Turn a log into CSV
+
+From the `software/` folder, run:
+
+```sh
+cargo run -p flight-log -- LOG.bin OUT.csv
+```
+
+- `LOG.bin` is your binary log file. `OUT.csv` is the new CSV file to create.
+- If `OUT.csv` already exists, the tool stops and will not overwrite it.
+- The tool prints a short summary for each flight: duration, max tilt, motor limits, and errors.
+- Damaged or unknown parts of the file are skipped, counted, and shown in the summary.
+
 ## Block, 256 bytes, little-endian
 
 One block is one page of the W25Q128 memory (*page size not verified*).
