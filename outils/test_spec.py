@@ -26,6 +26,7 @@ class Spec(unittest.TestCase):
         esc = [e for e in err if "ESC" in e]
         self.assertTrue(esc, err)
         self.assertIn("centre", esc[0])
+        self.assertNotIn("arm", esc[0])
         self.assertNotIn("bras", esc[0])
 
     def test_esc_fitting_in_centre_envelope_is_accepted(self):
