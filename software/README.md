@@ -26,3 +26,5 @@ dans la plage estimée de 180 à 220 Hz.
 Le petit est prévu pour l’intérieur sans GPS, avec un contrôleur, un gyroscope
 et un accéléromètre. Aucune IA embarquée en V1. En simulation, l’IA propose
 des consignes et le pilote garde la priorité. Aucun matériel validé pour le vol.
+
+Le [port IA](port/README.md) reçoit les commandes d'une future IA, dans n'importe quel langage.

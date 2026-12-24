@@ -11,3 +11,9 @@ et une carte ESC centrale. La poussée et le régime restent estimés.
 
 **Prochaine étape** — Confirmer le matériel et les bus, mesurer les vibrations
 et la charge de calcul, puis rejouer les traces. Aucun portage matériel validé.
+
+**Port IA des deux drones** — ABI 1.0 et tests dans [port](port/README.md).
+Sur 40 000 pas à 8 kHz avec perte radio, aucun écart avec le vol direct.
+Aucune acceptation sur un million d’octets xorshift32 (13, 17, 5), graine 42.
+En attente du choix du transport et de la gestion des sessions après redémarrage.
+Prochain contrôle sur banc sans hélices, mesurer les délais de réception et les cycles.
