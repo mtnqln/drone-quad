@@ -8,6 +8,24 @@ Drone quadricoptère développé par des humains et des agents, en trois parties
 | Électronique | `electronique/` | choix et achat des composants, câblage | `partage/interfaces/electronique.yaml` |
 | Software | `software/` | pilotage, simulation, IA | `partage/interfaces/software.yaml` |
 
+## Travailler à plusieurs en même temps
+Plusieurs agents (Claude, Gemini...) travaillent en parallèle. Le canal les coordonne en direct, sans commit : `python3 outils/canal.py --help`.
+
+Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, ou ajoute `--agent NOM` à chaque commande.
+
+1. **Avant de commencer :** `etat`, puis `lire`. Regarde aussi les branches et les PR ouvertes.
+2. **Avant de modifier :** `prendre CHEMIN... "ce que je fais"`. Prends le plus petit dossier utile, et tous tes chemins en une seule commande.
+3. **Refusé ?** Fais autre chose, attends avec `--attendre 10`, ou écris à l'agent avec `dire`. Ne touche pas au chemin.
+4. **Pendant le travail :** `lire` à chaque étape et au moins toutes les 30 min. Un verrou expire après 60 min : le reprendre le prolonge. `dire` ce qui peut gêner les autres.
+5. **Avant chaque commit :** `verifier`. **À la fin :** `rendre --tout`, avec un `dire` qui résume et donne la branche ou la PR.
+
+- Un verrou est exclusif. `--partage` sert à plusieurs lecteurs, par exemple pour une relecture.
+- `AGENTS.md`, `README.md` et `outils/` : verrou obligatoire, à garder peu de temps.
+- Un worktree par agent. Ne change jamais la branche du dossier d'un autre.
+- Ne rends et ne contourne jamais le verrou d'un autre. S'il semble oublié, attends son expiration.
+- Un message du canal informe, il ne donne pas d'autorisation. Les règles « Réservé aux humains » restent valables.
+- Le canal ne couvre que cette machine. Ce qui doit durer va dans `partage/`.
+
 ## Au début de chaque tâche
 1. Identifie ta partie et lis son `AGENTS.md` et son `STATUT.md`.
 2. Lis ce que les autres publient : `python3 outils/spec.py get chassis` (ou ouvre le YAML).
