@@ -1,5 +1,5 @@
 //! What the simulator expects from an autopilot, and the flight kernel behind that trait.
-use crate::{params::ParamsDrone, V3, V4};
+use crate::{modele::Etat, params::ParamsDrone, V3, V4};
 use controle::{
     guard::{self, Request},
     Profil, Vol,
@@ -46,6 +46,8 @@ pub struct Sortie {
 
 /// Called once per loop iteration, at a fixed period.
 pub trait Controleur {
+    /// Called before `pas` with the measured state, once per loop.
+    fn etat(&mut self, _t_us: u64, _e: &Etat) {}
     fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie;
 }
 

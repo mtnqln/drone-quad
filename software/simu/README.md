@@ -11,7 +11,36 @@ cargo run --release -p simu -- campagne 2000    # random flights
 cargo run --release -p simu -- gusts 2000       # same, with gusts, used battery and motor curve
 cargo run --release -p simu -- study 8          # one minute flights, worst of 8 seeds
 cargo run --release -p simu -- replay-gusts grand-drone 400 3763908561
+cargo run --release -p simu -- outside grand-drone   # external pilot on stdin/stdout
 ```
+
+## External pilot
+
+`simu outside DRONE` runs one 6 s flight at 400 Hz from the ground. The pilot radio
+holds 2 m as a backup and requests assistance when its sticks are neutral. At each
+step the simulator writes one line on stdout and reads one line on stdin.
+
+State line, whitespace separated:
+
+```text
+t_us x y z vx vy vz roll pitch yaw wx wy wz au_sol
+```
+
+`t_us` is the simulated date in microseconds; positions are metres, speeds m/s,
+angles rad, angular speeds rad/s, and `au_sol` is 1 on the ground or 0 in the air.
+The state is the true simulated state of the drone.
+
+Input line: hexadecimal port bytes, for example `aa5510...`. Bytes go through
+`port::Port::pas(t, bytes)` with at most `port::BUDGET` (8) bytes per step; extra
+bytes wait in order. Then `port::aide(t)` is the only assistance request passed to
+the flight kernel, as on the drone. Invalid hex text is ignored.
+
+The flight uses only the simulated date, so a run is repeatable. A real-time wait
+of 200 ms (the port maximum message validity, host timing *not verified*) limits
+each read. On timeout, end of input or write error, the link is dropped with
+`port::fin()`, the simulator stops exchanging and the pilot radio keeps control;
+the simulator exits with 0 only if the flight stays safe in pilot mode.
+`software/ia/pilote_externe.py` is a Python standard-library example.
 
 ## Defects found and fixed
 The first campaign (40 000 flights) found three defects, now covered by [`tests/vols.rs`](tests/vols.rs):

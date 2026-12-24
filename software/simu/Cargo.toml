@@ -7,3 +7,4 @@ description = "Simulateur du drone : physique, capteurs, pannes, scénarios, aid
 
 [dependencies]
 controle = { path = "../vol" }
+port = { path = "../port" }

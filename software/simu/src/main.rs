@@ -19,7 +19,8 @@ const AIDE: &str = "Simulateur, aucun matériel connecté.
   simu gusts N [SEED]            same campaign with gusts, used battery and motor curve
   simu study N                   60 s flights in gusts, worst of N seeds per line
   simu rejouer DRONE HZ GRAINE   un vol de campagne en détail
-  simu replay-gusts DRONE HZ SEED";
+  simu replay-gusts DRONE HZ SEED
+  simu outside DRONE             one flight driven by an external process (stdin/stdout)";
 const CADENCES: [u32; 2] = [400, 8000];
 
 fn nombre<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -211,6 +212,18 @@ fn executer(args: &[&str]) -> Result<bool, String> {
         ["study", n] => {
             study(nombre(n)?);
             Ok(true)
+        }
+        ["outside", nom] => {
+            let p = trouver(nom)?;
+            let r = simu::outside::voler(
+                p,
+                simu::outside::HZ,
+                simu::outside::DUREE_US,
+                1,
+                simu::outside::LienStd::new(),
+            )
+            .map_err(|e| format!("calcul : {e:?}"))?;
+            Ok(r.vol_sur())
         }
         [mode @ ("rejouer" | "replay-gusts"), nom, hz, graine] => {
             let player = if *mode == "rejouer" {
