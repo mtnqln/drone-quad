@@ -55,7 +55,7 @@ et [DShot](https://github.com/betaflight/betaflight/blob/master/src/main/drivers
 
 ## Modèle de référence Python
 
-Toutes les valeurs matérielles et physiques (fréquence coupe-bande 68 Hz, géométrie Quad-X, masses, tension nominale, cible `SpeedyBee F405 V5`, protocole `DShot`, bus `i-BUS sur UART`) sont lues dynamiquement depuis `partage/interfaces/*.yaml` via `software/specs.py` et `software/contrats.py`.
+Toutes les valeurs matérielles et physiques (fréquence coupe-bande 68 Hz, géométrie Quad-X, masses, tension nominale, carte de vol, protocole `DShot`, bus `i-BUS sur UART`) sont lues dynamiquement depuis `partage/interfaces/*.yaml` via `software/specs.py` et `software/contrats.py`.
 
 ## Architecture
 

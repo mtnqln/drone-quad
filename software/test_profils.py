@@ -3,27 +3,39 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from software.specs import charger_specs
+from software.specs import _charger_yaml, charger_specs
+
+
+def masse_publiee_kg(prefixe=""):
+    """Somme indépendante des masses publiées dans partage/interfaces/."""
+    racine = Path(__file__).resolve().parents[1]
+    ch, el = (_charger_yaml(racine, prefixe + p) for p in ("chassis", "electronique"))
+    grammes = [
+        ch["masse"]["chassis_imprime"], ch["masse"]["visserie"], el["helice"]["masse_totale"],
+        el["esc"]["masse_totale"], el["batterie"]["masse"], el["divers"]["masse_cablage_et_cartes"],
+    ]
+    return (sum(g["valeur"] for g in grammes) + 4 * el["moteur"]["masse"]["valeur"]) / 1000
 
 
 class Profils(unittest.TestCase):
     def test_reference_grand(self):
         grand = charger_specs(drone="grand-drone")
         self.assertEqual(grand, charger_specs())
-        self.assertAlmostEqual(grand.masse_totale_kg, 1.119)
+        self.assertAlmostEqual(grand.masse_totale_kg, masse_publiee_kg())
         self.assertEqual(grand.frequences_rejeu_hz, (63, 68, 70, 77, 80))
 
     def test_petit(self):
         petit = charger_specs(drone="petit-drone")
-        self.assertAlmostEqual(petit.masse_totale_kg, 0.54)
+        self.assertAlmostEqual(petit.masse_totale_kg, masse_publiee_kg("petit-drone/"))
         self.assertAlmostEqual(petit.poussee_max_moteur_N, 4.905)
         self.assertAlmostEqual(petit.distance_moteurs_voisins_m, 0.26 / math.sqrt(2))
         self.assertEqual(petit.filtre_coupe_bande_hz, 45)
         self.assertEqual(petit.rotation_stationnaire_hz, (180, 220))
         self.assertNotIn("gps", petit.capteurs_vol)
-        self.assertIsNone(petit.protocole_esc)
-        self.assertIsNone(petit.bus_recepteur)
-        self.assertIsNone(petit.courant_continu_esc_A)
+        el = _charger_yaml(Path(__file__).resolve().parents[1], "petit-drone/electronique")
+        self.assertEqual(petit.protocole_esc, el["esc"]["protocole"]["valeur"])
+        self.assertEqual(petit.bus_recepteur, el["calcul"].get("bus_recepteur", {}).get("valeur"))
+        self.assertEqual(petit.courant_continu_esc_A, el["esc"].get("courant_continu", {}).get("valeur"))
 
     def test_inconnu(self):
         with self.assertRaises(ValueError):
@@ -33,7 +45,6 @@ class Profils(unittest.TestCase):
 
     def test_petit_suit_les_interfaces(self):
         from unittest.mock import patch
-        from software.specs import _charger_yaml
 
         def lire(base, partie):
             valeurs = _charger_yaml(base, partie)
