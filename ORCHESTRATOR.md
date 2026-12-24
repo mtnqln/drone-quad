@@ -17,7 +17,7 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **agy, Gemini Neon** | harder work: Chrome, comparing sources, PR review | same quota as Helium. The browser uses up the 5 h quota fast |
 | **agy, Claude models** | important reviews | separate quota from Gemini: `--model claude-opus-5-5-high`. One full audit took 40 % of the 5 h and 20 % of the week |
 | **Claude Code** | orchestration, CAD, final review | the orchestrator also uses this quota |
-| **DeepSeek V4.1 Flash** (`opencode`) | easy, guided tasks | free for now, use it a lot. Less capable: its work is always checked |
+| **DeepSeek V4.1 Flash** (`opencode`) | whole issues: tests, tools, guides, code outside the flight path | free for now: **always keep it busy**, 3 or 4 tasks at the same time. Its work is always checked |
 | **Mistral 5 Nano** (`vibe`) | tiny tasks that need no project file | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
 
 ## Keep the issues up to date
@@ -83,20 +83,22 @@ A strong agent decides, writes the brief and checks. A helper does the easy part
 ```bash
 deepseek() {  # run it from the worktree: deepseek "$(cat brief.txt)"
   OPENCODE_CONFIG_CONTENT='{"share":"disabled","permission":{"edit":"allow","external_directory":"deny","webfetch":"deny","websearch":"deny","bash":{"*":"allow","git push*":"deny","git commit*":"deny","git stash*":"deny","gh *":"deny","sudo *":"deny","*canal.py*":"deny"}}}' \
-  timeout 300 opencode run --standalone --auto -m opencode/deepseek-v4.1-flash-free "$1"
+  timeout ${LIMIT:-300} opencode run --standalone --auto -m opencode/deepseek-v4.1-flash-free "$1"
 }
 mistral() {  # empty folder, then brief: mistral build/orchestration/tiny "$(cat brief.txt)"
   mkdir -p "$1" && git init -q "$1" && vibe --workdir "$1" --trust --smart-approve --model mistral-5-0-nano \
     --time-limit 120 --max-turns 15 -p "$2"
 }
 ```
-1. **One small task per call**, about 5 minutes at most. Start several calls at once only on different files.
+1. **Mistral: one tiny task per call. DeepSeek: up to a whole issue**, with `LIMIT=900 deepseek "..."`. For a big task, ask it to plan, test, then review its own diff. Start several calls at once, one worktree per issue.
 2. **Guide it fully:** exact files, exact result, one example, what must not change, the check command. It follows the text to the letter, errors included.
 3. **Check every result:** read the diff, run the tests yourself, look at `git status`. The limits above stop common mistakes, but they do not block everything.
 4. **Private data.** This repository is private.
    - DeepSeek: its provider keeps no data and does not train on it, says the [OpenCode page](https://opencode.ai/docs/zen/). Use no other `opencode` model, some may use the data.
    - Mistral: the free plan may train on what it receives, unless the user [turns it off](https://docs.mistral.ai/admin/security-access/privacy). Until the user confirms that, give it no project file. It can read outside its folder, so never ask it to. The `git init` in the command hides the project's Git state and `AGENTS.md` from it, keep it.
    - Never send a secret to either.
+
+**Trust earned by DeepSeek:** on 24 December it wrote 11 random data tests alone and found a real defect in the AI port (#65). So it also gets issues marked `agent: medium`, and `agent: strong` ones when a mistake cannot reach the motors. The flight kernel, arming, motor output, purchases and merges stay with a strong agent.
 
 Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call a helper. Tell it to leave the easy parts in a list, `TODO for helper`, with a clear brief for each: the orchestrator gives them to DeepSeek.
 

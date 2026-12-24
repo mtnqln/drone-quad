@@ -35,6 +35,7 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - PRs of #32, #33 and #72 may be merged once tested, although they change shared tools.
 - The next chassis versions go through an automatic test bench (decision 0007).
 - Every strong agent gives its easy work to DeepSeek and Mistral, and says so in its report.
+- DeepSeek did well: give it heavier tasks, and several at once. Agents may start subagents.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured.
 - Two free helpers for easy, guided tasks, also from the other agents: DeepSeek (`opencode`), use it a lot, and Mistral 5 Nano (`vibe`), burn its small quota first. Rules in `ORCHESTRATOR.md`.
 - Gemini: alternate between Helium, cheaper, by default, and Neon for harder tasks.
