@@ -1,5 +1,7 @@
 # Drivers
 
+Radio setup, step by step: [RADIO.md](RADIO.md).
+
 Driver logic of the future flight controller (STM32F405), written and tested without a board.
 No standard library, no allocation, no waiting, no `unsafe`. **Nothing was tested on real hardware.**
 
