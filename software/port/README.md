@@ -46,5 +46,7 @@ In [`commandes.rs`](src/commandes.rs): one case in `lire`, its number in `CAPACI
 New type: minor version. Changed format or meaning: major version.
 
 ## Drone side
-At each step: `Port::pas(t, octets)` (8 bytes at most), then `aide(t)` passed to `Vol::pas`. Timestamp on reception, with the drone clock. Call `fin()` if the link drops.
+At each step: `Port::pas(t, queue)`, remove the number of bytes it returns, then pass `aide(t)` to `Vol::pas`. Call `fin()` if the link drops.
+Give `pas` the whole waiting queue, not a piece of it: it reads 8 bytes at most, and first drops all but the newest 45 (one longest message). A drop is counted (error 2) and is never a command.
+A message is dated when its first byte is read, so it can be up to 6 steps older than it says (15 ms at 400 Hz). Send less than 8 bytes per step (at 400 Hz, about 100 commands per second), or commands are lost.
 The CRC detects errors, it does not identify the sender. Measurements: `cargo run --release -p port --example mesure`. About 3.7 % of the chip time at 8 kHz, estimated and not measured.

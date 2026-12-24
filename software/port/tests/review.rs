@@ -1,9 +1,8 @@
-//! Independent review (issue 66). An ignored test proves an open defect: it must pass after the fix.
+//! Independent review (issue 66). This test proved a defect (issue 123).
 use port::{trame, Port};
 use std::collections::VecDeque;
 
 #[test]
-#[ignore = "defect: the age does not count the time spent waiting in the transport"]
 fn a_command_is_never_older_than_it_says() {
     // 200 commands per second into a loop at 400 Hz, which reads 8 bytes at most per step.
     let (mut port, mut line) = (Port::default(), VecDeque::new());

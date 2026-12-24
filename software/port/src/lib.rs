@@ -9,6 +9,8 @@ use controle::{
 pub const BUDGET: usize = 8;
 const VERSION: u8 = 16;
 const MAX: usize = 32;
+/// Longest queue kept: one longest message. Older bytes are dropped, unread.
+const FILE: usize = 13 + MAX;
 const LIMITE: u64 = 200_000;
 /// Après ce silence (µs), la séquence peut repartir de zéro : l'IA a pu redémarrer.
 const SILENCE: u64 = 1_000_000;
@@ -86,15 +88,21 @@ impl Port {
             self.rejet(2)
         }
     }
-    /// Une fois par top, même sans octets. Retourne le nombre consommé.
+    /// Une fois par top, même sans octets. `flux` est toute la file en attente, sinon l'âge est faux.
+    /// Retourne le nombre d'octets à retirer (lus, plus les anciens jetés).
     pub fn pas(&mut self, t: u64, flux: &[u8]) -> usize {
         if self.n != 0 && t.wrapping_sub(self.debut) > LIMITE {
             self.fin()
         }
-        for &x in flux.iter().take(BUDGET) {
+        let jete = flux.len().saturating_sub(FILE);
+        if jete != 0 {
+            self.rejet(2)
+        }
+        let lus = (flux.len() - jete).min(BUDGET);
+        for &x in flux.iter().skip(jete).take(lus) {
             self.octet(t, x)
         }
-        flux.len().min(BUDGET)
+        jete + lus
     }
     fn octet(&mut self, t: u64, x: u8) {
         let i = self.n;
