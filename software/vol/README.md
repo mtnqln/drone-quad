@@ -6,7 +6,7 @@
 gauche et haut, règle de la main droite. Une consigne et une mesure
 gyroscopique en rad/s donnent trois couples normalisés entre −1 et +1.
 `src/rate.rs` limite l'accumulation intégrale pendant la saturation.
-`src/notch.rs` suit une seule fréquence commune (60–90 Hz, hypothèse
+`src/notch.rs` suit une seule fréquence commune (60–90 Hz pour le grand, plage de rotation publiée pour le petit, hypothèse
 de simulation issue de la demande 0003). Le régime est mécanique.
 Aucune conversion depuis une télémétrie ESC réelle n'est implémentée.
 

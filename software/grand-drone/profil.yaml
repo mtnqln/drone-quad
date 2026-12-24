@@ -1,0 +1,6 @@
+# Hypothèses du modèle historique de software/specs.py
+rayon_corps_m: 0.065
+hauteur_corps_m: 0.045
+position_esc_sur_bras: 0.55
+# Point d'essai historique du banc Rust
+essai_hz: 70

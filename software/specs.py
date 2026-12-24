@@ -6,10 +6,12 @@ conservation de la provenance (statut, source).
 """
 from dataclasses import dataclass
 from pathlib import Path
+import argparse
 import math
 import yaml
 
 RACINE_PROJET = Path(__file__).resolve().parent.parent
+DRONES = ("grand-drone", "petit-drone")
 GRAVITE_M_S2 = 9.81
 
 _ORDRE_CONFIANCE = ("a_definir", "hypothese", "calcule", "exigence", "mesure")
@@ -24,6 +26,11 @@ def _statut_conservateur(*statuts: str) -> str:
 @dataclass(frozen=True)
 class ModeleSpecs:
     """Paramètres consolidés du drone en unités SI, avec traçabilité."""
+
+    drone: str
+    rotation_stationnaire_hz: tuple[float, float]
+    frequences_rejeu_hz: tuple[float, ...]
+    essai_rpm_hz: float
 
     # Géométrie (chassis.yaml)
     empattement_m: float
@@ -51,10 +58,10 @@ class ModeleSpecs:
     diametre_helice_m: float
     tension_nominale_V: float
     capacite_min_mAh: float
-    courant_continu_esc_A: float
-    protocole_esc: str
-    controleur_vol: str
-    bus_recepteur: str
+    courant_continu_esc_A: float | None
+    protocole_esc: str | None
+    controleur_vol: str | None
+    bus_recepteur: str | None
 
     # Software (software.yaml)
     pile_logicielle: str
@@ -82,24 +89,25 @@ def _calculer_inertie_quad_x(
     masse_centrale_kg: float,
     masse_bout_bras_kg: float,
     masse_esc_unitaire_kg: float,
+    r_c: float,
+    h_c: float,
+    position_esc: float,
 ) -> tuple[float, float, float]:
     """Estime (Ixx, Iyy, Izz) d'un quad en X par décomposition géométrique.
 
     Modèle analytique transparent (statut 'calcule' sur entrées 'hypothese'/'calcule') :
     - Corps central (plaque + visserie + batterie + électronique centrale) assimilé
-      à un cylindre plat de rayon r_c = 0.065 m et hauteur h_c = 0.045 m.
+      à un cylindre plat.
     - 4 ensembles moteur + 1/4 hélices aux extrémités des bras à distance R,
       angles 45/135/225/315° (coordonnées |x| = |y| = R / sqrt(2)).
-    - 4 ESC placés à mi-bras (r_esc = 0.55 * R) sur les 4 bras.
+    - Masse ESC répartie symétriquement selon le profil.
     """
-    r_c = 0.065
-    h_c = 0.045
     ixx_c = masse_centrale_kg * (3.0 * r_c**2 + h_c**2) / 12.0
     izz_c = 0.5 * masse_centrale_kg * r_c**2
 
     bras_xy = rayon_moteur_m / math.sqrt(2.0)
-    r_esc_xy = 0.55 * bras_xy
-    r_esc = 0.55 * rayon_moteur_m
+    r_esc_xy = position_esc * bras_xy
+    r_esc = position_esc * rayon_moteur_m
 
     ixx_bras = 4.0 * (masse_bout_bras_kg * bras_xy**2 + masse_esc_unitaire_kg * r_esc_xy**2)
     izz_bras = 4.0 * (masse_bout_bras_kg * rayon_moteur_m**2 + masse_esc_unitaire_kg * r_esc**2)
@@ -110,16 +118,43 @@ def _calculer_inertie_quad_x(
     return (ixx, iyy, izz)
 
 
-def charger_specs(racine: Path | None = None) -> ModeleSpecs:
-    """Charge et valide les spécifications depuis partage/interfaces/*.yaml."""
+def drone_cli() -> str:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("drone", nargs="?", choices=DRONES, default=DRONES[0])
+    return parser.parse_args().drone
+
+
+def _profil(drone: str) -> dict:
+    return yaml.safe_load((Path(__file__).parent / drone / "profil.yaml").read_text())
+
+
+def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None) -> ModeleSpecs:
+    """Accepte aussi l'ancien appel charger_specs(Path(...))."""
+    if isinstance(drone, Path):
+        racine, drone = drone, DRONES[0]
+    if drone not in DRONES:
+        raise ValueError(f"Drone inconnu : {drone}")
     base = Path(racine) if racine is not None else RACINE_PROJET
-    ch = _charger_yaml(base, "chassis")
-    el = _charger_yaml(base, "electronique")
-    sw = _charger_yaml(base, "software")
+    prefixe = "" if drone == DRONES[0] else f"{drone}/"
+    ch = _charger_yaml(base, prefixe + "chassis")
+    el = _charger_yaml(base, prefixe + "electronique")
+    sw = _charger_yaml(base, prefixe + "software")
+    profil = _profil(drone)
+    # Délais communs du contrôleur V1 tant que le profil ne les spécialise pas.
+    commun = _charger_yaml(base, "software") if prefixe else sw
+    radio = sw["vol"].get("timeout_failsafe_radio", commun["vol"]["timeout_failsafe_radio"])
+    ia = sw["ia"].get("timeout_superviseur", commun["ia"]["timeout_superviseur"])
 
     empattement_m = float(ch["geometrie"]["empattement"]["valeur"]) * 1e-3
     rayon_moteur_m = float(ch["geometrie"]["rayon_moteur"]["valeur"]) * 1e-3
-    distance_voisins_m = float(ch["geometrie"]["distance_moteurs_voisins"]["valeur"]) * 1e-3
+    distance = ch["geometrie"].get("distance_moteurs_voisins", {}).get("valeur")
+    distance_voisins_m = empattement_m / math.sqrt(2) if distance is None else float(distance) * 1e-3
+    corps = profil
+    echelle = 1.0
+    if profil.get("corps_a_echelle"):
+        corps = _profil(DRONES[0])
+        reference = _charger_yaml(base, "chassis")["geometrie"]["empattement"]["valeur"]
+        echelle = ch["geometrie"]["empattement"]["valeur"] / reference
     garde_au_sol_m = float(ch["geometrie"]["garde_au_sol"]["valeur"]) * 1e-3
     poussee_max_chassis_N = float(ch["moteur"]["poussee_max_verifiee"]["valeur"])
     temp_max_C = float(ch["moteur"]["temperature_max_embase"]["valeur"])
@@ -149,15 +184,27 @@ def charger_specs(racine: Path | None = None) -> ModeleSpecs:
     diametre_helice_m = float(el["helice"]["diametre"]["valeur"]) * 1e-3
     tension_nominale_V = float(el["batterie"]["tension_nominale"]["valeur"])
     capacite_min_mAh = float(el["batterie"]["capacite_min"]["valeur"])
-    courant_continu_esc_A = float(el["esc"]["courant_continu"]["valeur"])
-    protocole_esc = str(el["esc"]["protocole"]["valeur"])
-    controleur_vol = str(el["calcul"]["controleur_vol"]["valeur"])
-    bus_recepteur = str(el["calcul"]["bus_recepteur"]["valeur"])
+    courant = el["esc"].get("courant_continu", {}).get("valeur")
+    courant_continu_esc_A = None if courant is None else float(courant)
+    protocole_esc = el["esc"]["protocole"]["valeur"]
+    controleur_vol = el["calcul"]["controleur_vol"]["valeur"]
+    bus_recepteur = el["calcul"].get("bus_recepteur", {}).get("valeur")
 
-    pile_logicielle = str(sw["vol"]["pile_logicielle"]["valeur"])
-    filtre_notch_hz = float(sw["vol"]["filtre_coupe_bande"]["valeur"])
-    timeout_failsafe_radio_s = float(sw["vol"]["timeout_failsafe_radio"]["valeur"])
-    timeout_superviseur_ia_s = float(sw["ia"]["timeout_superviseur"]["valeur"])
+    pile_logicielle = sw["vol"]["pile_logicielle"]["valeur"]
+    filtre = sw["vol"]["filtre_coupe_bande"]["valeur"]
+    filtre_notch_hz = premier_mode_hz if filtre == "premier_mode" else float(filtre)
+    rotation = ch["vibrations"]["rotation_stationnaire"]
+    bas, haut = map(float, rotation["valeur"])
+    if not 0 < bas < haut < 500:
+        raise ValueError("Plage de rotation incompatible avec le banc à 1 kHz")
+    essai = profil.get("essai_hz", (bas + haut) / 2)
+    if "facteurs_essai" in profil:
+        frequences = tuple(premier_mode_hz * k for k in profil["facteurs_essai"])
+    else:
+        plage = ch["vibrations"]["plage_premier_mode"]["valeur"]
+        frequences = (plage[0], premier_mode_hz, essai, plage[1], haut)
+    timeout_failsafe_radio_s = float(radio["valeur"])
+    timeout_superviseur_ia_s = float(ia["valeur"])
     capteurs_vol = tuple(str(c) for c in sw["vol"]["capteurs"]["valeur"])
     ia_fonctions = sw["ia"]["fonctions"]["valeur"] or []
     ia_active_v1 = len(ia_fonctions) > 0
@@ -165,6 +212,9 @@ def charger_specs(racine: Path | None = None) -> ModeleSpecs:
     masse_centrale_kg = masse_chassis_kg + masse_visserie_kg + masse_batterie_kg + masse_divers_kg
     masse_bout_bras_kg = masse_un_moteur_kg + 0.25 * masse_helices_totale_kg
     inertie = _calculer_inertie_quad_x(
+        r_c=corps["rayon_corps_m"] * echelle,
+        h_c=corps["hauteur_corps_m"] * echelle,
+        position_esc=profil["position_esc_sur_bras"],
         rayon_moteur_m=rayon_moteur_m,
         masse_centrale_kg=masse_centrale_kg,
         masse_bout_bras_kg=masse_bout_bras_kg,
@@ -182,6 +232,7 @@ def charger_specs(racine: Path | None = None) -> ModeleSpecs:
     )
 
     provenance: dict[str, tuple[str, str]] = {
+        "rotation_stationnaire_hz": (rotation["statut"], rotation["source"]),
         "empattement_m": (ch["geometrie"]["empattement"]["statut"], ch["geometrie"]["empattement"]["source"]),
         "rayon_moteur_m": (ch["geometrie"]["rayon_moteur"]["statut"], ch["geometrie"]["rayon_moteur"]["source"]),
         "poussee_max_chassis_N": (
@@ -200,17 +251,19 @@ def charger_specs(racine: Path | None = None) -> ModeleSpecs:
             sw["vol"]["filtre_coupe_bande"]["source"],
         ),
         "timeout_failsafe_radio_s": (
-            sw["vol"]["timeout_failsafe_radio"]["statut"],
-            sw["vol"]["timeout_failsafe_radio"]["source"],
+            radio["statut"],
+            radio["source"],
         ),
         "timeout_superviseur_ia_s": (
-            sw["ia"]["timeout_superviseur"]["statut"],
-            sw["ia"]["timeout_superviseur"]["source"],
+            ia["statut"],
+            ia["source"],
         ),
         "inertie_kg_m2": ("calcule", "software/specs.py::_calculer_inertie_quad_x (entrées hypothese/calcule)"),
     }
 
     return ModeleSpecs(
+        drone=drone, rotation_stationnaire_hz=(bas, haut),
+        frequences_rejeu_hz=frequences, essai_rpm_hz=essai,
         empattement_m=empattement_m,
         rayon_moteur_m=rayon_moteur_m,
         distance_moteurs_voisins_m=distance_voisins_m,
@@ -246,3 +299,10 @@ def charger_specs(racine: Path | None = None) -> ModeleSpecs:
         bras_levier_xy_m=rayon_moteur_m / math.sqrt(2.0),
         provenance=provenance,
     )
+
+
+if __name__ == "__main__":
+    # Arguments numériques du banc Rust. Le grand conserve sa bande historique.
+    specs = charger_specs(drone_cli())
+    bande = specs.rotation_stationnaire_hz if specs.drone == "petit-drone" else ()
+    print(specs.essai_rpm_hz, *bande)

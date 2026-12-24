@@ -1,5 +1,5 @@
 //! Filtre expérimental monaxe pour la simulation de la demande 0003.
-//! À 1 kHz synthétique, 60–90 Hz encadrent la plage estimée de 66–80 Hz.
+//! Pour le grand à 1 kHz synthétique, 60–90 Hz encadrent la plage estimée de 66–80 Hz.
 //! Le régime doit être mécanique, synchronisé et renouvelé à chaque pas.
 //! La télémétrie ESC et le cadencement du matériel restent à confirmer.
 
@@ -11,6 +11,7 @@ pub struct RpmNotch {
 }
 
 impl RpmNotch {
+    pub const DEFAULT_HZ: [f32; 2] = [60., 90.];
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -19,16 +20,42 @@ impl RpmNotch {
     /// l'unité d'entrée. Envoyer zéro tr/min si la télémétrie manque.
     /// Hors plage ou calcul non fini, oublie l'historique et renvoie None.
     pub fn update(&mut self, sample: f32, mechanical_rpm: f32) -> Option<f32> {
-        if !sample.is_finite() || !(3600.0..=5400.0).contains(&mechanical_rpm) {
+        self.update_in_band(sample, mechanical_rpm, Self::DEFAULT_HZ)
+    }
+
+    pub fn update_in_band(
+        &mut self,
+        sample: f32,
+        mechanical_rpm: f32,
+        [min, max]: [f32; 2],
+    ) -> Option<f32> {
+        if !sample.is_finite()
+            || !(0. < min && min < max && max < 500.)
+            || !(min * 60. ..=max * 60.).contains(&mechanical_rpm)
+        {
             self.reset();
             return None;
         }
         let angle = mechanical_rpm * (core::f32::consts::TAU / 60_000.0);
-        // Taylor sur [0,38 ; 0,57] rad environ, sans bibliothèque mathématique.
+        // Réduction au premier quadrant pour conserver la précision du développement.
+        let negative = angle > core::f32::consts::FRAC_PI_2;
+        let angle = if negative {
+            core::f32::consts::PI - angle
+        } else {
+            angle
+        };
+        let swap = angle > core::f32::consts::FRAC_PI_4;
+        let angle = if swap {
+            core::f32::consts::FRAC_PI_2 - angle
+        } else {
+            angle
+        };
         let z = angle * angle;
         let cos = 1.0 + z * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z / 40320.0)));
         let sin = angle * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 - z / 5040.0)));
 
+        let (cos, sin) = if swap { (sin, cos) } else { (cos, sin) };
+        let cos = if negative { -cos } else { cos };
         // Moyenne du signal direct et d'un passe-tout en treillis normalisé.
         // Deux réflexions préservent l'énergie signal + état même quand le
         // régime varie. Le couple (0,96 ; 0,28) de norme 1 fixe la largeur.
@@ -63,6 +90,21 @@ mod tests {
             }
         }
         (energy / 1000.0).sqrt()
+    }
+
+    #[test]
+    fn petit_drone() {
+        let mut filter = RpmNotch::default();
+        for hz in [180., 200., 220.] {
+            for i in 0..2000 {
+                let x = (TAU * hz * (i % 1000) as f32 / 1000.).sin();
+                let y = filter.update_in_band(x, hz * 60., [180., 220.]).unwrap();
+                if i > 1000 {
+                    assert!(y.abs() < 0.001);
+                }
+            }
+        }
+        assert_eq!(filter.update_in_band(1., 4200., [180., 220.]), None);
     }
 
     #[test]
