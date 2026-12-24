@@ -8,7 +8,7 @@ if __name__=='__main__' and not os.environ.get('BENCH_PYTHON'):
     p=subprocess.run([str(BENCH.parent/'tools.sh'),'--path'],stdout=subprocess.PIPE,text=True,check=True).stdout.strip(); py=p.split(':')[0]+'/python3'
     os.environ.update(PATH=p+':'+os.environ['PATH'],BENCH_PYTHON=py); os.execv(py,[py,'-B',*sys.argv])
 import run
-from common import load_limits,within
+from common import Report,load_limits,within
 
 HEAD='from common import Report\nR=Report()\n'
 GOOD=HEAD+"R.measure('print.max_flow',5,'flow')\nR.done()\n"
@@ -63,6 +63,16 @@ class Fake(unittest.TestCase):
         for text,word in(('DRONE=(','SyntaxError'),("DRONE='petit-drone'",'missing BUILD'),(ADAPTER.replace('petit-','other-'),'no limits for'),(ADAPTER.replace('{1:1}','{}'),'no print plate'),
                          (ADAPTER+"TESTS={'t':dict(cmd=['t.py'],limits=[])}",'used by the bench'),('raise SystemExit(0)','SystemExit')):
             with self.subTest(word): (self.d/'adapter.py').write_text(text); self.rejected(word,self.go())
+    def test_motor_versions(self):
+        for drone,version,ident,want in(('petit-drone','','motor_max_diameter',29),('petit-drone','25xx','motor_max_diameter',32),('petit-drone','typo','motor_max_diameter',29),('grand-drone','25xx','motor_max_diameter',36),
+                                        ('grand-drone','28xx','motor_hole_patterns',[[19,19]]),('petit-drone','20xx','motor_screw_torque',.05)):
+            with self.subTest((drone,version,ident)),mock.patch.dict(os.environ,BENCH_VERSION=version): self.assertEqual(Report(drone).limit('assembly.'+ident),want)
+    def test_version_reaches_the_tests_and_does_not_stay(self):
+        ask=HEAD+"import os\nR.check('version',os.environ['BENCH_VERSION']==%r)\nR.measure('print.max_flow',5,'flow')\nR.done()"
+        (self.d/'adapter.py').write_text(ADAPTER+"VERSION='25xx'\n"); self.assertTrue(self.go(ask%'25xx')['accepted'])
+        (self.d/'adapter.py').write_text(ADAPTER); self.assertTrue(self.go(ask%'')['accepted'])
+    def test_unknown_version(self):
+        (self.d/'adapter.py').write_text(ADAPTER+"VERSION='99xx'\n"); (self.d/'build.py').write_text(f"import sys; sys.path.insert(0,{str(BENCH.parent/'commun')!r}); import motors; motors.mount('petit-drone')\n"); self.rejected('unknown motor version',self.go())
     def test_comparisons(self):
         for v,c,l,ok in((12,'<=',12,1),(12.01,'<=',12,0),(2,'>=',2,1),(1.99,'>=',2,0),(70,'in',[70],1),(40,'in',[70],0),([1,2],'<=',[1,3],1),([1,4],'<=',[1,3],0),([1],'<=',[1,3],0),(float('inf'),'>=',2,0)):
             self.assertEqual(within(v,c,l),bool(ok),(v,c,l))
@@ -70,7 +80,8 @@ class Fake(unittest.TestCase):
 class Examples(unittest.TestCase):
     """The whole bench on real shapes. The set of failed limits must be exactly the expected one."""
     WANT=dict(good=set(),bad_too_large={'print.bed_xy'},bad_battery={'assembly.battery_envelopes'},bad_propellers={'clearance.interference_volume'},
-        bad_floating={'print.no_floating_islands'},bad_hollow_columns={'strength.screw_column_fill'})
+        bad_floating={'print.no_floating_islands'},bad_hollow_columns={'strength.screw_column_fill'},
+        bad_motor_pattern={'assembly.motor_hole_patterns'},bad_motor_diameter={'assembly.motor_max_diameter'},bad_motor_screw={'assembly.motor_hole_patterns'})
     def test_examples(self):
         for n,want in self.WANT.items():
             with self.subTest(n):

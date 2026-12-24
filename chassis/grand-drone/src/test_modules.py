@@ -1,5 +1,5 @@
 """Controles de l'interface modulaire. Lancer depuis build/ : python3 ../src/test_modules.py [interf|camera|reste|pile] (sans argument: tout)"""
-import sys,math,pathlib,numpy as np,cadquery as cq,trimesh
+import os,sys,math,pathlib,numpy as np,cadquery as cq,trimesh
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'bench'))
 from common import Report
 import frame as f
@@ -87,7 +87,8 @@ if 'reste' in Q:
     def disque(z):
         r=127*np.sqrt(rng.random(40000));a=2*np.pi*rng.random(40000);a[:15000]=np.linspace(0,2*np.pi,15000);r[:15000]=127
         return np.vstack([np.c_[r*np.cos(a)+D,r*np.sin(a)+s*D,np.full(40000,z)] for s in(-1,1)])
-    mot=np.array([(D+14*math.cos(a),s*D+14*math.sin(a),z) for s in(-1,1) for a in np.linspace(0,6.28,60) for z in range(40,75)])
+    HP=ZT+f.M['prop']-1; rm=R.limit('assembly.motor_max_diameter')/2 if os.environ.get('BENCH_VERSION') else 14      # lowest blade height; 14: motor of the published version
+    mot=np.array([(D+rm*math.cos(a),s*D+rm*math.sin(a),z) for s in(-1,1) for a in np.linspace(0,6.28,60) for z in range(40,int(HP)+8)])
     def vu(X,t,h,v):
         th=math.radians(t);c,s=math.cos(th),math.sin(th); a,b=CAM['recul']+7.0,14.4-CAM['axe']
         O=np.array([CAM['pivot_x']+a*c+b*s,0,P['plate_t']+CAM['pivot_z']-a*s+b*c]); d=X-O
@@ -97,13 +98,13 @@ if 'reste' in Q:
         for t in range(0,41): 
             if vu(np.vstack([S,mot]),t,h,v)[0]==0: break
         print(f'{n}: structure+moteurs hors champ des {t} deg')
-        for z in(67,72,77):
+        for z in(HP,HP+5,HP+10):
             X=np.vstack([S,mot,disque(z)])
             for t in range(0,41):
                 if vu(X,t,h,v)[0]==0: break
             print(f'   pale au plus bas a z={z}: champ entierement libre des {t} deg vers le bas'); 
-            if z==67: chk(n+' degageable dans la course 0-40 deg',t<40,f'{t} deg')
-        sans=vu(disque(72),0,h,v)[0]; print('   points de disque visibles a 0 deg:',sans,'sur 80000; optique',vu(S,0,h,v)[1].round(1))
+            if z==HP: chk(n+' degageable dans la course 0-40 deg',t<40,f'{t} deg')
+        sans=vu(disque(HP+5),0,h,v)[0]; print('   points de disque visibles a 0 deg:',sans,'sur 80000; optique',vu(S,0,h,v)[1].round(1))
     print('--- surplombs (sens impression)')
     for n,o,rot in(('socle',cam_socle(),'y'),('berceau',cam_berceau(),'x'),('etage',etage(),None),('basse',f.bottom(),None),('haute',f.top(),None)):
         q=o.val().tessellate(.02,.1);t=trimesh.Trimesh([v.toTuple() for v in q[0]],q[1])

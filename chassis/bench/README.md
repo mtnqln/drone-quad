@@ -33,9 +33,15 @@ Write an `adapter.py` in its folder. Short example: [`examples/flat.py`](example
 | `PLATES` | `{plate number: copies for the frame}`, 0 for a plate of modules |
 | `SLICER` | optional PrusaSlicer options |
 | `TESTS` | optional tests of this design: `{name: {cmd: [script, args], limits: [ids it proves], timeout: s}}` |
+| `VERSION` | optional: motor version, see below |
 | `design()` | returns a `Design`: parts and materials, module holes, motors, propeller, battery, stack, masses, loads. Fields are explained in [`common.py`](common.py) |
 
 Drone position: z up, +X to the front, millimetres and grams.
+
+## Motor versions
+One family of [`motors.yaml`](../motors.yaml) = one version = one short adapter, for example [`adapter_25xx.py`](../petit-drone/adapter_25xx.py). `../motors.sh` tests them all.
+
+A version prints another mount, so three limits may have their own value in `limits.yaml`, under `versions: {drone/version: value}`: motor holes, motor diameter and motor screw torque (never higher than the torque of the drone). All other limits stay those of the drone. The bench checks that the largest motor allowed fits, that the chosen motor (`Design.motor`) is allowed, and that its screws and their heads pass.
 
 ## Add a test
 1. Write a script that uses `Report` of `common.py`: `measure(limit id, value, name)` for a number, `check(name, yes or no)` for the rest, `done()` at the end.

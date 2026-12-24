@@ -1,0 +1,50 @@
+# Motor families: one printable version of the motor mount per family. Only source of the numbers used by frame.py, modules tests and adapters.
+# Command: ./motors.sh   Loader: commun/motors.py   Millimetres and grams.
+#
+# Mount (what is printed). The first family of a drone is the published one, its numbers must not change.
+#   patterns  accepted hole patterns [a, b]: distance between two opposite screws, on the two axes. The first one is the reference
+#   screw, hole, head, bore    screw, drilled hole, screw head and counterbore diameters
+#   pad       diameter of the motor seat     shaft  centre hole     seat  plastic under the screw head
+#   prop      height of the propeller seat above the motor seat: the lowest one of the family
+#   lengths   screws [with guard, without] for the small drone, [length] for the large one
+#   torque    maximum, N.m
+# Small drone: the version changes the body and the guards, there is no bolted adapter plate between motor and arm. A plate would
+# add 8 screws that can loosen, lift the propeller out of its guard, and need its own strength proof. The price: another motor
+# size means printing the body again (11 h 30).
+# motors: real motors with their public source. The first one is used by the bench for mass and thrust.
+#   interface: true   the numbers come from partage/interfaces (electronique)
+#   bench: [volts, throttle, grams, propeller]  row of the maker's table that is nearest to a 3S battery (11.1 V)
+#   full: [volts, grams]                        maker's table at full throttle
+grand-drone:
+  22xx:
+    mount: {patterns: [[16, 19]], screw: 3, hole: 3.5, head: 5.5, bore: 7.2, pad: 36, shaft: 8.9, seat: 4.6, prop: 28, lengths: [8], torque: 0.12}
+    motors:
+      - {name: A2212 1000 KV, interface: true}
+      - {name: T-Motor AIR2216II KV920, diameter: 27.7, pattern: [16, 19], mass: 64, bench: [16, 0.70, 814, T1045], full: [16, 1332],
+         source: "https://store.tmotor.com/goods.php?id=1220 (page, table and drawing)"}
+  28xx:       # Drawings of T-Motor: 4 M3 holes on a 19 mm circle, in a flange 3 mm thick. seat 5: the M3x8 screw enters 3 mm
+    mount: {patterns: [[19, 19]], screw: 3, hole: 3.5, head: 5.5, bore: 7.2, pad: 36, shaft: 8.9, seat: 5.0, prop: 20, lengths: [8], torque: 0.12}
+    motors:
+      - {name: T-Motor 2810 KV900, diameter: 32.9, pattern: [19, 19], mass: 65, bench: [22.12, 0.50, 955, C9.5x5x3], full: [21.57, 2345],
+         source: "https://uav-en.tmotor.com/2026/fpv-motor_0126/1334.html"}
+      - {name: T-Motor 2812 KV900, diameter: 32.9, pattern: [19, 19], mass: 73.4, full: [21.30, 2994],
+         source: "https://uav-en.tmotor.com/2026/fpv-motor_0126/1335.html"}
+      - {name: iFlight XING 2806.5, diameter: 35.06, pattern: [19, 19], mass: 54.3,
+         source: "https://shop.iflight.com/xing-x2806-5-fpv-nextgen-motor-pro1001"}
+petit-drone:
+  22xx:
+    mount: {patterns: [[16, 19], [16, 16]], screw: 3, hole: 3.5, head: 5.5, bore: 7.2, pad: 29, shaft: 8.9, seat: 4.0, prop: 16.7, lengths: [10, 8], torque: 0.12}
+    motors:
+      - {name: RS2205 2300 KV, interface: true}
+      - {name: T-Motor Velox V2306 V3 2550 KV, diameter: 27.9, pattern: [16, 16], mass: 32.6,
+         source: "electronique/releves/2026-12-24-velox-v2306-v3.md, diameter not verified"}
+  25xx:       # Drawing of iFlight: 4 M3 holes on a 16 mm circle, in a flange 2.5 mm thick, sold with M3x8 screws
+    mount: {patterns: [[16, 19], [16, 16]], screw: 3, hole: 3.5, head: 5.5, bore: 7.2, pad: 32, shaft: 8.9, seat: 4.4, prop: 19.6, lengths: [10, 8], torque: 0.12}
+    motors:
+      - {name: iFlight XING2 2506 1850 KV, diameter: 31.7, pattern: [16, 16], mass: 43.6, bench: [25.44, 0.50, 694, Nazgul 5140], full: [25.01, 1993],
+         source: "https://shop.iflight.com/XING2-2506-FPV-Long-Range-Motor-Black-Pro1748 (page and test report)"}
+  20xx:       # Drawing of EMAX: 4 M2 holes on a 12 mm circle. torque: same pressure under the smaller head as M3 at 0.12 N.m
+    mount: {patterns: [[12, 12]], screw: 2, hole: 2.4, head: 3.8, bore: 4.6, pad: 29, shaft: 6.0, seat: 4.4, prop: 14.7, lengths: [10, 8], torque: 0.05}
+    motors:
+      - {name: EMAX ECO II 2004 3000 KV, diameter: 24.7, pattern: [12, 12], mass: 18, bench: [16, 0.70, 764, Gemfan SL5125], full: [16, 1170],
+         source: "https://www.rotorama.com/assets/docs/8d174e681997ba83d9a4f01c556df0d1/46711-1/emax-eco-ii-2004-3000kv-manual-en.pdf (maker data and drawing), mass with wires: https://www.racedayquads.com/products/emax-eco-ii-2004-3000kv-motor"}

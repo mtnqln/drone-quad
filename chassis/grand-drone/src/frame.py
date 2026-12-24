@@ -1,7 +1,10 @@
 """Chassis quad X 440 - unites mm. Repere drone: z=0 dessous plaque basse, +X = avant, baie batterie selon X."""
-import cadquery as cq, math, json
+import cadquery as cq, math, json, pathlib, sys
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'commun'))
+import motors
 P=dict(R=220.0,r0=56.0,arm_h=36.0,plate_t=4.0,hw_root=17.0,hw_tip=11.0,pad_r=18.0,pad_t=6.0,seat_t=4.6,
  foot_h=60.0,foot_x=189.0,bolt_r=(64.0,86.0),bolt_y=11.0,bolt_d=3.6,land_r=94.0,land_hw=18.0,bay_w=52.0)
+M=motors.mount('grand-drone'); P.update(pad_r=M['pad']/2,seat_t=M['seat'])      # motor version, see ../../motors.yaml. Only the arm uses it
 s2=math.sqrt(2)
 # Interface modulaire, identique sur les 2 plaques: paires M3 a l'entraxe unique de 70 mm.
 # 4 trous au centre (carre 70x70, colonnes d'etage) + 2 par cote a 74 mm du centre (modules exterieurs).
@@ -22,15 +25,15 @@ def arm():
     for x in p['bolt_r']:
         for y in (-p['bolt_y'],p['bolt_y']):
             a=a.cut(cq.Workplane('XY').center(x,y).circle(p['bolt_d']/2).extrude(80))
-    # moteur: trou axe + 4 fentes r 7.75..9.75 (entraxes 16 et 19) + lamages tete M3
-    a=a.cut(cq.Workplane('XY').center(R,0).circle(4.45).extrude(80))
+    # motor: shaft hole, 4 holes of the reference pattern, counterbores for the screw heads
+    a=a.cut(cq.Workplane('XY').center(R,0).circle(M['shaft']/2).extrude(80))
     for k in range(4):
-        ang=45+90*k; rr=8.0 if k%2==0 else 9.5   # 2212: entraxe 16 sur un axe, 19 sur l'autre
+        ang=45+90*k; rr=M['patterns'][0][k%2]/2   # 2212: 16 on one axis, 19 on the other
         X=R+rr*math.cos(math.radians(ang)); Y=rr*math.sin(math.radians(ang))
-        a=a.cut(cq.Workplane('XY').center(X,Y).circle(1.75).extrude(80))
-        a=a.cut(cq.Workplane('XY').workplane(offset=p['seat_t']).center(X,Y).circle(3.6).extrude(80))
+        a=a.cut(cq.Workplane('XY').center(X,Y).circle(M['hole']/2).extrude(80))
+        a=a.cut(cq.Workplane('XY').workplane(offset=p['seat_t']).center(X,Y).circle(M['bore']/2).extrude(80))
     # degagement central: evite des lamelles < 0.4 mm entre lamages et trou d'axe
-    a=a.cut(cq.Workplane('XY').workplane(offset=p['seat_t']).center(R,0).circle(8).extrude(80))
+    a=a.cut(cq.Workplane('XY').workplane(offset=p['seat_t']).center(R,0).circle(M['patterns'][0][0]/2).extrude(80))
     # gorges colliers ESC
     for x in (112,146):
         hw=p['hw_root']+(p['hw_tip']-p['hw_root'])*(x-96)/(R-14-96)
