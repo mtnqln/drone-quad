@@ -1,18 +1,18 @@
 use controle::attitude::EstimateurAttitude;
-use std::f64::consts::PI;
+use std::f32::consts::PI;
 
 #[test]
 fn integration_wrap_and_invalid_inputs() {
     let mut e = EstimateurAttitude::new([1., -1., PI - 0.25]).unwrap();
     let expected = [1.25, -1.25, -PI];
     assert_eq!(e.update([1., -1., 1.], [0.; 3], 0.25), Some(expected));
-    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert!(EstimateurAttitude::new([0., v, 0.]).is_none());
         assert_eq!(e.update([v; 3], [0.; 3], 1.), None);
         assert_eq!(e.update([1.; 3], [v; 3], 1.), None);
         assert_eq!(e.update([1.; 3], [0.; 3], v), None);
     }
-    for dt in [0., -1., f64::MAX] {
+    for dt in [0., -1., f32::MAX] {
         assert_eq!(e.update([2.; 3], [0.; 3], dt), None);
     }
     assert_eq!(e.angles(), expected);
@@ -47,24 +47,27 @@ fn compare_all_quadrants_with_host_math() {
                 j as f64 / 10.,
             ];
             let mut e = EstimateurAttitude::new([0.; 3]).unwrap();
-            let a = e.update([0.; 3], [x, y, z], 2.).unwrap();
+            let a = e
+                .update([0.; 3], [x as f32, y as f32, z as f32], 2.)
+                .unwrap();
             if (0.5 * 9.81..=1.5 * 9.81).contains(&(x * x + y * y + z * z).sqrt()) {
                 worst = worst
-                    .max((2. * a[0] - y.atan2(z)).abs())
-                    .max((2. * a[1] - (-x).atan2(y.hypot(z))).abs());
+                    .max((2. * f64::from(a[0]) - y.atan2(z)).abs())
+                    .max((2. * f64::from(a[1]) - (-x).atan2(y.hypot(z))).abs());
             }
         }
     }
     println!("Erreur angulaire maximale {worst:e} rad");
-    assert!(worst < 1e-13);
+    // Grille en simple précision face au témoin double, deux ulp à pi.
+    assert!(worst < 4.8e-7);
 }
 
 #[test]
 fn fixed_weight_or_time_constant() {
-    for bad in [f64::NAN, f64::INFINITY, -1., 1.01] {
+    for bad in [f32::NAN, f32::INFINITY, -1., 1.01] {
         assert!(EstimateurAttitude::with_filter([0.; 3], Some(bad), 2.).is_none());
     }
-    for bad in [f64::NAN, f64::INFINITY, -1., 0.] {
+    for bad in [f32::NAN, f32::INFINITY, -1., 0.] {
         assert!(EstimateurAttitude::with_filter([0.; 3], Some(0.), bad).is_none());
     }
     for (alpha, expected) in [
@@ -86,5 +89,38 @@ fn rounded_norm_at_half_gravity() {
     let (x, y) = (0.004_f64, 4.904998369010942);
     assert_eq!((x * x + y * y).sqrt(), 4.905);
     let mut e = EstimateurAttitude::new([0.; 3]).unwrap();
-    assert_eq!(e.update([0.; 3], [x, y, 0.], 2.).unwrap()[0], PI / 4.);
+    assert_eq!(
+        e.update([0.; 3], [x as f32, y as f32, 0.], 2.).unwrap()[0],
+        PI / 4.
+    );
+}
+
+#[test]
+fn thirty_minutes_at_400_hz() {
+    let mut e = EstimateurAttitude::new([0.; 3]).unwrap();
+    let mut worst = 0_f64;
+    for i in 1..=720_000 {
+        let a = e.update([0.001, -0.001, 1.], [0.; 3], 1. / 400.).unwrap();
+        let t = i as f64 / 400.;
+        let yaw = (t + std::f64::consts::PI) % std::f64::consts::TAU - std::f64::consts::PI;
+        for (v, expected) in a.into_iter().zip([t * 0.001, -t * 0.001, yaw]) {
+            let error = (f64::from(v) - expected).abs();
+            worst = worst.max(error.min((std::f64::consts::TAU - error).abs()));
+        }
+    }
+    println!("Dérive maximale {worst:e} rad");
+    assert!(worst < 1e-4);
+}
+
+#[test]
+fn gyro_filter_rejects_bad_samples_without_changing_history() {
+    use controle::gyro::GyroFilter;
+    for hz in [0., -1., 200., f32::NAN] {
+        assert!(GyroFilter::new(hz).is_none());
+    }
+    for hz in [45., 68.] {
+        let mut f = GyroFilter::new(hz).unwrap();
+        assert!(f.update([1., f32::NAN, 0.]).is_none());
+        assert_eq!(f.update([0.; 3]), Some([0.; 3]));
+    }
 }

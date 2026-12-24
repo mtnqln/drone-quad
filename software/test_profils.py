@@ -37,6 +37,15 @@ class Profils(unittest.TestCase):
         self.assertEqual(petit.bus_recepteur, el["calcul"].get("bus_recepteur", {}).get("valeur"))
         self.assertEqual(petit.courant_continu_esc_A, el["esc"].get("courant_continu", {}).get("valeur"))
 
+    def test_bus_petit(self):
+        root = Path(__file__).resolve().parents[1]
+        vol = _charger_yaml(root, "petit-drone/software")["vol"]
+        el = _charger_yaml(root, "petit-drone/electronique")
+        for key, spec in [("radio", el["calcul"]["bus_recepteur"]), ("sorties_esc", el["esc"]["protocole"])]:
+            self.assertEqual(vol[key]["valeur"], spec["valeur"])
+            self.assertEqual(vol[key]["statut"], "hypothese")
+            self.assertIn("petit-drone/electronique.yaml", vol[key]["source"])
+
     def test_inconnu(self):
         with self.assertRaises(ValueError):
             charger_specs(drone="../autre")

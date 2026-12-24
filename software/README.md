@@ -1,4 +1,4 @@
-# Simulation des deux drones
+# Software
 
 Depuis la racine, avec Rust, Cargo, Python 3 et PyYAML, lancer hors ligne
 

@@ -59,3 +59,19 @@ fn optional_assistance() {
         .unwrap()
         .contains("arme 0.5 0.5 0.5 0.5 "));
 }
+
+#[test]
+fn rejects_future_radio_and_nonfinite_assist_age() {
+    let second = "0.0025 0 1 1 0.4 0 0 0 100 0.0025 1 0 0 0 0 0 9.81 1 NaN 1 0 0 0 0.5\n";
+    for (stamp, source) in [("0.0025", "RADIO"), ("0.002501", "FAILSAFE")] {
+        let data = second.replacen("0.0025 0 ", &format!("0.0025 {stamp} "), 1);
+        let out = replay("45", &format!("{FIRST}{data}"));
+        assert!(out.status.success());
+        assert!(String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .nth(1)
+            .unwrap()
+            .contains(source));
+    }
+}

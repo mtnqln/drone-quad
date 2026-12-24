@@ -37,25 +37,7 @@ impl RpmNotch {
             return None;
         }
         let angle = mechanical_rpm * (core::f32::consts::TAU / 60_000.0);
-        // Réduction au premier quadrant pour conserver la précision du développement.
-        let negative = angle > core::f32::consts::FRAC_PI_2;
-        let angle = if negative {
-            core::f32::consts::PI - angle
-        } else {
-            angle
-        };
-        let swap = angle > core::f32::consts::FRAC_PI_4;
-        let angle = if swap {
-            core::f32::consts::FRAC_PI_2 - angle
-        } else {
-            angle
-        };
-        let z = angle * angle;
-        let cos = 1.0 + z * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z / 40320.0)));
-        let sin = angle * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 - z / 5040.0)));
-
-        let (cos, sin) = if swap { (sin, cos) } else { (cos, sin) };
-        let cos = if negative { -cos } else { cos };
+        let (cos, sin) = cos_sin(angle);
         // Moyenne du signal direct et d'un passe-tout en treillis normalisé.
         // Deux réflexions préservent l'énergie signal + état même quand le
         // régime varie. Le couple (0,96 ; 0,28) de norme 1 fixe la largeur.
@@ -72,6 +54,28 @@ impl RpmNotch {
     }
 }
 
+pub(crate) fn cos_sin(angle: f32) -> (f32, f32) {
+    // Réduction au premier quadrant pour conserver la précision du développement.
+    let negative = angle > core::f32::consts::FRAC_PI_2;
+    let angle = if negative {
+        core::f32::consts::PI - angle
+    } else {
+        angle
+    };
+    let swap = angle > core::f32::consts::FRAC_PI_4;
+    let angle = if swap {
+        core::f32::consts::FRAC_PI_2 - angle
+    } else {
+        angle
+    };
+    let z = angle * angle;
+    let cos = 1.0 + z * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z / 40320.0)));
+    let sin = angle * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 - z / 5040.0)));
+
+    let (cos, sin) = if swap { (sin, cos) } else { (cos, sin) };
+    let cos = if negative { -cos } else { cos };
+    (cos, sin)
+}
 #[cfg(test)]
 mod tests {
     extern crate std;

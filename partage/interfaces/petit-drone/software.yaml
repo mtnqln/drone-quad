@@ -1,5 +1,5 @@
 partie: software
-version: 0.2.0
+version: 0.3.0
 maj: 2026-12-24
 resume: Vol intérieur sans GPS. Simulation uniquement.
 specs:
@@ -7,8 +7,8 @@ specs:
     pile_logicielle: {valeur: Rust, unite: "-", statut: hypothese, source: "partage/decisions/0003-controle-rust.md"}
     controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
     capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/vol/controleur.py", note: "Sans GPS. Télémètre et flux optique à étudier."}
-    radio: {valeur: null, unite: "-", statut: a_definir, source: ""}
-    sorties_esc: {valeur: null, unite: "-", statut: a_definir, source: ""}
+    radio: {valeur: i-BUS sur UART, unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, calcul.bus_recepteur"}
+    sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, esc.protocole"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
     filtre_coupe_bande: {valeur: premier_mode, unite: "-", statut: hypothese, source: "petit-drone/chassis.vibrations.premier_mode"}
     filtre_dynamique_regime: {valeur: rotation_stationnaire, unite: "-", statut: hypothese, source: "petit-drone/chassis.vibrations.rotation_stationnaire", note: "Banc Rust à régime synthétique uniquement"}

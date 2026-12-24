@@ -4,62 +4,21 @@ use controle::{
     attitude::EstimateurAttitude,
     cascade::Cascade,
     guard::{Guard, Input, Mode, Request, HZ},
+    gyro::{GyroFilter, DT},
 };
-use std::{
-    f64::consts::TAU,
-    io::{self, BufRead, Write},
-};
+use std::io::{self, BufRead, Write};
 
-const DT: f64 = 1. / HZ as f64;
-
-#[derive(Default, Clone, Copy)]
-struct Axis {
-    z1: f64,
-    z2: f64,
-    low: f64,
+// Seul le décodage des secondes du protocole texte exige la double précision.
+// Refuser les dates hors grille à la microseconde, sans arrondir un âge futur.
+fn micros(s: &str) -> Option<i64> {
+    let us = s.parse::<f64>().ok()? * 1e6;
+    (us.abs() < 9e15 && (us - us.round()).abs() <= 0.001).then_some(us.round() as i64)
 }
 
-struct GyroFilter {
-    axes: [Axis; 3],
-    coeff: [f64; 3],
-}
-
-impl GyroFilter {
-    // Même coupe-bande Q=2, PT1 à 90 Hz que vol/filtres.py.
-    fn new(freq: f64) -> Result<Self, &'static str> {
-        if !(freq > 0. && freq < 0.5 / DT) {
-            return Err("Fréquence invalide");
-        }
-        let angle = TAU * freq * DT;
-        let a = angle.sin() / 4.;
-        let coeff = [
-            1. / (1. + a),
-            -2. * angle.cos() / (1. + a),
-            (1. - a) / (1. + a),
-        ];
-        Ok(Self {
-            coeff,
-            axes: [Axis::default(); 3],
-        })
-    }
-    fn update(&mut self, mut gyro: [f64; 3]) -> [f64; 3] {
-        let [b, c, d] = self.coeff;
-        let alpha = DT / (DT + 1. / (TAU * 90.));
-        for (sample, state) in gyro.iter_mut().zip(&mut self.axes) {
-            let y = b * *sample + state.z1;
-            state.z1 = c * *sample - c * y + state.z2;
-            state.z2 = b * *sample - d * y;
-            state.low += alpha * (y - state.low);
-            *sample = state.low;
-        }
-        gyro
-    }
-}
-
-fn flag(value: f64) -> Result<bool, &'static str> {
+fn flag(value: &str) -> Result<bool, &'static str> {
     match value {
-        0. => Ok(false),
-        1. => Ok(true),
+        "0" | "0.0" => Ok(false),
+        "1" | "1.0" => Ok(true),
         _ => Err("Indicateur invalide"),
     }
 }
@@ -67,29 +26,26 @@ fn flag(value: f64) -> Result<bool, &'static str> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = std::env::args()
         .skip(1)
-        .map(|s| s.parse::<f64>())
+        .map(|s| s.parse::<f32>())
         .collect::<Result<Vec<_>, _>>()?;
     let &[freq, x, y, z] = args.as_slice() else {
         return Err("Fréquence et trois angles attendus".into());
     };
-    let mut filter = GyroFilter::new(freq)?;
+    let mut filter = GyroFilter::new(freq).ok_or("Fréquence invalide")?;
     let mut estimator = EstimateurAttitude::new([x, y, z]).ok_or("Attitude initiale invalide")?;
     let mut guard = Guard::default();
     let mut pid = Cascade::default();
     let mut out = io::stdout().lock();
     for (index, line) in io::stdin().lock().lines().enumerate() {
         let line = line?;
-        let fields = line
-            .split_whitespace()
-            .map(str::parse::<f64>)
-            .collect::<Result<Vec<_>, _>>()?;
+        let fields = line.split_whitespace().collect::<Vec<_>>();
         let assist = match fields.get(18..) {
             Some(&[]) => None,
             Some(&[age, active, x, y, z, throttle]) => Some(Request {
-                age,
+                age_us: micros(age).unwrap_or(i64::MAX),
                 enabled: flag(active)?,
-                axes: [x, y, z],
-                throttle,
+                axes: [x.parse()?, y.parse()?, z.parse()?],
+                throttle: throttle.parse()?,
             }),
             _ => return Err("Taille de trame incorrecte".into()),
         };
@@ -98,32 +54,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         else {
             return Err("Trame incomplète".into());
         };
-        if !t.is_finite() || (t - index as f64 * DT).abs() > 1e-9 {
+        let t = micros(t).ok_or("Temps invalide")?;
+        if t != index as i64 * (1_000_000 / HZ as i64) {
             return Err("Pas de simulation irrégulier".into());
         }
         let request = Request {
-            age: t - stamp,
+            age_us: micros(stamp).map_or(i64::MAX, |stamp| t - stamp),
             enabled: flag(enabled)?,
-            axes: [roll, pitch, yaw],
-            throttle,
+            axes: [roll.parse()?, pitch.parse()?, yaw.parse()?],
+            throttle: throttle.parse()?,
         };
-        let radio = (flag(link)? && rssi.is_finite()).then_some(request);
-        let gyro = [gx, gy, gz];
-        let accel = [ax, ay, az];
-        let healthy =
-            flag(valid)? && imu_t == t && gyro.iter().chain(&accel).all(|v| v.is_finite());
-        let decision = guard.step(Input {
+        let radio = (flag(link)? && rssi.parse::<f32>()?.is_finite()).then_some(request);
+        let gyro = [gx.parse::<f32>()?, gy.parse()?, gz.parse()?];
+        let accel = [ax.parse::<f32>()?, ay.parse()?, az.parse()?];
+        let healthy = flag(valid)?
+            && micros(imu_t) == Some(t)
+            && gyro.iter().chain(&accel).all(|v| v.is_finite());
+        let input = Input {
             radio,
             assist,
             assist_requested: flag(requested)?,
-            gyro: if healthy { gyro } else { [f64::NAN; 3] },
+            gyro: if healthy { gyro } else { [f32::NAN; 3] },
             accel,
-        });
-        let filtered = if healthy
-            && gyro.iter().all(|v| v.abs() <= 35.)
-            && accel.iter().all(|v| v.abs() <= 160.)
-        {
-            let filtered = filter.update(gyro);
+        };
+        let decision = guard.step(input);
+        let filtered = if input.valid_imu() {
+            let filtered = filter.update(gyro).ok_or("Gyro invalide")?;
             estimator
                 .update(filtered, accel, DT)
                 .ok_or("Attitude invalide")?;
@@ -133,14 +89,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let [a, b, c] = estimator.angles();
         let [m1, m2, m3, m4] = if let Some(req) = decision.request {
-            pid.step(
-                req.axes.map(|v| v as f32),
-                [a as f32, b as f32],
-                filtered.map(|v| v as f32),
-                req.throttle as f32,
-                DT as f32,
-            )
-            .ok_or("Entrée PID incorrecte")?
+            pid.step(req.axes, [a, b], filtered, req.throttle, DT)
+                .ok_or("Entrée PID incorrecte")?
         } else {
             pid.reset();
             [0.; 4]
@@ -158,7 +108,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Mode::Pilot => "RADIO",
             _ => "FAILSAFE",
         };
-        writeln!(out, "{state} {m1} {m2} {m3} {m4} {a} {b} {c} {source}")?;
+        let [gx, gy, gz] = filtered;
+        writeln!(
+            out,
+            "{state} {m1} {m2} {m3} {m4} {a} {b} {c} {source} {gx} {gy} {gz}"
+        )?;
         out.flush()?;
     }
     Ok(())
