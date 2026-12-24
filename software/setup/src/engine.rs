@@ -567,7 +567,7 @@ impl<B: Board> Session<B> {
                     body.push("Setup finished: Confirmed and saved.".to_string());
                     self.push_bench_reminders(&mut body);
                 } else {
-                    body.push("Setup stopped before saving. No arming is allowed until settings are confirmed and saved.".to_string());
+                    body.push("Setup stopped before saving. If this board was already set up, its old saved settings remain and it can still arm: keep the propellers off.".to_string());
                 }
                 Screen {
                     step: Step::Done,

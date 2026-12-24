@@ -647,3 +647,13 @@ fn cli_eof_and_disconnect_after_and_missing_serial_port() {
     let mut serial = SerialBoard::new("/nonexistent/drone_quad_setup_test_port");
     assert!(matches!(serial.connect(), Err(LinkError::NotFound(_))));
 }
+
+#[test]
+fn quitting_a_saved_board_never_says_that_arming_is_blocked() {
+    let mut session = Session::new(SimBoard::with_saved_defaults());
+    session.submit("yes");
+    session.submit("quit");
+    let text = session.view().body.join("\n");
+    assert!(session.board().arming_allowed());
+    assert!(text.contains("can still arm"), "{text}");
+}
