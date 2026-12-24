@@ -6,6 +6,7 @@ It simulates thousands of flights in a few seconds. Each failed flight replays w
 ```sh
 cd software
 cargo run --release -p simu -- demo             # one flight per drone
+cargo run --release -p simu-log > flight.bin    # grand-drone, 4 s at 400 Hz, seed 1, log precision
 cargo run --release -p simu -- scenarios        # model flights and failures, at 400 Hz and 8 kHz
 cargo run --release -p simu -- campagne 2000    # random flights
 cargo run --release -p simu -- gusts 2000       # same, with gusts, used battery and motor curve

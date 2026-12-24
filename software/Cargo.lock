@@ -41,6 +41,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "simu-log"
+version = "0.1.0"
+dependencies = [
+ "flight-log",
+ "simu",
+]
+
+[[package]]
 name = "simulation"
 version = "0.1.0"
 dependencies = [
