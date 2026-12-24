@@ -6,3 +6,6 @@
 The bench accepts both drones. The user accepted 40 mm for the front and rear holes of the small drone (decision 0008).
 **Print test (#99):** rejects walls thinner than the nozzle, reports time, filament and an estimated lifting score.
 **Next:** strength (#97), motor versions (#134), vibration (#98).
+**Motor versions (#134):** `./motors.sh` builds and tests one mount per motor family, see [`README.md`](README.md#my-motor-my-file). The bench accepts 28xx (large), 25xx and 20xx (small); the published files do not change.
+Strength is not judged for them yet (#97), and thrust on 3S is an estimate.
+**Next:** strength (#97), vibration (#98), print (#99).
