@@ -1,0 +1,13 @@
+[package]
+name = "setup"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Step-by-step setup guide for the flight controller, with a simulated board."
+
+[workspace]
+
+[dependencies]
+drivers = { path = "../drivers" }
+firmware = { path = "../firmware", features = ["grand-drone"] }
+settings = { path = "../settings" }
