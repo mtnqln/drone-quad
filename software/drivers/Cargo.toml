@@ -1,0 +1,12 @@
+[package]
+name = "drivers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Driver logic of the flight controller, tested without a board."
+
+[dependencies]
+controle = { path = "../vol" }
+
+[dev-dependencies]
+simu = { path = "../simu" }
