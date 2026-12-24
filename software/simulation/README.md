@@ -23,3 +23,19 @@ Depuis la racine du dépôt :
 python3 -B -m unittest discover -s software/simulation -v
 python3 -B -m software.simulation.scenarios
 ```
+
+## Banc Rust indépendant
+
+`src/main.rs` utilise le noyau de `vol/src/` sans pilote matériel.
+Sur chaque axe, le modèle synthétique suit dω/dt = G u − ω par Euler
+à 1 ms. G vaut 10 par défaut. La consigne [1, −0,5, 0,25] rad/s
+devient [−1, 0,5, 0] à 4 s. Sur les dernières 500 ms de chaque palier
+de 4 s, le maximum de l'erreur absolue doit rester inférieur à 0,01 rad/s.
+Le scénario filtré ajoute au gyroscope une sinusoïde de 0,25 rad/s à
+70 Hz (demande 0003). Les tests croisent cinq gains de 6 à 14 par pas
+de 2 avec les 18 fréquences entières de 63 à 80 Hz, sans hasard.
+
+Les cinq pannes débutent à 1001 ms. L'horloge irrégulière, le gyroscope
+périmé, le NaN et la disparition du régime doivent arrêter l'essai au
+premier pas fautif. La radio est renouvelée toutes les 20 ms jusqu'à
+1000 ms, le premier dépassement de 50 ms survient à 1051 ms.

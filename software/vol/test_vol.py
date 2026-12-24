@@ -1,4 +1,4 @@
-"""Suite de tests TDD pour software/vol/ (filtres, sécurité, contrôleur, Betaflight V1)."""
+"""Suite de tests TDD pour software/vol/ (filtres, sécurité, contrôleur)."""
 import math
 import unittest
 
@@ -12,10 +12,6 @@ from software.contrats import (
     TypePanne,
 )
 from software.specs import GRAVITE_M_S2, charger_specs
-from software.vol.betaflight_v1 import (
-    generer_config_betaflight_v1,
-    valider_config_betaflight_v1,
-)
 from software.vol.controleur import ControleurVol, EstimateurAttitude, GainsPID
 from software.vol.filtres import (
     FiltreCoupeBande,
@@ -624,43 +620,6 @@ class TestControleurVol(unittest.TestCase):
         tel = self.ctrl.telemetrie()
         self.assertEqual(tel.etat_securite, EtatSecurite.ARRET_URGENCE)
         self.assertEqual(tel.defaut_actif, TypePanne.GYRO_INVALIDE)
-
-
-class TestBetaflightV1(unittest.TestCase):
-    def setUp(self):
-        self.specs = charger_specs()
-
-    def test_generation_et_validation_config_nominale(self):
-        texte = generer_config_betaflight_v1(self.specs)
-        self.assertIn("SPEEDYBEEF405V5", texte)
-        self.assertIn("DSHOT", texte)
-        self.assertIn("IBUS", texte)
-        self.assertIn(str(int(round(self.specs.filtre_coupe_bande_hz))), texte)
-        self.assertIn("dyn_notch_min_hz", texte)
-        self.assertIn("failsafe", texte.lower())
-        self.assertIn("SANS HÉLICES", texte.upper())
-        self.assertIn("HUMAIN", texte.upper())
-
-        erreurs = valider_config_betaflight_v1(texte, self.specs)
-        self.assertEqual(erreurs, [])
-
-    def test_validation_detecte_elements_manquants(self):
-        texte = generer_config_betaflight_v1(self.specs)
-
-        sans_protocole = "\n".join(l for l in texte.splitlines() if "motor_pwm_protocol" not in l)
-        self.assertTrue(len(valider_config_betaflight_v1(sans_protocole, self.specs)) > 0)
-
-        sans_notch = "\n".join(l for l in texte.splitlines() if "gyro_notch1_hz" not in l)
-        self.assertTrue(len(valider_config_betaflight_v1(sans_notch, self.specs)) > 0)
-
-        sans_failsafe = "\n".join(l for l in texte.splitlines() if "failsafe" not in l.lower())
-        self.assertTrue(len(valider_config_betaflight_v1(sans_failsafe, self.specs)) > 0)
-
-        sans_ibus = "\n".join(l for l in texte.splitlines() if "IBUS" not in l)
-        self.assertTrue(len(valider_config_betaflight_v1(sans_ibus, self.specs)) > 0)
-
-        sans_dyn_notch = "\n".join(l for l in texte.splitlines() if "dyn_notch_min_hz" not in l)
-        self.assertTrue(len(valider_config_betaflight_v1(sans_dyn_notch, self.specs)) > 0)
 
 
 if __name__ == "__main__":

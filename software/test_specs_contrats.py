@@ -44,7 +44,7 @@ class TestSpecsLoader(unittest.TestCase):
         self.assertAlmostEqual(specs.poussee_max_moteur_N, 0.800 * GRAVITE_M_S2, places=6)
         self.assertLessEqual(specs.poussee_max_moteur_N, specs.poussee_max_chassis_N)
         self.assertGreater(specs.ratio_poussee_poids, 2.0)
-        self.assertEqual(specs.pile_logicielle, "Betaflight")
+        self.assertEqual(specs.pile_logicielle, "Rust")
         self.assertEqual(specs.protocole_esc, "DShot")
         self.assertEqual(specs.bus_recepteur, "i-BUS sur UART")
         self.assertFalse(specs.ia_active_v1)

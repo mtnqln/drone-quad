@@ -19,7 +19,7 @@ class ArchitectureV1(unittest.TestCase):
 
     def test_propositions_tracees(self):
         for groupe, champs in {
-            "vol": {"pile_logicielle": "Betaflight", "controleurs": 1,
+            "vol": {"controleurs": 1,
                     "capteurs": ["gyroscope", "accelerometre"],
                     "radio": "i-BUS sur UART", "sorties_esc": "DShot"},
             "ia": {"fonctions": [], "capteurs_requis": [], "ordinateurs": 0},
@@ -31,6 +31,11 @@ class ArchitectureV1(unittest.TestCase):
                     self.assertEqual(champ["valeur"], attendu)
                     self.assertEqual(champ["statut"], "hypothese")
                     self.assertEqual(champ["source"], "software/README.md")
+
+    def test_pile_rust(self):
+        pile = self.logiciel["vol"]["pile_logicielle"]
+        self.assertEqual(pile["valeur"], "Rust")
+        self.assertEqual(pile["statut"], "exigence")
 
     def test_geometrie_candidate(self):
         motif = specs("chassis")["carte"]["motif_controleur_vol"]

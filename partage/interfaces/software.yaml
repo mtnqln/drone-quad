@@ -1,20 +1,20 @@
 # Ce que la partie software garantit ou exige. Seule la partie software modifie ce fichier.
 partie: software
-version: 0.3.0
+version: 1.0.0
 maj: 2026-12-24
-resume: Proposition V1 avec un contrôleur de vol dédié, sans IA embarquée.
+resume: Noyau Rust en simulation uniquement, sans pilote matériel ni IA embarquée.
 specs:
   vol:
     controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
     capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/README.md"}
     radio: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "software/README.md"}
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "software/README.md"}
-    pile_logicielle: {valeur: Betaflight, unite: "-", statut: hypothese, source: "software/README.md"}
+    pile_logicielle: {valeur: "Rust", unite: "-", statut: exigence, source: "partage/decisions/0003-controle-rust.md", note: "Rust demandé, no_std retenu pour le noyau"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
-    filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "point de départ, à régler sur un journal de vol"}
-    filtre_dynamique_regime: {valeur: "coupe_bande_dynamique_60_250hz_et_rpm_si_dshot_bidir", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "réponse demande 0003 ; filtre RPM conditionné à DShot bidirectionnel (demande 0004)"}
-    timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "passage en descente contrôlée puis coupure moteurs"}
-    strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "coupure immédiate sur défaut IMU critique"}
+    filtre_coupe_bande: {valeur: 68, unite: Hz, statut: hypothese, source: "chassis.vibrations.premier_mode", note: "modèle Python, point de départ à confirmer"}
+    filtre_dynamique_regime: {valeur: "suivi_rpm_60_90_hz", unite: "-", statut: hypothese, source: "software/vol/src/notch.rs", note: "Simulation Rust, régime mécanique synthétique. Télémétrie réelle en attente."}
+    timeout_failsafe_radio: {valeur: 0.5, unite: s, statut: hypothese, source: "software/vol/README.md", note: "Simulation Python uniquement, passage en descente contrôlée puis coupure moteurs"}
+    strategie_failsafe: {valeur: "descente_controlee_puis_coupure", unite: "-", statut: hypothese, source: "software/vol/README.md", note: "Simulation Python uniquement, coupure immédiate sur défaut IMU critique"}
   ia:
     ordinateurs: {valeur: 0, unite: "-", statut: hypothese, source: "software/README.md"}
     fonctions: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}

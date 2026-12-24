@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export CARGO_HOME="$PWD/build/cargo"
+export CARGO_TARGET_DIR="$PWD/target"
+usage() {
+    echo "Usage : ./software/drone [demo|test]"
+    echo "  demo   simuler sept scénarios sans matériel (par défaut)"
+    echo "  test   vérifier aussi les interfaces et les modèles Python"
+}
+if [ "$#" -gt 1 ]; then usage >&2; exit 2; fi
+case "${1-demo}" in
+    -h|--help) usage; exit 0 ;;
+    demo|test) ;;
+    *) usage >&2; exit 2 ;;
+esac
+if ! command -v cargo >/dev/null; then
+    echo "Cargo introuvable. Utiliser une chaîne Rust locale au projet." >&2
+    exit 1
+fi
+if [ "${1-demo}" = test ]; then
+    cargo test --frozen --workspace
+    (
+        cd ..
+        python3 -B outils/spec.py check
+        python3 -B -m unittest discover -s software
+        python3 -B -m unittest discover -s software/simulation
+        python3 -B -m software.simulation.scenarios
+    )
+fi
+exec cargo run --quiet --frozen --release -p simulation
