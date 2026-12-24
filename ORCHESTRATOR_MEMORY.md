@@ -15,8 +15,7 @@ That sentence is the approval to start the wave below. Do this:
 ## Open work to finish first
 | Work | State | Next step |
 |---|---|---|
-| Small drone slots, #24 | branch `chassis/petit-moteurs`, clean build running in `build/orchestration/clone-petit` | compare with the published files, open the PR, merge |
-| Flight defects, #23 | codex is writing in worktree `noyau-v2`, branch `software/defauts-vol`, not committed. Brief: `build/orchestration/defauts-vol.txt` | review, run the mutation tests, regenerate `software/simu` parameters and traces after #24, merge |
+| Flight defects, #23 | codex is writing in worktree `noyau-v2`, branch `software/defauts-vol`, not committed. Brief: `build/orchestration/defauts-vol.txt` | review, run the mutation tests, rebase on main, regenerate the `software/simu` parameters and traces (the small drone limit is now 12 N), merge |
 | Rules, PR #35 | waiting for the user's approval | merge, then follow the new rules |
 
 ## Next wave
@@ -26,13 +25,14 @@ These tasks do not touch the same files.
 |---|---|---|---|
 | codex | Firmware, #27: start with the parts that need no board (i-BUS, DShot frames, IMU driver, scheduler) | new crate `software/firmware/` | #23 merged |
 | agy, Gemini | ESC note, #34, then translate electronics, #30. Brief: `build/orchestration/elec-en.txt` | `electronique/` and its interfaces | none |
-| agy, Claude model | Translate the chassis documents, #30 | `chassis/` | #24 merged |
+| agy, Claude model | Translate the chassis documents, #30 | `chassis/` | none |
 | Claude Code | Software tests in CI, #32, and the ESC message, #33 | `.github/`, `outils/` | the user approves both PRs |
 
 Later: translate `software/` and `partage/` (#30), remove the old Python code (#31).
 
 ## Waiting for the user
 - Approve PR #35.
+- Print the small drone. Advice given: buy the motors first, measure one, print a single mount as a test.
 - Choose the small drone motors, #25. Advice given: Velox V2306. An agent must first confirm its diameter (29 mm max).
 - Approve the removal of the Python code, #31, once #23 is merged.
 - Choose the link between the AI and the drone, #29. Not urgent.
@@ -46,6 +46,7 @@ Later: translate `software/` and `partage/` (#30), remove the old Python code (#
 - Everything is in English, except the main `README.md` and the messages to the user, which are in French.
 
 ## Lessons learned
+- CAD tools are not installed in the project. The chassis session ran them from its own temporary folder, `~/.claude/jobs/70b6aa09/tmp` (`venv/bin` and `bin` in PATH), which may disappear. Reinstall them in `build/` if needed.
 - Read the code, not only the report. Review found three cases where the new kernel stopped the motors in flight, although all tests passed.
 - Before injecting faults, check that the tests are green. Otherwise every fault looks "detected".
 - A chassis value can make the simulator files stale. Regenerate them with the two scripts in `software/simu/reference/`.
