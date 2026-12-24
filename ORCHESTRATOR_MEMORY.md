@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 24 December 2026, 19:40
+**Last update:** 24 December 2026, 19:56
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -16,7 +16,6 @@ That sentence is the approval to start the wave below. Do this:
 | Work | State | Next step |
 |---|---|---|
 | Firmware part 2, #27 | codex starts at 20:01 in worktree `firmware`, branch `software/firmware`. Brief: `build/orchestration/firmware-2.txt`, its notes: `software/build/report-part2.md` in the worktree | review every register, check that the default build cannot drive a motor, merge |
-| Simulator with gusts and weak battery, #50 | a Claude Code agent in worktree `simu-gusts`, branch `software/simu-gusts`, one commit per step | review, merge |
 
 ## Next wave
 The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is not copied here. When the user says "launch 3-4 agents", take that many issues of the first unfinished wave and follow "One issue, one agent, one pull request" in `ORCHESTRATOR.md`.
@@ -34,6 +33,8 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
 - The software aims to replace Betaflight: safe, fast, simple to use (decision 0006).
 - PRs of #32, #33 and #72 may be merged once tested, although they change shared tools.
+- The next chassis versions go through an automatic test bench (decision 0007).
+- Every strong agent gives its easy work to DeepSeek and Mistral, and says so in its report.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured.
 - Two free helpers for easy, guided tasks, also from the other agents: DeepSeek (`opencode`), use it a lot, and Mistral 5 Nano (`vibe`), burn its small quota first. Rules in `ORCHESTRATOR.md`.
 - Gemini: alternate between Helium, cheaper, by default, and Neon for harder tasks.
@@ -50,6 +51,7 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - A CAD file edited after the last build needs a new build before publishing.
 - agy stops when its quota runs out and loses the current step. Give it short tasks and check its files.
 - Read the Claude Code quota with `claude -p "/usage"`. The user wants everything saved and stopped when 15 to 20 % is left: run a background check that ends at 80 % used.
+- To translate code comments with DeepSeek: a few files per call, then `python3 -B build/orchestration/code_identique.py` proves that only comments changed (local script, not in Git).
 
 ## Keep this file useful
 Update it after each merge, before a break and when a quota runs low. Replace old lines instead of adding a history: Git keeps it. 80 lines at most, no secrets, no personal data.
