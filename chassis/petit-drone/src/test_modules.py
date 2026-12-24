@@ -3,11 +3,11 @@ python3 ../src/test_modules.py [interf|camera|reste]   (sans argument: tout; sab
 import sys,os,math,subprocess,numpy as np,cadquery as cq,trimesh
 from scipy.spatial import cKDTree
 import frame as f, modules as m
-from frame import P,ETAGE,BORD,PI,ZERO,FC,MOT,comp
+from frame import P,ETAGE,BORD,PI,ZERO,FC,MOT,MOT16,comp
 from modules import CAM,ET
 SAB=dict(protection_miroir=('interf',"g0=f.protection; f.protection=lambda:g0().mirror('XZ')"),
  etage_bas=('interf',"ET['col']=20.0"), pivot_recule=('camera',"CAM['pivot_x']=80.0"), pied_decale=('interf',"P['foot_x']=112.0"),
- pied_court=('interf',"P['foot_h']=40.0"), camera_large=('camera',"CAM['ear_y']=15.0"), trous_au_bord=('reste',"BORD[:]=[(68.0*x/64,y) for x,y in BORD]"),
+ pied_court=('interf',"P['foot_h']=40.0"), camera_large=('camera',"CAM['ear_y']=15.0"), fente_oubliee=('interf',"f.trous_moteur=lambda w,d,z=0,s=1:f.trous(w,[(x,s*y) for x,y in MOT],d,z)"), trous_au_bord=('reste',"BORD[:]=[(68.0*x/64,y) for x,y in BORD]"),
  surplomb=('reste',"e0=m.etage; m.etage=lambda:e0().union(cq.Workplane('XY',origin=(0,20,2)).box(8,30,1))"))
 if sys.argv[1:]==['sabotage']:
     L=list(SAB.items()); bad=0
@@ -43,9 +43,11 @@ def tm(o): q=comp([o]).val().tessellate(.02,.1); return trimesh.Trimesh([v.toTup
 D=P['R']/math.sqrt(2); AX=[(sx*D,sy*D) for sx in(-1,1) for sy in(-1,1)]
 def bras(x,y,q): a=math.radians(45+90*q); return x*math.cos(a)-y*math.sin(a),x*math.sin(a)+y*math.cos(a)
 VM=[bras(P['R']+x,-y,q) for q in range(4) for x,y in MOT]      # trous moteur du corps une fois retourne: y change de signe
+VM16=[bras(P['R']+x,-y,q) for q in range(4) for x,y in MOT16]
 cor=f.drone(f.corps()); pro=comp(f.monte_protections()); struct=comp([cor,pro])
-mot=cyl(AX,14,ZG,ZG+MH); hel=cyl(AX,P['prop_r'],ZG+MH+DZ[0],ZG+MH+DZ[1]); hel0=cyl(AX,P['prop_r'],MH+DZ[0],MH+DZ[1])
+mot=cyl(AX,14.5,ZG,ZG+MH); hel=cyl(AX,P['prop_r'],ZG+MH+DZ[0],ZG+MH+DZ[1]); hel0=cyl(AX,P['prop_r'],MH+DZ[0],MH+DZ[1])
 vmot=comp([cyl(VM,1.5,-P['seat_t'],10-P['seat_t']),cyl(VM,2.75,-P['seat_t']-3,-P['seat_t'])])
+vmot16=comp([cyl(VM16,1.5,-P['seat_t'],10-P['seat_t']),cyl(VM16,2.75,-P['seat_t']-3,-P['seat_t'])])
 bat={f'{l}x{w}x{h}':bb(-l/2,l/2,-w/2,w/2,-T-P['rail_h']-h,-T-P['rail_h']) for l,w,h in((72,36,23),(80,38,30))}
 def sangle(w,h):
     z=-T-P['rail_h']-h
@@ -70,8 +72,11 @@ if 'interf' in Q:
     libre('pile centrale 62x62x27 / corps+protections+etage+helices',pile,comp([struct,et,col,hel,hel0])); chk('pile et vis M3x30 sous l etage >= 3 mm',ZE-27>=3 and ZE-26>=3,f'{ZE-27} mm')
     libre('vis de la pile / corps+batterie+sangle+etage',v4,comp([cor,bat['80x38x30'],san['80x38x30'],et,col]))
     print('--- interferences')
-    libre('protections / corps',pro,cor); libre('vis moteur M3x10 / corps+protections (trous alignes)',vmot,struct)
+    libre('protections / corps',pro,cor); libre('vis moteur M3x10 / corps+protections (trous alignes)',vmot,struct); libre('vis moteur 16x16 M3x10 / corps+protections',vmot16,struct)
     libre('vis moteur M3x8 / corps (sans protections)',comp([cyl(VM,1.5,-P['seat_t'],8-P['seat_t'])]),cor)
+    libre('vis moteur 16x16 M3x8 / corps (sans protections)',comp([cyl(VM16,1.5,-P['seat_t'],8-P['seat_t'])]),cor)
+    for n,V in(('16x19',VM),('16x16',VM16)):      # matiere sous une tete de 5.5: section du corps juste au-dessus de l'appui
+        A=[vol(cyl([p],2.75,-P['seat_t'],-P['seat_t']+.1),cor)/.1 for p in V[:4]]; chk(f'appui des tetes {n} >= 6 mm2',min(A)>=6,f'{min(A):.1f} a {max(A):.1f} mm2')
     e=10-P['seat_t']-ZG; chk('prise dans le moteur',3<=e<=4 and 3<=8-P['seat_t']<=4,f"{e} mm avec protections (M3x10), {8-P['seat_t']} mm sans (M3x8)")
     libre('moteurs / corps+protections',mot,struct); libre('disques / corps+protections+modules+camera',comp([hel,hel0]),comp([struct,et,col,vet2,so,cam(0)]))
     print('     jeu radial pale-arceau (en plan) 3.5 mm ; arceau z=0..8, pale z=%.1f..%.1f'%(ZG+MH+DZ[0],ZG+MH+DZ[1]))
@@ -87,10 +92,11 @@ if 'interf' in Q:
     libre('socle camera+vis / corps+protections+batterie',comp([so]),comp([struct,bat['80x38x30']])); libre('vis M3 socle / corps+socle+Pi',vso,comp([cor,so,carte('Pi',0)]))
     print('--- tournevis moteur')
     ob=comp([cor,san['80x38x30'],bat['80x38x30'],so]); r=0
+    VT=VM[:4]+[q for q in VM16[:4] if min(math.dist(q,u) for u in VM[:4])>.1]      # un cylindre a la fois: superposes, ils donnent un volume nul
     for k in(2,3,4,5,6,7):
-        if vol(cyl(VM,k,-P['foot_h']-30,-P['pad_t']-2),ob)>.01: break
+        if max(vol(cyl([q],k,-P['foot_h']-30,-P['pad_t']-2),ob) for q in VT)>.01: break
         r=k
-    chk('tige droite, rayon libre >= 3 mm',r>=3,f'{r} mm'); libre('manche r=9 sous le bout du pied',cyl(VM[:4],9,-P['foot_h']-60,-P['foot_h']+15),cor)
+    chk('tige droite, rayon libre >= 3 mm',r>=3,f'{r} mm'); v=max(vol(cyl([q],9,-P['foot_h']-60,-P['foot_h']+15),cor) for q in VT); chk('manche r=9 sous le bout du pied',v<.01,f'{v:.2f} mm3')
     print('--- garde au sol')
     for k,b in san.items(): z=b.val().BoundingBox().zmin; chk(f'sangle sous batterie {k} >= 8 mm',P['foot_h']+z>=8,f"{P['foot_h']+z:.1f} mm")
 if 'camera' in Q:
@@ -124,7 +130,7 @@ if 'reste' in Q:
     b0=f.corps(); so0,et0=m.cam_socle(),m.etage(); BM=[bras(P['R']+x,y,q) for q in range(4) for x,y in MOT]
     for n,o,pts,z in(('corps ETAGE',b0,ETAGE,1),('corps BORD',b0,BORD,1),('corps FC 30.5',b0,FC,1),('etage carre 70',et0,ETAGE,1),('etage FC 30.5',et0,FC,1),('socle camera',so0,[(64,-20),(64,20)],1)):
         v=matiere(o,pts,z,1.7); chk(f'{n} >= 3 mm',v>=2.98,f'{v:.2f} mm')
-    for n,o,pts,z,r in(('corps moteur',b0,BM,1,1.75),('protection moteur',f.protection(),[(x,-y) for x,y in MOT],1,1.75)): print('EXCEPTION (imposee par le moteur)',n,f'{matiere(o,pts,z,r):.2f} mm')
+    for n,o,pts,z,r in(('corps moteur',b0,BM,1,1.75),('protection moteur',f.protection(),[(x,-y) for x,y in MOT],1,1.75)): print('EXCEPTION (trous ronds seulement)',n,f'{matiere(o,pts,z,r):.2f} mm')
     print('EXCEPTION (imposee par le moteur) corps, bord exterieur des lamages 7.2 : %.2f mm'%(P['pad_r']-9.5-3.6))
     print('--- impression')
     for n,o in(('corps',b0),('protection',f.protection()),('socle',so0),('berceau',be),('etage',et0)):

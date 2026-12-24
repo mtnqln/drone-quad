@@ -9,9 +9,15 @@ BORD=[(sx*64.0,sy*20.0) for sx in(-1,1) for sy in(-1,1)]      # modules avant et
 PI=[(sx*29,sy*24.5) for sx in(-1,1) for sy in(-1,1)]
 ZERO=[(sx*29,sy*11.5) for sx in(-1,1) for sy in(-1,1)]
 FC=[(sx*15.25,sy*15.25) for sx in(-1,1) for sy in(-1,1)]
-MOT=[(r*math.cos(math.radians(a)),r*math.sin(math.radians(a))) for r,a in((8,45),(9.5,135),(8,225),(9.5,315))]   # entraxes 16 et 19
+MOT=[(r*math.cos(math.radians(a)),r*math.sin(math.radians(a))) for r,a in((8,45),(9.5,135),(8,225),(9.5,315))]   # moteur 2205: entraxes 16 et 19
 ASSISE=4.0                                                   # matiere sous les ecrous des cartes
 def trous(w,pts,d,z=0): return w.cut(cq.Workplane('XY',origin=(0,0,z)).pushPoints(pts).circle(d/2).extrude(80))
+MOT16=[(8*math.cos(math.radians(a)),8*math.sin(math.radians(a))) for a in(45,135,225,315)]    # moteurs 2207/2306: entraxes 16 et 16
+def trous_moteur(w,d,z=0,s=1):
+    """2 trous ronds a r=8 et 2 fentes de r=8 a 9.5: acceptent MOT et MOT16. s=-1: piece non retournee au montage."""
+    w=trous(w,[(x,s*y) for x,y in MOT[::2]],d,z)
+    for a in(135,315): w=w.cut(cq.Workplane('XY',origin=(0,0,z)).center(8.75,0).slot2D(1.5+d,d).extrude(80).rotate((0,0,0),(0,0,1),s*a))
+    return w
 def bras():
     """Bras selon +X, soude a la plaque, pied compris."""
     p=P; R=p['R']
@@ -22,7 +28,7 @@ def bras():
     a=a.union(cq.Workplane('XY').center(R,0).circle(p['pad_r']).extrude(p['pad_t']))
     pied=cq.Workplane('XY',origin=(p['foot_x'],0,2)).rect(26,15).workplane(offset=p['foot_h']-2).rect(11,10).loft(ruled=True).edges('not(#Z)').edges('not(|X or |Y)').fillet(3)
     a=a.union(pied)
-    a=trous(a,[(R,0)],8.9); a=trous(a,[(R+x,y) for x,y in MOT],3.5); a=trous(a,[(R+x,y) for x,y in MOT],7.2,p['seat_t'])
+    a=trous(a,[(R,0)],8.9).translate((-R,0,0)); a=trous_moteur(trous_moteur(a,3.5),7.2,p['seat_t']).translate((R,0,0))
     a=trous(a,[(R,0)],16,p['seat_t'])       # pas de lamelles entre lamages et trou d'axe
     for x in(70,86):                        # gorges colliers ESC
         hw=p['hw_root']+(p['hw_tip']-p['hw_root'])*(x-p['root_x'])/(R-8-p['root_x'])
@@ -49,7 +55,7 @@ def protection():
     w=cq.Workplane('XY').circle(re).circle(ri).extrude(8).intersect(cq.Workplane('XY').polyline(sect).close().extrude(8))
     for a in(-85,0,85): w=w.union(cq.Workplane('XY').box(ri+1-10,5,4,centered=(False,True,False)).translate((10,0,0)).rotate((0,0,0),(0,0,1),a))
     w=w.cut(cq.Workplane('XY',origin=(0,0,2.5)).circle(15).extrude(9)).union(cq.Workplane('XY').circle(P['pad_r']).extrude(2.5))
-    return trous(trous(w,[(0,0)],8.9),[(x,-y) for x,y in MOT],3.5)       # le corps est retourne au montage, pas la protection
+    return trous_moteur(trous(w,[(0,0)],8.9),3.5,s=-1)       # le corps est retourne au montage, pas la protection
 def exp(s,f): cq.exporters.export(s,f,tolerance=0.02,angularTolerance=0.1)
 def comp(l): return cq.Workplane(obj=cq.Compound.makeCompound([s for o in l for s in o.solids().vals()]))
 def drone(o): return o.rotate((0,0,0),(1,0,0),180)            # impression -> drone (z=0 dessus, pieds vers le bas)
