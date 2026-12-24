@@ -22,3 +22,8 @@ pub fn dshot(word: u16, inverted: bool) -> Option<(u16, bool)> {
     let parity = (word ^ (word >> 4) ^ (word >> 8) ^ (word >> 12)) & 15;
     (parity == if inverted { 15 } else { 0 }).then_some((word >> 5, word & 16 != 0))
 }
+
+/// Trame aller dans l'ordre de transmission, octet fort en premier.
+pub fn dshot_bytes(bytes: &[u8], inverted: bool) -> Option<(u16, bool)> {
+    dshot(u16::from_be_bytes(bytes.try_into().ok()?), inverted)
+}

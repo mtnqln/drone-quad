@@ -10,7 +10,8 @@ gyroscopique en rad/s donnent trois couples normalisés entre −1 et +1.
 de simulation issue de la demande 0003). Le régime est mécanique.
 Aucune conversion depuis une télémétrie ESC réelle n'est implémentée.
 
-Le premier pas fixe le mode avec ou sans suivi de régime. Le gyroscope
+Le premier pas fixe le mode avec ou sans suivi de régime et la bande suivie.
+Changer de drone exige une nouvelle boucle. Le gyroscope
 et le régime en mode filtré doivent porter l'heure du pas. Une ancienne
 trame radio conserve sa consigne pendant au plus 50 ms. Un défaut
 interrompt l'essai, même si les entrées redeviennent valides. Une autre
@@ -35,8 +36,12 @@ humains, sans hélices pour le premier essai.
 - `src/cascade.rs` reprend les gains de simulation de `controleur.py`,
   la limitation des intégrales et le mixeur de `contrats.MOTEURS_QUAD_X`.
   La bibliothèque reste sans allocation et sans bibliothèque standard.
-- `../simulation/src/bin/replay.rs` porte sur ordinateur le filtre
-  coupe-bande fixe, le passe-bas et l'estimateur complémentaire.
+- `src/attitude.rs` intègre le gyroscope filtré et corrige le roulis et le
+  tangage entre 0,5 et 1,5 g. Le rejeu utilise une constante de 2 s.
+  Les approximations de la norme et de l’angle donnent un écart maximal
+  de 8,88 × 10⁻¹⁶ rad sur la grille de test face aux fonctions de l’hôte.
+- `../simulation/src/bin/replay.rs` garde sur ordinateur le filtre
+  coupe-bande fixe et le passe-bas.
   Cet adaptateur utilise la bibliothèque standard, des calculs en double
   précision et des flux texte. Aucun pilote matériel ni conversion PWM.
 
@@ -44,7 +49,8 @@ humains, sans hélices pour le premier essai.
 
 `src/frames.rs` vérifie les enregistrements synthétiques déjà délimités.
 Le lecteur i‑BUS iA6B traite les 14 voies principales. Le lecteur DShot
-contrôle un mot aller, avec inversion de la somme explicitement choisie.
+accepte exactement deux octets, poids fort en premier, et contrôle
+le mot aller avec inversion de la somme explicitement choisie.
 Ces lecteurs sont testés isolément, sans calibration, chronométrage
 des impulsions ni décodage de télémétrie retour.
 

@@ -156,3 +156,37 @@ fn reproducible_stress() {
         }
     }
 }
+
+#[test]
+fn healthy_disarm_required_after_gyro_fault() {
+    for bad in [35.01, -35.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut g = Guard::default();
+        let mut f = sample();
+        f.gyro = [35., -35., 0.];
+        f.accel = [160., -160., 0.];
+        assert_eq!(g.step(f).mode, Mode::Pilot);
+        f.gyro[2] = bad;
+        f.radio.as_mut().unwrap().enabled = false;
+        assert_eq!(g.step(f).mode, Mode::Stop);
+        assert!(g.step(sample()).request.is_none());
+        f.gyro[2] = 0.;
+        assert_eq!(g.step(f).mode, Mode::Idle);
+        assert_eq!(g.step(sample()).mode, Mode::Pilot);
+    }
+}
+
+#[test]
+fn recovered_link_restarts_descent_timer() {
+    let mut g = Guard::default();
+    for _ in 0..60 {
+        assert_eq!(g.step(sample()).mode, Mode::Pilot);
+        for i in 1..=3 * HZ {
+            let f = Input {
+                radio: None,
+                gyro: [f64::from(i % 2); 3],
+                ..sample()
+            };
+            assert_eq!(g.step(f).mode, Mode::Descent);
+        }
+    }
+}
