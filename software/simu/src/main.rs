@@ -1,14 +1,14 @@
 #![forbid(unsafe_code)]
 use simu::{
     boucle::Essai,
-    campagne::{campagne, jouer, voler, Echec, INCIDENTS},
-    effects::Gusts,
+    campagne::{campaign, jouer, play_gusts, voler, Echec, Player, INCIDENTS},
+    effects::{Gusts, Power},
     modele::Etat,
     params::ParamsDrone,
     params_generes::TOUS,
     pilote::{Manoeuvre, Pilote},
     scenarios,
-    study::{worst, Case},
+    study::{descent, worst, Case},
 };
 use std::{process::ExitCode, time::Instant};
 
@@ -16,8 +16,10 @@ const AIDE: &str = "Simulateur, aucun matériel connecté.
   simu demo                      un décollage et un virage, à 400 Hz et 8 kHz
   simu scenarios                 essais de référence des deux drones
   simu campagne N [GRAINE]       N vols au hasard par drone et par cadence
+  simu gusts N [SEED]            same campaign with gusts, used battery and motor curve
   simu study N                   60 s flights in gusts, worst of N seeds per line
-  simu rejouer DRONE HZ GRAINE   un vol de campagne en détail";
+  simu rejouer DRONE HZ GRAINE   un vol de campagne en détail
+  simu replay-gusts DRONE HZ SEED";
 const CADENCES: [u32; 2] = [400, 8000];
 
 fn nombre<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -79,14 +81,14 @@ fn tous_les_scenarios() -> bool {
     ok
 }
 
-fn lancer_campagne(vols: usize, base: u64) -> bool {
+fn lancer_campagne(vols: usize, base: u64, player: Player) -> bool {
     let fils = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut ok = true;
     for p in TOUS {
         for hz in CADENCES {
             let debut = Instant::now();
             ok &= simu::campagne::incidents_temps(p, hz);
-            let r = campagne(p, hz, base, vols, fils);
+            let r = campaign(p, hz, base, vols, fils, player);
             let duree = debut.elapsed().as_secs_f64();
             let echecs: Vec<_> = r.iter().filter(|r| r.echec.is_some()).collect();
             ok &= echecs.is_empty();
@@ -121,42 +123,74 @@ fn lancer_campagne(vols: usize, base: u64) -> bool {
 }
 
 fn study(seeds: u64) {
-    println!("drone         rate sticks    wind gusts bias | tilt deg (seed) | error deg (seed) | saturated s | lost");
-    for drone in TOUS {
-        for hz in CADENCES {
-            for held in [false, true] {
-                for gusts in [None, Some(Gusts::STRONG)] {
-                    for wind in [0.0, 3.0, 6.0] {
-                        for bias in [0.0, 0.01] {
-                            let w = worst(
-                                &Case {
+    let table = |held: &[bool], winds: &[f64], power: Option<Power>| {
+        println!("drone         rate sticks    wind gusts bias | tilt deg (seed) | error deg (seed) | saturated s | lost");
+        for drone in TOUS {
+            for hz in CADENCES {
+                for &held in held {
+                    for gusts in [None, Some(Gusts::STRONG)] {
+                        for &wind in winds {
+                            for bias in [0.0, 0.01] {
+                                let case = Case {
                                     drone,
                                     hz,
                                     held,
                                     wind,
                                     gusts,
+                                    power,
                                     bias,
-                                },
-                                seeds,
-                            );
-                            println!(
-                                "{:<12} {hz:>5} {:<8} {wind:>4} {:>5} {bias:<4} | {:>5.2} ({:>10}) | {:>5.2} ({:>10}) | {:>6.3} | {}/{seeds}",
-                                drone.nom,
-                                if held { "held" } else { "released" },
-                                if gusts.is_some() { "yes" } else { "no" },
-                                w.tilt.0.to_degrees(),
-                                w.tilt.1,
-                                w.error.0.to_degrees(),
-                                w.error.1,
-                                w.saturated_s.0,
-                                w.lost
-                            );
+                                };
+                                let w = worst(&case, seeds);
+                                println!(
+                                    "{:<12} {hz:>5} {:<8} {wind:>4} {:>5} {bias:<4} | {:>5.2} ({:>10}) | {:>5.2} ({:>10}) | {:>6.3} | {}/{seeds}",
+                                    drone.nom,
+                                    if held { "held" } else { "released" },
+                                    if gusts.is_some() { "yes" } else { "no" },
+                                    w.tilt.0.to_degrees(),
+                                    w.tilt.1,
+                                    w.error.0.to_degrees(),
+                                    w.error.1,
+                                    w.saturated_s.0,
+                                    w.lost
+                                );
+                            }
                         }
                     }
                 }
             }
         }
+    };
+    table(&[false, true], &[0.0, 3.0, 6.0], None);
+    println!("\nBattery at 20 % and motor curve");
+    table(&[false, true], &[6.0], Some(Power::severe(0.2)));
+    println!("\nRadio lost at 5 m: speed at the ground, m/s, 400 Hz");
+    for drone in TOUS {
+        for (name, power) in descents() {
+            let speed = |tuned| {
+                let b = descent(drone, 5.0, power, tuned).ok();
+                b.and_then(|b| b.impact).unwrap_or(f64::NAN)
+            };
+            println!(
+                "{:<12} {name:<28} descent throttle: present {:.1}, set with the curve {:.1}",
+                drone.nom,
+                speed(false),
+                speed(true)
+            );
+        }
     }
+}
+
+fn descents() -> [(&'static str, Option<Power>); 4] {
+    let linear = Power {
+        curve: 0.0,
+        ..Power::severe(0.2)
+    };
+    [
+        ("ideal", None),
+        ("battery 20 %", Some(linear)),
+        ("battery 100 % and curve", Some(Power::severe(1.0))),
+        ("battery 20 % and curve", Some(Power::severe(0.2))),
+    ]
 }
 
 fn trouver(nom: &str) -> Result<&'static ParamsDrone, String> {
@@ -170,14 +204,21 @@ fn executer(args: &[&str]) -> Result<bool, String> {
     match args {
         ["demo"] => demo(),
         ["scenarios"] => Ok(tous_les_scenarios()),
-        ["campagne", n] => Ok(lancer_campagne(nombre(n)?, 1)),
-        ["campagne", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?)),
+        ["campagne", n] => Ok(lancer_campagne(nombre(n)?, 1, jouer)),
+        ["campagne", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?, jouer)),
+        ["gusts", n] => Ok(lancer_campagne(nombre(n)?, 1, play_gusts)),
+        ["gusts", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?, play_gusts)),
         ["study", n] => {
             study(nombre(n)?);
             Ok(true)
         }
-        ["rejouer", nom, hz, graine] => {
-            let r = jouer(trouver(nom)?, nombre(hz)?, nombre(graine)?);
+        [mode @ ("rejouer" | "replay-gusts"), nom, hz, graine] => {
+            let player = if *mode == "rejouer" {
+                jouer
+            } else {
+                play_gusts
+            };
+            let r = player(trouver(nom)?, nombre(hz)?, nombre(graine)?);
             println!("{r:#?}");
             Ok(r.echec.is_none())
         }

@@ -7,7 +7,7 @@ use crate::{
     alea::Alea,
     capteurs::{Capteurs, ConfigCapteurs, Imu, Injecteur, Radio},
     controleur::{Consigne, Controleur, Mesures, Mode, Sortie},
-    effects::{Gusts, Wind},
+    effects::{Battery, Gusts, Power, Wind},
     modele::{Dynamique, Erreur, Etat, ParamsPhysique},
     params::ParamsDrone,
     pilote::Pilote,
@@ -39,6 +39,8 @@ pub struct Essai {
     pub regime_perdu: Option<(u64, u64)>,
     /// Random wind added to the constant one.
     pub gusts: Option<Gusts>,
+    /// Battery sag and motor curve.
+    pub power: Option<Power>,
 }
 
 impl Essai {
@@ -59,6 +61,7 @@ impl Essai {
             rotor_hz: 0.5 * (a + b),
             regime_perdu: None,
             gusts: None,
+            power: None,
         }
     }
 }
@@ -108,6 +111,13 @@ pub fn simuler(
         .gusts
         .map(|g| Wind::new(g, essai.graine))
         .transpose()?;
+
+    let mut battery = essai.power.map(Battery::new).transpose()?;
+    let physique = &essai.physique;
+    let full_thrust = 4.0
+        * physique
+            .poussee_max_moteur
+            .min(physique.poussee_max_chassis);
 
     let mut attente = [[0.0; 4]; RETARD_MAX + 1];
     let mut trame = pilote.trame(0, &essai.depart);
@@ -183,10 +193,14 @@ pub fn simuler(
 
         let i = k as usize % (RETARD_MAX + 1);
         attente[i] = sortie.moteurs;
-        let effet = attente[(i + RETARD_MAX + 1 - essai.retard) % (RETARD_MAX + 1)];
+        let mut effet = attente[(i + RETARD_MAX + 1 - essai.retard) % (RETARD_MAX + 1)];
         if let Some(w) = &mut wind {
             let (mean, gust) = (essai.physique.vent, w.at(t_us));
             dynamique.set_wind(std::array::from_fn(|i| mean[i] + gust[i]))?;
+        }
+        if let Some(b) = &mut battery {
+            let load = avant.poussees.iter().sum::<f64>() / full_thrust;
+            effet = b.step(effet, load, dt);
         }
         dynamique.pas(effet)?;
         observer(&Tour {

@@ -1,10 +1,10 @@
-//! Harsher air. Off by default (`Essai::gusts` is `None`).
+//! Harsher air and weaker motors. Off by default (`Essai::gusts` and `Essai::power` are `None`).
 //!
 //! Every number here is an assumption chosen to be severe. Nothing was measured.
 use crate::{
     alea::{melanger, Alea},
     modele::Erreur,
-    V3,
+    V3, V4,
 };
 use std::f64::consts::PI;
 
@@ -113,5 +113,84 @@ impl Wind {
             self.total = [x + shape * self.single[0], y + shape * self.single[1], z];
         }
         self.total
+    }
+}
+
+/// Weaker motors. `Essai::power` is `None` by default: thrust = command x maximum thrust.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Power {
+    /// Thrust curve: thrust / maximum = (1 - curve) u + curve u^2 for a command u. From 0 to 1.
+    pub curve: f64,
+    /// Charge at the start, from 0 (empty) to 1 (full).
+    pub charge: f64,
+    /// Part of the full voltage lost, without load, between full and empty.
+    pub empty_drop: f64,
+    /// Part of the full voltage lost at full thrust. The current follows thrust^1.5.
+    pub load_drop: f64,
+    /// Time from full to empty at full thrust, s.
+    pub full_thrust_s: f64,
+}
+
+impl Power {
+    /// Assumptions: a 3S battery from 12.6 V to 10.5 V, 10 % lost at full load, empty in 3 min
+    /// at full thrust, and a curve half linear, half quadratic. The interface maximum thrust is
+    /// taken at 12.6 V without load, so these effects only remove thrust.
+    pub fn severe(charge: f64) -> Self {
+        Self {
+            curve: 0.5,
+            charge,
+            empty_drop: 2.1 / 12.6,
+            load_drop: 0.1,
+            full_thrust_s: 180.0,
+        }
+    }
+    fn valid(&self) -> bool {
+        let part = |x: f64| (0.0..=1.0).contains(&x);
+        part(self.curve)
+            && part(self.charge)
+            && self.empty_drop >= 0.0
+            && self.load_drop >= 0.0
+            && self.empty_drop + self.load_drop < 1.0
+            && self.full_thrust_s.is_finite()
+            && self.full_thrust_s > 0.0
+    }
+    /// Command that gives this part of the maximum thrust with a full battery and no load.
+    pub fn command_for(&self, thrust: f64) -> f64 {
+        let (a, b) = (self.curve, 1.0 - self.curve);
+        if a == 0.0 {
+            return thrust;
+        }
+        ((b * b + 4.0 * a * thrust).sqrt() - b) / (2.0 * a)
+    }
+}
+
+/// State of the battery during one flight.
+#[derive(Clone, Copy)]
+pub struct Battery {
+    power: Power,
+    charge: f64,
+}
+
+impl Battery {
+    pub fn new(power: Power) -> Result<Self, Erreur> {
+        if !power.valid() {
+            return Err(Erreur::Parametre);
+        }
+        Ok(Self {
+            power,
+            charge: power.charge,
+        })
+    }
+    pub fn charge(&self) -> f64 {
+        self.charge
+    }
+    /// Part of the maximum thrust asked by each command, for a load from 0 to 1 (present
+    /// thrust / maximum). Uses the charge of `dt` seconds. Thrust follows the voltage squared.
+    pub fn step(&mut self, commands: V4, load: f64, dt: f64) -> V4 {
+        let p = self.power;
+        let current = load.clamp(0.0, 1.0).powf(1.5);
+        let voltage = 1.0 - p.empty_drop * (1.0 - self.charge) - p.load_drop * current;
+        self.charge = (self.charge - current * dt / p.full_thrust_s).max(0.0);
+        commands.map(|u| ((1.0 - p.curve) * u + p.curve * u * u) * voltage * voltage)
     }
 }

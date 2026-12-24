@@ -1,10 +1,10 @@
 //! One minute flights in gusts. It reports the worst values and judges nothing.
 use crate::{
     boucle::Essai,
-    campagne::{graine_du_vol, voler, Bilan},
-    controleur::Mode,
-    effects::Gusts,
-    modele::Etat,
+    campagne::{graine_du_vol, observer, voler, Bilan},
+    controleur::{Mode, Noyau},
+    effects::{Gusts, Power},
+    modele::{Erreur, Etat},
     params::ParamsDrone,
     pilote::{Manoeuvre, Pilote},
     V3,
@@ -18,6 +18,46 @@ const HOLDS: [(u64, u64, V3); 4] = [
     (46, 48, [-0.3, 0.1, 0.0]),
 ];
 
+/// The virtual pilot knows the motor curve, as a human does after one flight, not the battery.
+pub fn trim(pilot: &mut Pilote, power: Option<Power>) {
+    if let Some(p) = power {
+        pilot.equilibre = p.command_for(pilot.equilibre);
+    }
+}
+
+/// Fixed descent throttle of the kernel in this simulator, as a part of the hover throttle.
+/// Same values as `Noyau::new`.
+fn descent_part(p: &ParamsDrone) -> f64 {
+    if p.nom == "grand-drone" {
+        0.746
+    } else {
+        0.744
+    }
+}
+
+/// Radio silent from 2 s, so the kernel goes down blindly from about `altitude`.
+/// `tuned` sets the descent throttle with the motor curve. Otherwise it assumes a linear motor.
+pub fn descent(
+    p: &'static ParamsDrone,
+    altitude: f64,
+    power: Option<Power>,
+    tuned: bool,
+) -> Result<Bilan, Erreur> {
+    let start = Etat::stationnaire(p, altitude, [0.0; 3]);
+    let mut e = Essai::new(p, start, 7_000_000, 1);
+    e.power = power;
+    e.radio_muette = Some((2_000_000, u64::MAX));
+    let mut pilot = Pilote::new(p, Some(altitude));
+    trim(&mut pilot, power);
+    let hover = p.commande_equilibre();
+    let part = match power {
+        Some(w) if tuned => w.command_for(hover * descent_part(p)) / hover,
+        _ => descent_part(p),
+    };
+    let mut kernel = Noyau::<400>::avec_descente(p, [0.0; 3], part).ok_or(Erreur::Parametre)?;
+    observer(&e, 400, &mut kernel, &pilot, None)
+}
+
 #[derive(Clone, Copy)]
 pub struct Case {
     pub drone: &'static ParamsDrone,
@@ -26,6 +66,7 @@ pub struct Case {
     /// Mean wind along +x, m/s.
     pub wind: f64,
     pub gusts: Option<Gusts>,
+    pub power: Option<Power>,
     /// Constant roll and pitch gyro error, rad/s.
     pub bias: f64,
 }
@@ -37,8 +78,10 @@ impl Case {
         let mut e = Essai::new(self.drone, start, 60_000_000, seed);
         e.physique.vent = [self.wind, 0.0, 0.0];
         e.gusts = self.gusts;
+        e.power = self.power;
         e.capteurs.biais_gyro = [self.bias, -self.bias, 0.0];
         let mut pilot = Pilote::new(self.drone, Some(2.0));
+        trim(&mut pilot, self.power);
         if self.held {
             pilot.manoeuvres = HOLDS.map(|(start, end, axes)| {
                 Some(Manoeuvre {
