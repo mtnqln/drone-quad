@@ -8,7 +8,7 @@ Deux quadricoptères imprimés en 3D, avec caméra ou puce IA en modules.
 | Taille, hélices | 440 mm, 10 pouces | 260 mm, 5 pouces protégées |
 | Châssis | 4 bras vissés, 375 g | un seul bloc, 171 g avec protections |
 | Batterie | 3S 2200 mAh ou plus | 3S 1300 mAh (à confirmer) |
-| Composants | [liste proposée](electronique/ACHATS.md) | [à choisir](partage/demandes/0005-composants-petit-drone.md) |
+| Composants | [liste proposée](electronique/grand-drone/ACHATS.md) | [à choisir](partage/demandes/0005-composants-petit-drone.md) |
 | | ![Grand drone](chassis/grand-drone/docs/apercu.png) | ![Petit drone](chassis/petit-drone/docs/apercu.png) |
 
 | Partie | État |
@@ -28,7 +28,7 @@ Deux quadricoptères imprimés en 3D, avec caméra ou puce IA en modules.
 - 4 moteurs A2212, 4 ESC 30 A, contrôleur de vol F405, radio FlySky, batterie 3S 2200 mAh.
 - Commander d'abord 1 seul moteur pour mesurer ses filetages.
 - Contrôleur de vol : attendre le choix de l'architecture logicielle (demande 0002).
-- Détail, câblage et sécurité : [`electronique/ACHATS.md`](electronique/ACHATS.md).
+- Détail, câblage et sécurité : [`electronique/grand-drone/ACHATS.md`](electronique/grand-drone/ACHATS.md).
 
 Les parties échangent par [`partage/`](partage/) : dimensions, contraintes, questions et décisions. **Humains et agents commencent par [`AGENTS.md`](AGENTS.md).**
 

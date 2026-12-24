@@ -1,9 +1,14 @@
 # Partie électronique
-Applique d'abord les règles de `../AGENTS.md`.
 
-- **Point de départ :** `python3 ../outils/spec.py get chassis` donne les dimensions, fixations et limites. Pas besoin d'ouvrir `chassis/`.
-- **Liste d'achat :** `nomenclature.csv`. Statuts : `a_choisir`, `propose`, `valide`, `commande`, `recu`.
-- **Proposer un composant :** remplir modèle, prix, lien et date du prix, d'après la fiche du fabricant si elle existe. Reporter ses dimensions, sa masse et ses caractéristiques dans l'interface, puis lancer `check`.
-- **Commander :** seulement après passage à `valide` par un humain, qui fait l'achat lui-même.
-- **À réception :** peser et mesurer, puis passer les valeurs en `mesure`.
-- **À publier dans l'interface :** masses, dimensions, tensions, courants, protocoles, bus et broches utiles au software.
+Appliquer les [règles communes](../AGENTS.md). Depuis la racine, lire les contraintes du drone concerné.
+
+| Dossier | Commande | Interface à publier |
+|---|---|---|
+| grand-drone | `python3 -B outils/spec.py get chassis` | [Grand](../partage/interfaces/electronique.yaml) |
+| petit-drone | `python3 -B outils/spec.py get petit-drone/chassis` | [Petit](../partage/interfaces/petit-drone/electronique.yaml) |
+
+- Tenir à jour ACHATS.md et nomenclature.csv dans chaque dossier. Compter le matériel commun uniquement dans grand-drone.
+- Indiquer modèle, quantité, prix unitaire ou par lot, date et lien. Laisser le prix vide si inconnu.
+- Utiliser `a_choisir` ou `propose` avant décision humaine. Seul un humain valide et achète.
+- Publier masses, dimensions, tensions, courants, protocoles, bus et broches avec leur source. Mesurer à réception.
+- Recalculer les totaux et lancer `python3 -B outils/spec.py check`. Le contrôle du bras ne vérifie pas l’empilement central.

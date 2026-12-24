@@ -1,33 +1,51 @@
-# Petit drone. Valeurs de départ posées par la partie châssis pour dimensionner la structure.
-# Rien n'est choisi : la partie électronique reprend ce fichier (demande 0005) et en devient seule responsable.
+# Propositions d’après les relevés locaux d’agy, sans nouvelle vérification.
 partie: electronique
-version: 0.1.0
+version: 0.2.0
 maj: 2026-12-24
-resume: Aucun composant choisi. Hypothèses qui ont servi à dimensionner le châssis de 260 mm.
+resume: Petit drone, voir electronique/petit-drone/ACHATS.md. Montage et cible Rust à confirmer.
 specs:
   moteur:
-    modele: {valeur: null, unite: "-", statut: a_definir, source: "", note: "visé : 2205, environ 2300 KV"}
-    diametre: {valeur: 28, unite: mm, statut: hypothese, source: "classe 2205"}
-    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: hypothese, source: "classe 2205"}
+    modele: {valeur: null, unite: "-", statut: a_definir, source: "demande 0005", note: "visé : 2205, environ 2300 KV"}
+    diametre: {valeur: 27.9, unite: mm, statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md, Emax RS2205 de référence"}
+    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: hypothese, source: "partage/interfaces/petit-drone/chassis.yaml, motif requis"}
     masse: {valeur: 30, unite: g, statut: hypothese, source: "https://oscarliang.com/arris-d2205-2300kv-motor/", note: "l'unité, x4"}
     poussee_max: {valeur: 500, unite: g, statut: hypothese, source: "1180 g mesurés à 16 V, https://oscarliang.com/emax-rs2205s-2300kv-motors/", note: "l'unité en 3S, extrapolée avec marge, à mesurer au banc"}
-    profondeur_filetage: {valeur: null, unite: mm, statut: a_definir, source: ""}
+    profondeur_filetage: {valeur: null, unite: mm, statut: a_definir, source: "demande 0005"}
   helice:
-    diametre: {valeur: 127, unite: mm, statut: hypothese, source: "5 pouces"}
+    diametre: {valeur: 127, unite: mm, statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md, DALPROP T5040"}
     masse_totale: {valeur: 20, unite: g, statut: hypothese, source: "estimation", note: "les 4"}
   esc:
-    modele: {valeur: null, unite: "-", statut: a_definir, source: "", note: "carte 4 en 1 au centre, ou 4 ESC sur les bras"}
-    dimensions_LxlxH: {valeur: null, unite: mm, statut: a_definir, source: ""}
-    masse_totale: {valeur: 20, unite: g, statut: hypothese, source: "estimation, carte 4 en 1"}
-    protocole: {valeur: null, unite: "-", statut: a_definir, source: ""}
+    modele: {valeur: GEPRC TAKER BLS 50A 4 en 1, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "BLHeli_S, EFM8BB21"}
+    position: {valeur: centre, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Fixation commune au contrôleur, M3 30,5 × 30,5 mm"}
+    dimensions_LxlxH: {valeur: null, unite: "mm", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Le contrôle de spec.py concerne le bras. Encombrement central inconnu. Montage central prévu par le châssis."}
+    masse_totale: {valeur: 20, unite: "g", statut: hypothese, source: "estimation initiale, carte 4 en 1", note: "À peser"}
+    protocole: {valeur: DShot, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "DShot300/600 sur quatre sorties. Retour de régime après installation de Bluejay G_H_30."}
+    courant_continu: {valeur: 50, unite: "A", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Par voie, conditions à vérifier"}
+    regime: {valeur: électrique, unite: "eRPM", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Conversion mécanique selon les paires de pôles à confirmer"}
+    cadence_regime: {valeur: null, unite: "Hz", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "À mesurer avec Bluejay"}
   batterie:
-    tension_nominale: {valeur: 11.1, unite: V, statut: hypothese, source: "3S"}
-    capacite_min: {valeur: 1300, unite: mAh, statut: hypothese, source: "3S 1300 type"}
-    dimensions_LxlxH: {valeur: [72, 36, 23], unite: mm, statut: hypothese, source: "https://www.buddyrc.com/products/tattu-1300mah-45c-3s1p-11-1v-lipo-battery-pack-with-xt60-plug-1"}
-    masse: {valeur: 119, unite: g, statut: hypothese, source: "https://www.buddyrc.com/products/tattu-1300mah-45c-3s1p-11-1v-lipo-battery-pack-with-xt60-plug-1"}
+    tension_nominale: {valeur: 11.1, unite: "V", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    capacite_min: {valeur: 1300, unite: "mAh", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    courant_continu: {valeur: 39, unite: "A", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "À confronter au courant total en charge"}
+    modele: {valeur: VPLP014FXT 3S 1300 mAh 30C XT60, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    dimensions_LxlxH: {valeur: [75, 34, 22], unite: "mm", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    masse: {valeur: 105, unite: "g", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
   calcul:
-    controleur_vol: {valeur: null, unite: "-", statut: a_definir, source: "", note: "trous de 30.5 mm seulement"}
-    ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: ""}
-    recepteur_radio: {valeur: null, unite: "-", statut: a_definir, source: "", note: "réutiliser celui du grand drone si possible"}
+    controleur_vol: {valeur: GEPRC TAKER F405 BLS 50A, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "3–6S, sans baromètre selon le relevé"}
+    fixation_controleur: {valeur: [30.5, 30.5], unite: "mm", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "M3 sur silentblocs"}
+    ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: "software.yaml, ia.ordinateurs", note: "Aucun prévu en V1"}
+    microcontroleur: {valeur: STM32F405RGT6, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    flash: {valeur: 1, unite: "Mo", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Capacité brute, budget Rust inconnu"}
+    ram: {valeur: 192, unite: "Ko", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "128 Ko accessibles au DMA et 64 Ko CCM hors DMA, budget Rust inconnu"}
+    centrale_inertielle: {valeur: ICM-42688-P, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    bus_imu: {valeur: SPI3, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md"}
+    courant_5V_max: {valeur: 3, unite: "A", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Régulateur 5 V"}
+    recepteur_radio: {valeur: FlySky FS-iA6B, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Récepteur transférable entre drones"}
+    bus_recepteur: {valeur: i-BUS sur UART, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "6 UART annoncés, vérifier les conflits avec les sorties moteurs"}
+    uart_recepteur: {valeur: null, unite: "-", statut: a_definir, source: "electronique/releves/2026-12-24-petit-drone.md", note: "RX non inversé à identifier"}
+    brochage: {valeur: GEPRCF405, unite: "-", statut: hypothese, source: "https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h", note: "Lien du relevé agy, révision à confirmer"}
+    sorties_moteurs: {valeur: [PA8, PA9, PA10, PC8], unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Ordre M1 à M4 à vérifier sur carte"}
+    adc_tension: {valeur: PC1, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "VBAT, calibre inconnu"}
+    adc_courant: {valeur: PC0, unite: "-", statut: hypothese, source: "electronique/releves/2026-12-24-petit-drone.md", note: "Échelle annoncée 179, calibre et étalonnage à confirmer"}
   divers:
     masse_cablage_et_cartes: {valeur: 70, unite: g, statut: hypothese, source: "estimation", note: "contrôleur, récepteur, fils, connecteurs"}
