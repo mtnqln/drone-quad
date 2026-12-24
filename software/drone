@@ -4,12 +4,17 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|backtest|test|firmware] [grand-drone|petit-drone]"
+    echo "Usage : ./software/drone [demo|backtest|test|firmware|setup] [grand-drone|petit-drone]"
+    echo "  setup      set up a board step by step: --sim without hardware, --port /dev/ttyACM0 with a board"
     echo "  firmware   run PC tests and build the F405 images, for one drone or both"
     echo "  demo       sept essais Rust rapides (par défaut)"
     echo "  backtest   rejouer les scénarios Rust des deux drones"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
 }
+if [ "${1-}" = setup ]; then
+    shift
+    exec cargo run --quiet --offline --locked --manifest-path setup/Cargo.toml -- "$@"
+fi
 if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 mode=${1-demo}
 drones=${2-grand-drone}
@@ -34,6 +39,7 @@ if ! command -v cargo >/dev/null; then
     exit 1
 fi
 if [ "$mode" = firmware ] || [ "$mode" = test ]; then
+    cargo test --offline --locked --manifest-path setup/Cargo.toml
     (
         cd firmware
         target=thumbv7em-none-eabihf

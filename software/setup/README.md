@@ -13,13 +13,10 @@ Both designs share the same core state machine (`src/engine.rs`), which never to
 
 ## Try it without hardware
 
-From the repository root, using the project's local Rust toolchain:
+From the repository root:
 
 ```sh
-export RUSTUP_HOME=$PWD/build/rust/rustup
-export CARGO_HOME=$PWD/software/build/cargo
-export CARGO_TARGET_DIR=$PWD/software/target
-cargo run --offline --manifest-path software/setup/Cargo.toml -- --sim
+./software/drone setup --sim
 ```
 
 The simulated board runs the real `firmware::console::Console` and `firmware::serial::Text` code with an in-memory flash (two slots, restart on save).
