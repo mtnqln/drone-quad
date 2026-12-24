@@ -29,6 +29,7 @@ def main():
         for v,f in t.items():
             for m in f['motors']:
                 r=motor(d,spec,m); s=r['thrust']; full=m.get('full'); newton=lambda g:f'{g:g} g, {g*G:.1f} N'
-                ok='not verified, no thrust found' if not s else 'too strong even on 3S' if s[0]*G>known else 'below' if not full or full[1]*G<=known else f'below on 3S, NOT PROVEN at {full[0]:g} V'
+                over=full and full[1]*G>known
+                ok='too strong even on 3S' if s and s[0]*G>known else f'{"below on 3S, " if s else ""}NOT PROVEN at {full[0]:g} V' if over else 'below' if s else 'not verified, no thrust found'
                 print(f'| {d} | {v} | {m["name"]} | {r["mass"][0]:g} | {newton(s[0]) if s else "not verified"} | {newton(full[1])+f" at {full[0]:g} V" if full else "not verified"} | {ok} |')
 if __name__=='__main__': main()

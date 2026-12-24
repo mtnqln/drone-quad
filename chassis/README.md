@@ -21,6 +21,7 @@ Look at the bottom of your motor: measure its diameter and the distance between 
 
 - Print plates 1 and 2 of the version (small drone: plate 2 two times), then plate 3 of `impression/` for the modules. The gcode is in the zip files.
 - **3S battery only.** On 4S or 6S, the 2216, 28xx and 2506 motors pull more than 12 N each, and the frame is not proven strong enough. The new versions also wait for the strength test ([#97](https://github.com/mtnqln/drone-quad/issues/97)).
+- Thrust on 3S is estimated from the makers' tables. With the heaviest battery and modules, a 2216 gives only 1.7 times the weight (2 is the minimum): carry less.
 - Measure the thread depth of the motor first. The screws enter 3 to 3.6 mm in the new versions. A screw that is too long touches the windings.
 - Check the propeller hub: the 28xx has an M5 shaft, the 2004 needs a T-mount propeller (1.5 mm shaft, 2 screws).
 
