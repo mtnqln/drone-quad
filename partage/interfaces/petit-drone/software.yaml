@@ -1,22 +1,22 @@
 partie: software
-version: 0.6.0
+version: 0.6.1
 maj: 2026-12-24
-resume: Vol intérieur sans GPS. Simulation uniquement.
+resume: Indoor flight without GPS. Simulation only.
 specs:
   vol:
     pile_logicielle: {valeur: Rust, unite: "-", statut: hypothese, source: "partage/decisions/0003-controle-rust.md"}
     controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
-    capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/vol/controleur.py", note: "Sans GPS. Télémètre et flux optique à étudier."}
+    capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/vol/controleur.py", note: "No GPS. Rangefinder and optical flow to study."}
     radio: {valeur: i-BUS sur UART, unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, calcul.bus_recepteur"}
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, esc.protocole"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
     filtre_coupe_bande: {valeur: premier_mode, unite: "-", statut: hypothese, source: "petit-drone/chassis.vibrations.premier_mode"}
-    filtre_dynamique_regime: {valeur: "suivi_rpm_135.94_371.51_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Bande arrondie, désactivée si elle atteint la moitié de la cadence. Régime synthétique."}
-    gaz_descente: {valeur: 0.195672, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Fraction de poussée en simulation, coupure après 3 s. Impact non maîtrisé."}
+    filtre_dynamique_regime: {valeur: "suivi_rpm_135.94_371.51_hz", unite: "-", statut: hypothese, source: "software/simu/src/controleur.rs", note: "Rounded band, disabled if it reaches half the loop rate. Synthetic RPM."}
+    gaz_descente: {valeur: 0.195672, unite: "-", statut: calcule, source: "software/simu/README.md", note: "Thrust fraction in simulation, cutoff after 3 s. Uncontrolled impact."}
     drag_over_mass: {valeur: 0.2852, unite: "1/s", statut: hypothese, source: "software/simu/src/params_generes.rs", note: "Linear drag / mass, used by the tilt estimate. Never measured."}
     gyro_bias_max: {valeur: 0.02, unite: rad/s, statut: hypothese, source: "software/vol/src/observer.rs", note: "Largest roll and pitch bias that the kernel can learn. Yaw bias is not observable."}
-    retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "Âge IMU ou retard supplémentaire du top. À confirmer sur banc."}
+    retard_max: {valeur: 2500, unite: us, statut: hypothese, source: "software/vol/README.md", note: "IMU age or extra tick delay. To confirm on the bench."}
   ia:
-    port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI testée en simulation uniquement, transport à définir"}
+    port_ia: {valeur: "1.0", unite: "-", statut: calcule, source: "software/port/README.md", note: "ABI tested in simulation only, transport to define"}
     fonctions: {valeur: [], unite: "-", statut: hypothese, source: "software/README.md"}
     puissance_calcul_requise: {valeur: null, unite: "-", statut: a_definir, source: ""}
