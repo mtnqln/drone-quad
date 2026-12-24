@@ -1,33 +1,33 @@
-# Compte rendu du petit drone
+# Small drone report
 
-**Un seul bloc suffit.** Le corps de 260 mm s'imprime en une pièce : 130 g, environ 11 h 30, sans support. Les calculs ne montrent aucun défaut bloquant pour un vol sans chute. Rien n'est encore imprimé. Détail : [`VERIFICATION.md`](VERIFICATION.md).
+**A single piece is enough.** The 260 mm body prints in one piece: 130 g, about 11 h 30, without supports. Calculations show no blocking defects for a flight without drops. Nothing has been printed yet. Details: [`VERIFICATION.md`](VERIFICATION.md).
 
-## Choix techniques
-| Choix | Raison |
+## Technical choices
+| Choice | Reason |
 |---|---|
-| 260 mm, hélices de 5 pouces | à peu près le plus grand quad en un bloc sur un plateau de 225 mm |
-| Bras prolongés en croix sous la batterie | la première version cassait à l'atterrissage (sécurité 1.0) ; celle-ci monte à 3.8 |
-| Protections séparées, 4 pièces | elles cassent avant le corps et se remplacent en moins d'une heure d'impression |
-| Fentes pour les moteurs | acceptent le 2205 (16x19) et le 2306 ou 2207 (16x16), sans perte de solidité calculée |
-| Batterie sous la plaque | libère le dessus pour les cartes et baisse le centre de gravité |
-| Bordure de 5 mm à l'impression | les bouts de bras sont loin du centre et peuvent se décoller |
+| 260 mm, 5-inch propellers | roughly the largest single-piece quad on a 225 mm bed |
+| Arms extended in a cross under the battery | the first version broke on landing (safety factor 1.0); this one reaches 3.8 |
+| Separate guards, 4 parts | they break before the body and print again in less than an hour |
+| Slots for motors | fit 2205 (16x19) and 2306 or 2207 (16x16), with no calculated loss of strength |
+| Battery under the plate | frees the top for the boards and lowers the center of gravity |
+| 5 mm brim when printing | the arm tips are far from the center and can lift off |
 
-**Un bloc ou plusieurs ?** Un bras cassé oblige à refaire les 11 h 30. Cinq blocs vissés éviteraient cela, mais ajouteraient environ 15 g et des jonctions. Si tu casses souvent un bras, il faudra passer à cette version.
+**One piece or several?** A broken arm means redoing the 11 h 30 print. Five bolted pieces would avoid that, but would add about 15 g and joints. If you break an arm often, you will need to switch to that version.
 
 ## Modules
-| Emplacement | Exemple fourni | Masse max |
+| Location | Provided example | Max mass |
 |---|---|---|
-| Étage, mêmes trous que le grand drone | Pi, Pi Zero ou contrôleur de vol | 250 g avec une caméra de 20 g |
-| Avant, sous la plaque | Pi Camera 3 inclinable | 80 g, avec 150 g au plus sur l'étage |
+| Upper deck, same holes as the large drone | Pi, Pi Zero, or flight controller | 250 g with a 20 g camera |
+| Front, under the plate | tiltable Pi Camera 3 | 80 g, with 150 g max on the upper deck |
 
-## Limites
-- **Chute :** environ 5 cm sur sol dur suffisent à casser le corps. Coller des patins en mousse sous les pieds.
-- **Murs :** la protection casse vers 0.5 à 1 m/s de face. Elle évite que l'hélice touche un mur droit.
-- **Doigts et rideaux :** les arceaux sont sous les pales, ils ne protègent pas des contacts par le dessus. Ne pas voler près de quelqu'un.
-- **Vibrations :** résonances probables avec les moteurs (180 à 220 Hz). Équilibrer les hélices et monter le contrôleur sur amortisseurs.
-- **Non vérifié :** masses et poussée réelles, adhérence, fatigue, chaleur, résistance de l'étage et du support caméra.
+## Limits
+- **Drop:** about 5 cm onto a hard floor is enough to break the body. Stick foam pads under the feet.
+- **Walls:** the guard breaks at about 0.5 to 1 m/s head-on. It stops the propeller from hitting a flat wall.
+- **Fingers and curtains:** the hoops are below the blades, so they do not protect against contact from above. Do not fly near anyone.
+- **Vibrations:** resonances are likely with the motors (180 to 220 Hz). Balance the propellers and mount the flight controller on dampeners.
+- **Not checked:** real masses and thrust, adhesion, fatigue, heat, strength of the upper deck and camera mount.
 
-## Avant de tout imprimer
-1. Imprimer le plateau 2 (2 protections, 1 h 50) et vérifier qu'un moteur s'y monte.
-2. Imprimer le corps (plateau 1), en surveillant la première couche : une pièce ratée coûte 130 g.
-3. Imprimer de nouveau le plateau 2, puis le plateau 3 si tu veux les modules.
+## Before printing everything
+1. Print plate 2 (2 guards, 1 h 50) and check that a motor mounts on it.
+2. Print the body (plate 1), watching the first layer: a failed part costs 130 g.
+3. Print plate 2 again, then plate 3 if you want the modules.

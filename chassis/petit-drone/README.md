@@ -1,31 +1,31 @@
-# Petit drone (260 mm, intérieur)
-Un corps en un bloc et quatre protections d'hélice. Choix et limites : [`COMPTE_RENDU.md`](COMPTE_RENDU.md).
+# Small drone (260 mm, indoor)
+A single-piece body and four propeller guards. Choices and limits: [`COMPTE_RENDU.md`](COMPTE_RENDU.md).
 
-![Aperçu](docs/apercu.png)
+![Preview](docs/apercu.png)
 
-- `src/` : CAO paramétrique, modules et tests ; `cao/` : STEP et STL ; `impression/` : gcode et 3MF
-- `./build.sh` régénère et teste tout, `./build.sh --publier` remplace les fichiers publiés
+- `src/`: parametric CAD, modules, and tests; `cao/`: STEP and STL; `impression/`: gcode and 3MF
+- `./build.sh` rebuilds and tests everything, `./build.sh --publier` replaces the published files
 
-## Imprimer
-| Fichier | Contenu | Durée | PLA+ |
+## Printing
+| File | Content | Time | PLA+ |
 |---|---|---|---|
-| `petit_plateau_1.gcode` | corps | 11 h 30 | 130 g |
-| `petit_plateau_2.gcode`, **à lancer 2 fois** | 2 protections | 1 h 50 | 23 g |
-| `petit_plateau_3.gcode`, facultatif | étage et support caméra | 1 h 40 | 16 g |
+| `petit_plateau_1.gcode` | body | 11 h 30 | 130 g |
+| `petit_plateau_2.gcode`, **run 2 times** | 2 guards | 1 h 50 | 23 g |
+| `petit_plateau_3.gcode`, optional | upper deck and camera mount | 1 h 40 | 16 g |
 
-Le nivellement doit déjà être enregistré dans l'imprimante. Retirer ensuite la bordure.
+Bed leveling must already be saved on the printer. Remove the brim afterwards.
 
-## Visserie
-- Moteurs en 16x19 (2205) ou 16x16 (2306, 2207), Ø 29 mm au plus : 16 M3x10 avec protections (16 M3x8 sans), 0.12 N·m au plus
-- Contrôleur 30.5 : 4 M3x20 et écrous, amortisseurs (longueur à confirmer selon la carte)
-- Étage : 4 entretoises M3 femelle-femelle de 30 mm, 4 M3x20 dessous, 4 M3x8 dessus, 0.2 N·m au plus
-- Caméra : 4 M3x12 et écrous, 4 M2x8 et écrous
-- Pi ou Pi Zero : 4 M2.5x14, écrous, entretoises de 5 mm
-- 1 sangle de 20 mm
+## Hardware
+- Motors in 16x19 (2205) or 16x16 (2306, 2207), Ø 29 mm max: 16 M3x10 with guards (16 M3x8 without), 0.12 N·m max
+- 30.5 flight controller: 4 M3x20 and nuts, dampeners (length to confirm based on the board)
+- Upper deck: 4 female-female M3 standoffs of 30 mm, 4 M3x20 underneath, 4 M3x8 on top, 0.2 N·m max
+- Camera: 4 M3x12 and nuts, 4 M2x8 and nuts
+- Pi or Pi Zero: 4 M2.5x14, nuts, 5 mm standoffs
+- 1 strap of 20 mm
 
-## Montage
-- Mesurer la profondeur des filetages du moteur avant de serrer : une vis trop longue touche le bobinage.
-- Moteur en 16x16 : pousser les 2 vis des fentes vers le centre. En 16x19 : vers l'extérieur.
-- Serrer les 4 vis en croix, puis vérifier à la main que le moteur ne glisse pas dans les fentes.
-- La protection se glisse entre le moteur et le bras, arceau vers l'extérieur.
-- Poser les vis des cartes et de l'étage avant la batterie : leurs têtes ou écrous sont dessous.
+## Assembly
+- Measure the depth of the motor threads before tightening: a screw that is too long touches the windings.
+- 16x16 motor: push the 2 slot screws toward the center. 16x19 motor: toward the outside.
+- Tighten the 4 screws in a cross pattern, then check by hand that the motor does not slide in the slots.
+- The guard slides between the motor and the arm, with the hoop facing outward.
+- Install the board and upper deck screws before the battery: their heads or nuts are underneath.

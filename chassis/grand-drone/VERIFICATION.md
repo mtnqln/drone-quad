@@ -1,38 +1,38 @@
-# Vérification du châssis v2.1 (2026-12-24)
-Contrôles par calcul, menés par quatre agents indépendants (géométrie, gcode, résistance, modularité). **Rien n'a été imprimé ni volé.** Les choix et limites sont résumés dans [`COMPTE_RENDU.md`](COMPTE_RENDU.md).
+# Chassis verification v2.1 (2026-12-24)
+Checks by calculation, run by four independent agents (geometry, gcode, strength, modularity). **Nothing has been printed or flown.** Choices and limits are summarized in [`COMPTE_RENDU.md`](COMPTE_RENDU.md).
 
-## Rejoués par `./build.sh`
-| Contrôle | Résultat |
+## Rerun by `./build.sh`
+| Check | Result |
 |---|---|
-| Interférences entre pièces, modules, vis, Pi 5, Uno, 3 batteries | aucune |
-| Matière autour des trous de modules | 3.0 mm au minimum |
-| Distance des modules aux disques d'hélice, vus de dessus | caméra 11 mm, Jetson 23 mm |
-| Pile ESC + contrôleur de 62x62x27 mm, vis M3x30, 12 fils moteurs, condensateur, XT60 | passent sans contact, 3 mm sous l'étage |
-| Garde au sol sous la caméra, de -10 à 40° | 20.8 mm au minimum |
-| Surplombs au-delà de 45° | seulement la voûte des trous horizontaux de 3.4 mm (modules) |
-| Gcode des 3 plateaux : bornes, températures, débit, îlots | X/Y de 0 à 220.5, Z max 110, 210/60 °C, 8.2 mm³/s, aucun îlot |
-| Matière autour des boulons de bras | 101 % (v2.0 : 46 %, rejetée par le même test) |
+| Interferences between parts, modules, screws, Pi 5, Uno, 3 batteries | none |
+| Material around module holes | 3.0 mm minimum |
+| Distance from modules to propeller discs, top view | camera 11 mm, Jetson 23 mm |
+| 62x62x27 mm ESC + flight controller stack, M3x30 screws, 12 motor wires, capacitor, XT60 | fit without contact, 3 mm under the upper deck |
+| Ground clearance under the camera, from -10 to 40° | 20.8 mm minimum |
+| Overhangs over 45° | only the top of the 3.4 mm horizontal holes (modules) |
+| Gcode of the 3 plates: bounds, temperatures, flow rate, islands | X/Y from 0 to 220.5, Z max 110, 210/60 °C, 8.2 mm³/s, no islands |
+| Material around arm bolts | 101 % (v2.0: 46 %, rejected by the same test) |
 
-## Faits une fois, scripts hors du repo
-| Contrôle | Résultat |
+## Run once, scripts outside the repo
+| Check | Result |
 |---|---|
-| Maillages des 4 pièces et des plateaux 1 et 2 | étanches, sans auto-intersection, volume STL/STEP à 0.05 % près |
-| Batteries 106x35x25, 116x36x30, 155x48x24 mm | entrent sans toucher les bras |
-| Hélices de 10 pouces (v2.0, bras inchangés en plan) | 57 mm entre disques |
-| Bras à 12 N et couple moteur | 0.3 mm de flèche, sécurité 9 |
-| Atterrissage dur (39 N vertical, 19.6 N latéral, 5 directions) | sécurité 4.2, base du pied |
-| Atterrissage à 5 g sur 2 pieds, batterie 376 g | sécurité 6.7 (bras) |
-| Module avant, 5 g, centre de gravité à x=100 mm | sécurité 4.3 à 100 g, 3 à 150 g, 2.3 à 200 g |
-| Module sur l'étage, 400 g : plaques et bras seulement | sécurité 5.8 |
-| Premier mode du châssis | 70 Hz (63 à 77 selon la rigidité du PLA+) |
-| ESC de 100 g déplacés des bras au centre, batterie 170 g | premier mode de 70 à 72 Hz ; atterrissage à 5 g sur 2 pieds : sécurité de 9.2 à 8.9 |
-| **Chute de 0.5 m, sol rigide** | **sécurité 0.33 : casse** |
+| Meshes of the 4 parts and plates 1 and 2 | watertight, no self-intersection, STL/STEP volume within 0.05 % |
+| Batteries 106x35x25, 116x36x30, 155x48x24 mm | fit without touching the arms |
+| 10-inch propellers (v2.0, arms unchanged in top view) | 57 mm between discs |
+| Arm at 12 N and motor torque | 0.3 mm deflection, safety factor 9 |
+| Hard landing (39 N vertical, 19.6 N lateral, 5 directions) | safety factor 4.2, base of foot |
+| 5 g landing on 2 feet, 376 g battery | safety factor 6.7 (arm) |
+| Front module, 5 g, center of gravity at x=100 mm | safety factor 4.3 at 100 g, 3 at 150 g, 2.3 at 200 g |
+| Module on upper deck, 400 g: plates and arms only | safety factor 5.8 |
+| First vibration mode of the chassis | 70 Hz (63 to 77 depending on PLA+ stiffness) |
+| 100 g ESCs moved from arms to center, 170 g battery | first mode from 70 to 72 Hz; 5 g landing on 2 feet: safety factor from 9.2 to 8.9 |
+| **0.5 m drop, hard floor** | **safety factor 0.33: breaks** |
 
-| Batterie | Masse en vol | Poussée/poids | Autonomie estimée en v2.0 |
+| Battery | All-up weight | Thrust-to-weight | Estimated flight time in v2.0 |
 |---|---|---|---|
-| 3S 2200 (173 g) | 1.12 kg | 2.9 | 9 à 11 min |
-| 3S 5000 (376 g) | 1.32 kg | 2.4 | 16 à 20 min |
+| 3S 2200 (173 g) | 1.12 kg | 2.9 | 9 to 11 min |
+| 3S 5000 (376 g) | 1.32 kg | 2.4 | 16 to 20 min |
 
-**Hypothèses :** rigidité 2500 MPa, 45 MPa dans le plan, 20 MPa entre couches, 800 g de poussée par moteur, masses de composants non pesées. Les sécurités excluent les pics de contrainte sur moins de 2 mm³.
-**Calculés sur la v2.0 seulement :** pieds et chute (pied inchangé en v2.1).
-**Non vérifié :** adhérence et retrait réels, choc transitoire, fatigue, fluage à chaud, résistance de l'étage et du support caméra, profondeur de filetage des moteurs, chaleur et encombrement réel de la pile ESC, XT60 avec la batterie de 155 mm, perçages de la Jetson (relevés sur plan NVIDIA, non cotés).
+**Assumptions:** stiffness 2500 MPa, 45 MPa in-plane, 20 MPa between layers, 800 g thrust per motor, component masses not weighed. Safety factors exclude stress peaks over less than 2 mm³.
+**Calculated on v2.0 only:** feet and drop (foot unchanged in v2.1).
+**Not checked:** real bed adhesion and shrinkage, transient shock, fatigue, creep under heat, strength of upper deck and camera mount, motor thread depth, real heat and size of the ESC stack, XT60 with the 155 mm battery, Jetson holes (taken from an NVIDIA drawing, without dimensions).
