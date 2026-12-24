@@ -108,6 +108,7 @@ fn vol() {
     let init = || {
         Vol::<8000>::initialiser(Profil {
             gaz_descente: 0.25,
+            drag: 0.13,
             frequence: 68.,
             angles: [0.; 3],
             bande: None,

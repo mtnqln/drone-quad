@@ -1,13 +1,15 @@
 use crate::{
-    attitude::EstimateurAttitude,
     cascade::Cascade,
     guard::{Guard, Input, Mode, Request},
     gyro::GyroFilter,
+    observer::Observer,
     Acquisition,
 };
 pub struct Profil {
     pub gaz_descente: f32,
     pub angles: [f32; 3],
+    /// Linear drag divided by mass, in 1/s, from 0.02 to 1.
+    pub drag: f32,
     pub frequence: f32,
     pub bande: Option<[f32; 2]>,
 }
@@ -26,6 +28,7 @@ pub struct Mesures {
 pub struct Sortie {
     pub moteurs: [f32; 4],
     pub angles: [f32; 3],
+    /// Filtered gyro in rad/s, without the learned roll and pitch bias.
     pub gyro: [f32; 3],
     pub mode: Mode,
     pub assisted: bool,
@@ -38,13 +41,12 @@ pub struct Vol<const F: u32> {
     filtre: GyroFilter,
     capteurs: Acquisition,
     bande: Option<[f32; 2]>,
-    attitude: EstimateurAttitude,
+    attitude: Observer,
     pid: Cascade,
     somme: [f32; 3],
     fenetre_us: u32,
     imu: Option<(u64, [f32; 3], [f32; 3])>,
     correction_us: Option<u64>,
-
     radio_precedente: Option<(i64, [f32; 3])>,
     panne: bool,
 }
@@ -73,13 +75,12 @@ impl<const F: u32> Vol<F> {
             filtre: GyroFilter::at::<F>(p.frequence)?,
             capteurs: Acquisition::default(),
             bande: p.bande,
-            attitude: EstimateurAttitude::new(p.angles)?,
+            attitude: Observer::new(p.angles, p.drag)?,
             pid: Cascade::default(),
             somme: [0.; 3],
             fenetre_us: 0,
             imu: None,
             correction_us: None,
-
             radio_precedente: None,
             panne: false,
         })
@@ -118,8 +119,11 @@ impl<const F: u32> Vol<F> {
             return None;
         }
         self.capteurs.precedent = Some(m.temps_us);
+        // Bits, because a held NaN differs from itself.
+        let bits = |v: [f32; 3]| v.map(f32::to_bits);
         if let Some((date, g, a)) = self.imu {
-            if m.imu_us < date || (m.imu_us == date && (m.gyro != g || m.accel != a)) {
+            let same = bits(m.gyro) == bits(g) && bits(m.accel) == bits(a);
+            if m.imu_us < date || (m.imu_us == date && !same) {
                 return None;
             }
         }
@@ -127,7 +131,11 @@ impl<const F: u32> Vol<F> {
         // prolonger la dernière entrée sans fabriquer de correction inertielle.
         let mut reste = ecart;
         if ecart >= 2 * periode {
-            let (_, ancien, _) = self.imu?;
+            let (_, mut ancien, _) = self.imu?;
+            // The guard already refused a bad sample: keep it out of the filters.
+            if !ancien.iter().all(|x| x.abs() <= 35.) {
+                ancien = [0.; 3];
+            }
             while reste >= 2 * periode {
                 let filtre = self.filtre.filter::<F>(ancien)?;
                 for (s, x) in self.somme.iter_mut().zip(filtre) {
@@ -182,26 +190,23 @@ impl<const F: u32> Vol<F> {
             self.fenetre_us += dt_us;
             if self.fenetre_us >= Self::N * periode as u32 {
                 let dt = self.fenetre_us as f32 * 1e-6;
-                // En translation la poussée ne donne pas la verticale. Correction
-                // lente près du niveau uniquement, si la norme est proche de g.
-                let [r, t, _] = self.attitude.angles();
-                let [x, y, z] = m.accel;
-                let confiance = self.correction_us != Some(m.imu_us)
-                    && r * r + t * t < 0.08 * 0.08
-                    && (9.3 * 9.3..10.3 * 10.3).contains(&(x * x + y * y + z * z))
-                    && z > 9.;
+                // A held measurement must not count twice.
+                let fresh = self.correction_us != Some(m.imu_us);
                 self.correction_us = Some(m.imu_us);
-                self.attitude.integrer(
+                self.attitude.update(
                     self.somme.map(|x| x * (1. / self.fenetre_us as f32)),
-                    m.accel,
+                    fresh.then_some(m.accel),
                     dt,
-                    if confiance { dt / (30. + dt) } else { 0. },
                 )?;
                 self.fenetre_us = 0;
                 self.somme = [0.; 3];
             }
+        } else {
+            self.fenetre_us = 0;
+            self.somme = [0.; 3];
         }
         let angles = self.attitude.angles();
+        g = self.attitude.unbias(g);
         let moteurs = if let Some(r) = d.request {
             self.pid.control(
                 r.axes,

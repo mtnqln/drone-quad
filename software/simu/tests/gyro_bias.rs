@@ -13,7 +13,12 @@ const RATES: [u32; 2] = [400, 8000];
 
 /// Hover at 2 m, no vibration, almost no noise, so the bias is the only cause of error.
 fn hover(p: &'static ParamsDrone, seconds: u64, bias: f64) -> Essai {
-    let mut e = Essai::new(p, Etat::stationnaire(p, 2.0, [0.0; 3]), seconds * 1_000_000, 1);
+    let mut e = Essai::new(
+        p,
+        Etat::stationnaire(p, 2.0, [0.0; 3]),
+        seconds * 1_000_000,
+        1,
+    );
     e.capteurs.amplitude_gyro = 0.0;
     e.capteurs.amplitude_accel = 0.0;
     e.capteurs.bruit_gyro = 1e-5;
@@ -44,12 +49,16 @@ fn sticks_released_for_one_minute() {
         for hz in RATES {
             let b = fly(&hover(p, 60, 0.01), hz, &Pilote::new(p, Some(2.0)));
             assert!(b.inclinaison_max.to_degrees() < 2.5, "{b:?}");
-            assert!(b.fin.cos_inclinaison() > 0.1_f64.to_radians().cos(), "{b:?}");
+            assert!(
+                b.fin.cos_inclinaison() > 0.1_f64.to_radians().cos(),
+                "{b:?}"
+            );
         }
     }
 }
 
-/// Long held sticks on each axis, with a turn, while the bias is still being learned.
+/// Long held sticks on each axis, with a turn. The first hold starts at 3 s, when the bias is
+/// only partly known: this sets the largest error.
 #[test]
 fn bias_with_held_sticks() {
     for p in TOUS {
@@ -70,7 +79,35 @@ fn bias_with_held_sticks() {
             let b = fly(&hover(p, 60, 0.01), hz, &pilot);
             assert!(b.erreur_angle_max.to_degrees() < 2.5, "{b:?}");
             assert!(b.inclinaison_max < 0.35, "{b:?}");
-            assert!(b.fin.cos_inclinaison() > 0.5_f64.to_radians().cos(), "{b:?}");
+            assert!(
+                b.fin.cos_inclinaison() > 0.5_f64.to_radians().cos(),
+                "{b:?}"
+            );
+        }
+    }
+}
+
+/// The drag is an assumption, so the estimate must accept half or twice the expected value,
+/// and a drone that starts in a 5 m/s wind. A long held tilt with a wrong drag stays the
+/// weak point: the error is large there, but it stops growing and vanishes at the end.
+#[test]
+fn wrong_drag_and_wind() {
+    for p in TOUS {
+        for (drag, wind) in [(0.5, 0.0), (2.0, 0.0), (1.0, 5.0)] {
+            let mut e = hover(p, 60, if wind == 0.0 { 0.01 } else { 0.0 });
+            e.physique.trainee *= drag;
+            e.physique.vent = [wind, 0.0, 0.0];
+            let mut pilot = Pilote::new(p, Some(2.0));
+            let b = fly(&e, 400, &pilot);
+            assert!(b.erreur_angle_max.to_degrees() < 3.0, "{b:?}");
+            pilot.manoeuvres[0] = Some(Manoeuvre {
+                debut_us: 5_000_000,
+                fin_us: 25_000_000,
+                axes: [0.3, 0.0, 0.0],
+            });
+            let b = fly(&e, 400, &pilot);
+            assert!(b.erreur_angle_max.to_degrees() < 14.0, "{b:?}");
+            assert!(b.fin.cos_inclinaison() > 1_f64.to_radians().cos(), "{b:?}");
         }
     }
 }

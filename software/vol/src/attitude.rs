@@ -51,7 +51,8 @@ fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
 
 // Transformation inverse des vitesses du corps en dérivées des angles ZYX.
 // La représentation devient singulière à la verticale, hors domaine de pilotage.
-fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<[f32; 3]> {
+// Renvoie aussi les composantes x et y de la verticale en repère corps.
+fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<([f32; 3], [f32; 2])> {
     let trig = |a: f32| {
         let mut a = if a.abs() > PI { a % TAU } else { a };
         if a.abs() > PI {
@@ -66,7 +67,7 @@ fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<[f32; 3]> {
         return None;
     }
     let lacet = (sr * q + cr * w) / ct;
-    Some([p + st * lacet, cr * q - sr * w, lacet])
+    Some(([p + st * lacet, cr * q - sr * w, lacet], [-st, sr * ct]))
 }
 
 pub struct EstimateurAttitude {
@@ -108,27 +109,33 @@ impl EstimateurAttitude {
             return None;
         }
         let gain = self.alpha.map_or_else(|| dt / (self.tau + dt), |a| 1. - a);
-        self.integrer(gyro, accel, dt, gain)
+        self.propager(gyro, dt)?;
+        let [x, y, z] = accel;
+        const G: f32 = 9.81; // GRAVITE_M_S2 de software/specs.py
+        let norm2 = x * x + y * y + z * z;
+        // Arrondi des composantes puis du carré au seuil de 0,5 g.
+        let low = ((0.5 * G) * (0.5 * G)).next_down().next_down();
+        if (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
+            let [r, t, _] = self.angles;
+            self.corriger([
+                gain * (atan2(y, z) - r),
+                gain * (atan2(-x, hypot(y, z)) - t),
+            ]);
+        }
+        Some(self.angles)
     }
-    pub(crate) fn integrer(
-        &mut self,
-        gyro: [f32; 3],
-        accel: [f32; 3],
-        dt: f32,
-        gain: f32,
-    ) -> Option<[f32; 3]> {
+
+    /// Gyro only. Gives the x and y parts of the upward unit vector in body axes, at mid step.
+    /// The state does not change on error.
+    pub(crate) fn propager(&mut self, gyro: [f32; 3], dt: f32) -> Option<[f32; 2]> {
         let mut next = self.angles;
         let mut residual = self.residual;
         // Point milieu pour tenir compte de la rotation des axes pendant le pas.
-        let vitesse = if gyro[1] == 0. && gyro[2] == 0. {
-            gyro
-        } else {
-            let debut = derivee(next, gyro)?;
-            derivee(
-                core::array::from_fn(|i| next[i] + debut[i] * (dt * 0.5)),
-                gyro,
-            )?
-        };
+        let (debut, _) = derivee(next, gyro)?;
+        let (vitesse, haut) = derivee(
+            core::array::from_fn(|i| next[i] + debut[i] * (dt * 0.5)),
+            gyro,
+        )?;
         for ((angle, error), rate) in next.iter_mut().zip(&mut residual).zip(vitesse) {
             add(angle, error, rate * dt);
         }
@@ -143,22 +150,15 @@ impl EstimateurAttitude {
                 next[2] += TAU;
             }
         }
-        let [x, y, z] = accel;
-        const G: f32 = 9.81; // GRAVITE_M_S2 de software/specs.py
-        let norm2 = x * x + y * y + z * z;
-        // Arrondi des composantes puis du carré au seuil de 0,5 g.
-        let low = ((0.5 * G) * (0.5 * G)).next_down().next_down();
-        if gain > 0. && (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
-            for (i, measure) in [atan2(y, z), atan2(-x, hypot(y, z))]
-                .into_iter()
-                .enumerate()
-            {
-                let correction = gain * (measure - next[i]);
-                add(&mut next[i], &mut residual[i], correction);
-            }
-        }
         self.residual = residual;
         self.angles = next;
-        Some(next)
+        Some(haut)
+    }
+
+    /// Small finite corrections of roll and pitch, in rad.
+    pub(crate) fn corriger(&mut self, corrections: [f32; 2]) {
+        for (i, c) in corrections.into_iter().enumerate() {
+            add(&mut self.angles[i], &mut self.residual[i], c);
+        }
     }
 }

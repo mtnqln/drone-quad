@@ -91,6 +91,7 @@ impl<const F: u32> Noyau<F> {
         Vol::initialiser(Profil {
             gaz_descente: (p.commande_equilibre() * fraction) as f32,
             angles: angles.map(|x| x as f32),
+            drag: (p.trainee_lineaire_n_s_m / p.masse_totale_kg) as f32,
             frequence: p.filtre_coupe_bande_hz as f32,
             bande: bande_regime(p, F),
         })
