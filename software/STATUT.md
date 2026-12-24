@@ -1,7 +1,11 @@
 # Statut software
 
-**Fait** — Le contrôleur Rust pilote le modèle virtuel du grand drone. Filtrage, estimation d'attitude, PID, mixeur Quad-X, supervision radio/IMU et priorité pilote sont comparés au Python avec `./software/drone backtest`. Lecteurs passifs i‑BUS et DShot testés séparément. Suite complète via `./software/drone test`.
+**Fait** — Simulation, rejeu Rust/Python et banc de filtrage pour les deux
+drones. Lancer `./software/drone test` pour tout vérifier.
 
-**En cours** — Demandes 0004 et 0006 pour la carte, l'IMU et les ESC. Demande 0007 pour les fréquences du châssis. Estimation d'attitude encore sur hôte. Aucun portage matériel validé.
+**En cours** — Carte, IMU et ESC à confirmer pour le grand (demandes 0004
+et 0006). Pour le petit, le modèle suppose un corps central à l’échelle
+et une carte ESC centrale. La poussée et le régime restent estimés.
 
-**Prochaine étape** — Rejouer des traces enregistrées avec la version et les réglages du firmware de référence, puis valider le profil propre à chaque modèle. Mesurer mémoire et temps de calcul sur la cible une fois identifiée.
+**Prochaine étape** — Confirmer le matériel et les bus, mesurer les vibrations
+et la charge de calcul, puis rejouer les traces. Aucun portage matériel validé.

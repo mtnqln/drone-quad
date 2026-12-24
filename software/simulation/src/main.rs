@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use controle::{Fault, Frame, Loop};
+use controle::{notch::RpmNotch, Fault, Frame, Loop};
 use std::process::ExitCode;
 
 // Dernière trame radio à 1000 ms, les autres pannes démarrent à 1001 ms.
@@ -11,7 +11,12 @@ const FAULTS: [(Fault, u64); 5] = [
     (Fault::Rpm, 1001),
 ];
 
-fn run(gain: f32, hz: Option<f32>, fault: Option<Fault>) -> Result<f32, (Fault, u64)> {
+fn run(
+    band: [f32; 2],
+    gain: f32,
+    hz: Option<f32>,
+    fault: Option<Fault>,
+) -> Result<f32, (Fault, u64)> {
     let mut control = Loop::default();
     let mut rates = [0.0; 3];
     let mut peak = 0.0_f32;
@@ -41,7 +46,7 @@ fn run(gain: f32, hz: Option<f32>, fault: Option<Fault>) -> Result<f32, (Fault, 
                 None => {}
             }
         }
-        let torque = control.step(f).map_err(|why| (why, t))?;
+        let torque = control.step_in_band(f, band).map_err(|why| (why, t))?;
         for i in 0..3 {
             rates[i] += 0.001 * (gain * torque[i] - rates[i]);
             if t % 4000 >= 3500 {
@@ -53,12 +58,22 @@ fn run(gain: f32, hz: Option<f32>, fault: Option<Fault>) -> Result<f32, (Fault, 
 }
 
 fn main() -> ExitCode {
+    let args = std::env::args()
+        .skip(1)
+        .map(|s| s.parse::<f32>())
+        .collect::<Result<Vec<_>, _>>();
+    let (freq, band) = match args.as_deref() {
+        Ok([]) => (70., RpmNotch::DEFAULT_HZ),
+        Ok([hz]) => (*hz, RpmNotch::DEFAULT_HZ),
+        Ok([hz, low, high]) => (*hz, [*low, *high]),
+        _ => return ExitCode::FAILURE,
+    };
     println!("Banc virtuel · 3 axes · aucun matériel connecté par ce programme");
     for (name, hz) in [
         ("Inversion des consignes", None),
-        ("Vibrations à 70 Hz", Some(70.)),
+        (&format!("Vibrations à {freq} Hz"), Some(freq)),
     ] {
-        match run(10., hz, None) {
+        match run(band, 10., hz, None) {
             Ok(err) if err < 0.01 => {
                 println!("✓ {name}   erreur maximale après stabilisation {err:.6} rad/s")
             }
@@ -76,7 +91,7 @@ fn main() -> ExitCode {
             Fault::Radio => "Perte radio",
             Fault::Rpm => "Perte de régime moteur",
         };
-        let result = run(10., Some(70.), Some(cause));
+        let result = run(band, 10., Some(freq), Some(cause));
         if result != Err((cause, tick)) {
             eprintln!("Détection incorrecte pour {label} ({result:?})");
             return ExitCode::FAILURE;
@@ -97,7 +112,7 @@ mod tests {
     fn balayage_des_gains_du_modele_et_regimes() {
         for gain in [6., 8., 10., 12., 14.] {
             for hz in 63..=80 {
-                let err = run(gain, Some(hz as f32), None).unwrap();
+                let err = run(RpmNotch::DEFAULT_HZ, gain, Some(hz as f32), None).unwrap();
                 assert!(err < 0.01, "gain={gain}, Hz={hz}, erreur={err}");
             }
         }
@@ -106,8 +121,14 @@ mod tests {
     #[test]
     fn detection_exacte_et_reproductible() {
         for (cause, tick) in FAULTS {
-            assert_eq!(run(10., Some(70.), Some(cause)), Err((cause, tick)));
+            assert_eq!(
+                run(RpmNotch::DEFAULT_HZ, 10., Some(70.), Some(cause)),
+                Err((cause, tick))
+            );
         }
-        assert_eq!(run(10., None, None), run(10., None, None));
+        assert_eq!(
+            run(RpmNotch::DEFAULT_HZ, 10., None, None),
+            run(RpmNotch::DEFAULT_HZ, 10., None, None)
+        );
     }
 }

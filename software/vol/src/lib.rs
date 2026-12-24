@@ -43,17 +43,21 @@ pub struct Loop {
 impl Loop {
     /// Couple normalisé par axe. Le premier défaut termine définitivement cet essai.
     pub fn step(&mut self, f: Frame) -> Result<[f32; 3], Fault> {
+        self.step_in_band(f, RpmNotch::DEFAULT_HZ)
+    }
+
+    pub fn step_in_band(&mut self, f: Frame, band_hz: [f32; 2]) -> Result<[f32; 3], Fault> {
         if let Some(reason) = self.fault {
             return Err(reason);
         }
-        let result = self.advance(f);
+        let result = self.advance(f, band_hz);
         if let Err(reason) = result {
             self.fault = Some(reason);
         }
         result
     }
 
-    fn advance(&mut self, f: Frame) -> Result<[f32; 3], Fault> {
+    fn advance(&mut self, f: Frame, band_hz: [f32; 2]) -> Result<[f32; 3], Fault> {
         if let Some((tick, radio, target, filtered)) = self.previous {
             if tick.checked_add(1) != Some(f.tick_ms) {
                 return Err(Fault::Clock);
@@ -80,7 +84,9 @@ impl Loop {
                 return Err(Fault::Rpm);
             }
             for (filter, sample) in self.filters.iter_mut().zip(&mut gyro) {
-                *sample = filter.update(*sample, rpm).ok_or(Fault::Rpm)?;
+                *sample = filter
+                    .update_in_band(*sample, rpm, band_hz)
+                    .ok_or(Fault::Rpm)?;
             }
         }
         self.previous = Some((f.tick_ms, f.radio_ms, f.target, f.rpm.is_some()));

@@ -4,13 +4,25 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|backtest|test]"
+    echo "Usage : ./software/drone [demo|backtest|test] [grand-drone|petit-drone]"
     echo "  demo       sept essais Rust rapides (par défaut)"
     echo "  backtest   comparer le pilotage Rust au Python sur le drone virtuel"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
 }
-if [ "$#" -gt 1 ]; then usage >&2; exit 2; fi
+if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 mode=${1-demo}
+drones=${2-grand-drone}
+case "$mode" in
+    grand-drone|petit-drone)
+        [ "$#" -eq 1 ] || exit 2
+        drones=$mode
+        mode=demo ;;
+esac
+case "$drones" in
+    grand-drone|petit-drone) ;;
+    *) usage >&2; exit 2 ;;
+esac
+if [ "$mode" = test ] && [ "$#" -eq 1 ]; then drones="grand-drone petit-drone"; fi
 case "$mode" in
     -h|--help) usage; exit 0 ;;
     demo|backtest|test) ;;
@@ -20,14 +32,19 @@ if ! command -v cargo >/dev/null; then
     echo "Cargo introuvable. Utiliser une chaîne Rust locale au projet." >&2
     exit 1
 fi
-if [ "$mode" != demo ]; then
+if [ "$mode" != demo ] || [ "$drones" = petit-drone ]; then
     if ! python3 -B -c 'import yaml' 2>/dev/null; then
         echo "Python 3 et PyYAML requis. Activer le .venv du projet et vérifier outils/requirements.txt." >&2
         exit 1
     fi
+fi
+if [ "$mode" != demo ]; then
     echo "Simulation virtuelle · comparaison Rust et Python en cours…"
     cargo build --quiet --frozen --release --bin replay
-    (cd .. && python3 -B -m software.simulation.backtest)
+    for drone in $drones; do
+        echo "$drone"
+        (cd .. && python3 -B -m software.simulation.backtest "$drone")
+    done
     if [ "$mode" = backtest ]; then exit 0; fi
     echo "Vérification des modules et des interfaces…"
     cargo test --quiet --frozen --workspace
@@ -36,8 +53,16 @@ if [ "$mode" != demo ]; then
         python3 -B outils/spec.py check
         python3 -B -m unittest discover -s software
         python3 -B -m unittest discover -s software/simulation
-        python3 -B -m software.simulation.scenarios
+        for drone in $drones; do
+            echo "$drone"
+            python3 -B -m software.simulation.scenarios "$drone"
+        done
     )
 fi
-cargo run --quiet --frozen --release -p simulation
+for drone in $drones; do
+    echo "$drone"
+    args=""
+    if [ "$drone" = petit-drone ]; then args=$(python3 -B specs.py "$drone"); fi
+    cargo run --quiet --frozen --release -p simulation -- $args
+done
 if [ "$mode" = demo ]; then echo "Pour tout vérifier, lancer ./software/drone test"; fi

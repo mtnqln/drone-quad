@@ -1,0 +1,6 @@
+# Hypothèse de simulation, cylindre du modèle historique à l'échelle de l'empattement
+corps_a_echelle: true
+# Carte centrale 4 en 1 supposée dans petit-drone/electronique.esc.masse_totale
+position_esc_sur_bras: 0
+# Variations synthétiques relatives au premier mode pour le rejeu à 400 Hz
+facteurs_essai: [0.85, 0.95, 1, 1.05, 1.15]

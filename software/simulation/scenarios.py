@@ -23,7 +23,7 @@ from software.contrats import (
     TrameRadio,
     TypePanne,
 )
-from software.specs import GRAVITE_M_S2, ModeleSpecs, charger_specs
+from software.specs import GRAVITE_M_S2, ModeleSpecs, charger_specs, drone_cli
 
 from software.simulation.capteurs import (
     ConfigCapteurs,
@@ -361,7 +361,7 @@ def executer_scenarios_physique(specs: ModeleSpecs | None = None) -> list[Result
         )
     )
 
-    # 5. Vibration structurale 68 Hz détectée par FFT
+    # 5. Vibration structurale détectée par FFT
     gx_signal = [g[0] for g in j_hover.gyros_rad_s]
     f_pic, snr_pic = _pic_spectral_hz(gx_signal, fs_hz=1.0 / dt)
     ecart_freq = abs(f_pic - sp.premier_mode_vibration_hz)
@@ -488,7 +488,7 @@ def executer_scenarios_physique(specs: ModeleSpecs | None = None) -> list[Result
 
 
 def _executer_cli() -> int:
-    resultats = executer_scenarios_physique()
+    resultats = executer_scenarios_physique(charger_specs(drone_cli()))
     tous_ok = True
     print(f"{'Scénario':<30} {'Graine':>6} {'Statut':>8}  Observations clés")
     print("-" * 80)

@@ -8,7 +8,7 @@ from software.contrats import ConsigneIA, CommandeMoteurs, EtatDrone, EtatSecuri
 from software.simulation.capteurs import ConfigCapteurs, InjecteurPannes, PanneProgrammee
 from software.simulation.modele import poussee_equilibre_norm
 from software.simulation.scenarios import simuler_boucle_fermee
-from software.specs import charger_specs
+from software.specs import charger_specs, drone_cli
 from software.vol.controleur import ControleurVol
 
 DT = 1 / 400
@@ -103,14 +103,15 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
 
 
 def main():
-    specs = charger_specs()
-    cases = [(seed, hz, None, False) for seed in (201, 202, 203) for hz in (63, 68, 70, 77, 80)]
-    cases.extend((210+i, 68, fault, recover) for i, (fault, recover) in enumerate([
+    specs = charger_specs(drone_cli())
+    mode = specs.premier_mode_vibration_hz
+    cases = [(seed, hz, None, False) for seed in (201, 202, 203) for hz in specs.frequences_rejeu_hz]
+    cases.extend((210+i, mode, fault, recover) for i, (fault, recover) in enumerate([
         (TypePanne.PERTE_RADIO, False), (TypePanne.PERTE_RADIO, True),
         (TypePanne.RADIO_INVALIDE, True), (TypePanne.GYRO_FIGE, False),
         (TypePanne.GYRO_PIC, False), (TypePanne.GYRO_INVALIDE, False),
         (TypePanne.ACCEL_INVALIDE, False)]))
-    cases.append((220, 68, None, False, True))
+    cases.append((220, mode, None, False, True))
     total, peak = 0, 0.
     for case in cases:
         try:
