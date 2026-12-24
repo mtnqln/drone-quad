@@ -27,3 +27,5 @@ et un accéléromètre. Aucune IA embarquée en V1. En simulation, l’IA propos
 des consignes et le pilote garde la priorité. Aucun matériel validé pour le vol.
 
 Le [port IA](port/README.md) reçoit les commandes d'une future IA, dans n'importe quel langage.
+
+The [drivers](drivers/README.md) read the radio and the sensor, arm, and write the motor frames. Tested on PC only.

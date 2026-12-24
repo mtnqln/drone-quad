@@ -80,6 +80,16 @@ fn header_inside_data() {
 }
 
 #[test]
+fn only_full_frames_count_as_rejected() {
+    let (mut d, mut t) = (Decoder::default(), 0);
+    send(&mut d, &mut t, &[0x20, 0x55].repeat(40));
+    assert_eq!(d.rejected(), 0, "no header");
+    send(&mut d, &mut t, &ibus_frame([0; 14])[..31]);
+    send(&mut d, &mut t, &[0]);
+    assert_eq!(d.rejected(), 1);
+}
+
+#[test]
 fn silence_drops_a_partial_frame() {
     let good = ibus_frame([1500; 14]);
     for (pause, read) in [(SILENCE_US - 88, 1), (SILENCE_US - 87, 0)] {

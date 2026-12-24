@@ -9,6 +9,7 @@ use drivers::{
     radio::{Link, Mapping, Radio},
 };
 use simu::{
+    aide::{Aide, Genre},
     boucle::Essai,
     campagne::{observer, Bilan},
     controleur::{bande_regime, Consigne, Controleur, Mesures, Mode, Noyau, Sortie},
@@ -90,7 +91,7 @@ impl<const F: u32> Chain<F> {
             if t % 10_000 == 0 {
                 c.send(t, [1500, 1500, 1000, 1500, 1000, 1000]);
             }
-            let (words, _) = c.loop_once(t, [0.; 3], [0., 0., 9.81], None);
+            let (words, _) = c.loop_once(t, [0.; 3], [0., 0., 9.81], None, None);
             assert_eq!(words, [0; 4], "no motor on the ground");
         }
         assert_eq!((c.state, c.imu_fault), (State::Disarmed, None));
@@ -116,6 +117,7 @@ impl<const F: u32> Chain<F> {
         gyro: [f64; 3],
         accel: [f64; 3],
         rpm: Option<f32>,
+        assist: Option<guard::Request>,
     ) -> ([u16; 4], controle::Sortie) {
         while self.wire.front().is_some_and(|(date, _)| *date <= t) {
             let (_, b) = self.wire.pop_front().unwrap();
@@ -146,7 +148,7 @@ impl<const F: u32> Chain<F> {
             self.chip.raw[3] = 32767;
         }
         self.chip.sample();
-        let out = self.flight.tick(&mut self.chip, t, rpm, None);
+        let out = self.flight.tick(&mut self.chip, t, rpm, assist);
         self.state = out.state;
         self.imu_fault = out.imu;
         let words = out.frames.map(|f| {
@@ -166,7 +168,7 @@ fn telemetry(rpm: f64) -> u32 {
 }
 
 impl<const F: u32> Controleur for Chain<F> {
-    fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, _: Option<Consigne>) -> Sortie {
+    fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie {
         let t = m.temps_us + GROUND_US;
         if let Some(c) = radio {
             let date = m.temps_us - c.age_us as u64;
@@ -187,9 +189,10 @@ impl<const F: u32> Controleur for Chain<F> {
                 } else {
                     2000
                 };
+                let assist = if m.aide_demandee { 2000 } else { 1000 };
                 let [x, y, z] = c.axes;
                 let sticks = [stick(x, 0.5), stick(y, 0.5), throttle, stick(-z, 2.)];
-                self.send(t, [sticks[0], sticks[1], sticks[2], sticks[3], arm, 1000]);
+                self.send(t, [sticks[0], sticks[1], sticks[2], sticks[3], arm, assist]);
             }
         }
         let rpm = m.regime.filter(|r| *r > 500.).and_then(|r| {
@@ -197,7 +200,13 @@ impl<const F: u32> Controleur for Chain<F> {
             assert!(matches!(answer, Telemetry::Period(_)));
             answer.rpm(POLES)
         });
-        let (words, kernel) = self.loop_once(t, m.gyro, m.accel, rpm);
+        let assist = aide.map(|a| guard::Request {
+            age_us: a.age_us,
+            enabled: a.active,
+            axes: a.axes.map(|v| v as f32),
+            throttle: a.gaz as f32,
+        });
+        let (words, kernel) = self.loop_once(t, m.gyro, m.accel, rpm, assist);
         self.followed += u32::from(kernel.regime_suivi);
         let off = words == [0; 4];
         if self.stopped_us.is_some() {
@@ -387,4 +396,20 @@ fn switch_off<const F: u32>(p: &'static ParamsDrone) {
 #[test]
 fn the_switch_stops_the_motors_at_once() {
     everywhere!(switch_off);
+}
+
+fn assistance<const F: u32>(p: &'static ParamsDrone) {
+    let (e, mut pilot) = trial(p, 4);
+    for (window, followed) in [(Some((2_000_000, 3_000_000)), true), (None, false)] {
+        pilot.aide_us = window;
+        let mut c = Chain::<F>::new(p, Faults::default());
+        let aide = Aide::new(p, Genre::Stationnaire { altitude: 3.0 });
+        let b = observer(&e, F, &mut c, &pilot, Some(aide)).unwrap();
+        assert_eq!((b.aide_suivie, c.state), (followed, State::Armed));
+        assert!(b.impact.is_none());
+    }
+}
+#[test]
+fn the_assist_needs_its_switch() {
+    everywhere!(assistance);
 }
