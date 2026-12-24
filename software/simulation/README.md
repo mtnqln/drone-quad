@@ -61,6 +61,7 @@ proviennent du témoin Python.
   angle. Exception documentée pour le pic persistant de 80 rad/s.
   Le Python intègre la mesure après l'arrêt. Le Rust doit garder la dernière
   attitude valide et les sorties doivent rester nulles.
-- Sur la configuration testée, 19 040 pas et écart maximal observé de
-  1,23e-7 par sortie. Les mêmes mesures alimentent les deux contrôleurs.
+- Sur 19 040 pas par drone, les écarts maximaux observés sont de
+  1,17e-7 par sortie et 1,73e-17 rad par angle pour le grand drone,
+  1,14e-7 et 1,39e-17 rad pour le petit. Les mesures sont communes.
   Deux trajectoires autonomes ou des journaux réels restent à comparer.

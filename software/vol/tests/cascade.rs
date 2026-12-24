@@ -61,3 +61,21 @@ fn grid_mix() {
         }
     }
 }
+
+#[test]
+fn yaw_integral_limits_and_low_throttle_reset() {
+    for sign in [-1., 1.] {
+        let mut pid = Cascade::default();
+        let mut step = |yaw, gas| pid.step([0., 0., yaw], [0.; 2], [0.; 3], gas, 0.02);
+        for _ in 0..100 {
+            step(sign, 0.08).unwrap();
+        }
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(step(bad, 0.5), None);
+            assert_eq!(step(0., bad), None);
+        }
+        assert_eq!(step(0., 0.5), mix(0.5, [0., 0., sign * 0.05 * 0.2]));
+        assert_eq!(step(sign, 0.079), mix(0.079, [0., 0., sign * 0.25]));
+        assert_eq!(step(0., 0.5), Some([0.5; 4]));
+    }
+}

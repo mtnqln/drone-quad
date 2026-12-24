@@ -161,3 +161,30 @@ fn trames_incoherentes_et_debordement() {
         Err(Fault::Clock)
     );
 }
+
+#[test]
+fn invalid_bands_and_change_of_drone() {
+    let mut f = Frame {
+        rpm: Some((100, 4200.)),
+        gyro: [1.; 3],
+        ..frame()
+    };
+    for band in [
+        [0., 90.],
+        [70., 70.],
+        [60., 500.],
+        [f32::NAN, 90.],
+        [60., f32::INFINITY],
+    ] {
+        assert_eq!(Loop::default().step_in_band(f, band), Err(Fault::Rpm));
+    }
+    let mut c = Loop::default();
+    c.step(f).unwrap();
+    // Bande synthétique distincte pour le second drone.
+    let band = [190., 210.];
+    f.tick_ms += 1;
+    f.gyro_ms += 1;
+    f.rpm = Some((101, 12000.));
+    assert_eq!(c.step_in_band(f, band), Err(Fault::Rpm));
+    assert!(Loop::default().step_in_band(f, band).is_ok());
+}

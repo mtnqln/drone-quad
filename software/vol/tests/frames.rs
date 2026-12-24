@@ -37,3 +37,37 @@ fn exhaust_dshot_words() {
         }
     }
 }
+
+#[test]
+fn distinct_channels_in_wire_order() {
+    let mut data = [0u8; 33];
+    data[..2].copy_from_slice(&[32, 64]);
+    let channels = core::array::from_fn(|i| 315 * i as u16);
+    for (bytes, value) in data[2..30].as_chunks_mut::<2>().0.iter_mut().zip(channels) {
+        bytes.copy_from_slice(&value.to_le_bytes());
+    }
+    let sum = data[..30].iter().copied().map(u16::from).sum::<u16>();
+    data[30..32].copy_from_slice(&(!sum).to_le_bytes());
+    assert_eq!(ibus_ia6b(&data[..32]), Some(channels));
+    assert_eq!(ibus_ia6b(&data), None);
+}
+
+#[test]
+fn dshot_wire_length_and_single_bit_errors() {
+    use controle::frames::dshot_bytes;
+    for inverted in [false, true] {
+        let word = if inverted { 0xfff0_u16 } else { 0xffff };
+        let bytes = word.to_be_bytes();
+        assert_eq!(dshot_bytes(&bytes, inverted), Some((2047, true)));
+        for size in 0..2 {
+            assert_eq!(dshot_bytes(&bytes[..size], inverted), None);
+        }
+        assert_eq!(dshot_bytes(&[0; 3], inverted), None);
+        for bit in 0..16 {
+            assert_eq!(
+                dshot_bytes(&(word ^ (1 << bit)).to_be_bytes(), inverted),
+                None
+            );
+        }
+    }
+}

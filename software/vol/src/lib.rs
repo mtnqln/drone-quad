@@ -1,6 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 //! Banc numérique uniquement. Aucun pilote, armement ou signal moteur.
+pub mod attitude;
 pub mod cascade;
 pub mod frames;
 pub mod guard;
@@ -34,7 +35,8 @@ pub enum Fault {
 
 #[derive(Default)]
 pub struct Loop {
-    previous: Option<(u64, u64, [f32; 3], bool)>,
+    previous: Option<(u64, u64, [f32; 3])>,
+    band: Option<[f32; 2]>,
     fault: Option<Fault>,
     rate: RateController,
     filters: [RpmNotch; 3],
@@ -58,14 +60,14 @@ impl Loop {
     }
 
     fn advance(&mut self, f: Frame, band_hz: [f32; 2]) -> Result<[f32; 3], Fault> {
-        if let Some((tick, radio, target, filtered)) = self.previous {
+        if let Some((tick, radio, target)) = self.previous {
             if tick.checked_add(1) != Some(f.tick_ms) {
                 return Err(Fault::Clock);
             }
             if f.radio_ms < radio || (f.radio_ms == radio && target != f.target) {
                 return Err(Fault::Radio);
             }
-            if filtered != f.rpm.is_some() {
+            if self.band != f.rpm.map(|_| band_hz) {
                 return Err(Fault::Rpm);
             }
         }
@@ -89,7 +91,8 @@ impl Loop {
                     .ok_or(Fault::Rpm)?;
             }
         }
-        self.previous = Some((f.tick_ms, f.radio_ms, f.target, f.rpm.is_some()));
+        self.previous = Some((f.tick_ms, f.radio_ms, f.target));
+        self.band = f.rpm.map(|_| band_hz);
         self.rate.update(f.target, gyro, 0.001).ok_or(Fault::Signal)
     }
 }

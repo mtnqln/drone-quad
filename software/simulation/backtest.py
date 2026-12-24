@@ -25,7 +25,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
     faults = () if fault is None else (
         PanneProgrammee(fault, 0.4, 0.6 if recovery else None, amplitude=80.),
     )
-    worst = 0.
+    worst = worst_angle = 0.
     previous_angles = tilt
 
     def radio(t):
@@ -34,7 +34,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
                           pulse * 0.05, -pulse * 0.03, pulse * 0.15)
 
     def step(tx, imu, state, t):
-        nonlocal worst, previous_angles
+        nonlocal worst, worst_angle, previous_angles
         aid = None
         if assistance and t >= 0.1:
             # Consigne active, reprise pilote, péremption, NaN puis récupération.
@@ -71,8 +71,10 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
         # Ici un pic persistant doit laisser l'estimateur Rust intact.
         rejected = fault == TypePanne.GYRO_PIC and t >= 0.4
         oracle = previous_angles if rejected else ref.estimateur.attitude_rad
-        if not all(abs(a-b) <= 1e-8 for a, b in zip(angles, oracle)):
+        angle_errors = [abs(a-b) for a, b in zip(angles, oracle)]
+        if not all(e <= 1e-8 for e in angle_errors):
             raise ValueError(f"Écart d'attitude à {t} s")
+        worst_angle = max(worst_angle, *angle_errors)
         previous_angles = angles
         worst = max(worst, *errors)
         return CommandeMoteurs(t, motors, mode, response[8], expected.pannes_actives)
@@ -99,7 +101,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
         raise ValueError("Défaut inertiel non verrouillé")
     if log.poussee_max_observee_N > specs.poussee_max_chassis_N:
         raise ValueError("Limite du modèle dépassée")
-    return len(modes), worst
+    return len(modes), worst, worst_angle
 
 
 def main():
@@ -112,15 +114,16 @@ def main():
         (TypePanne.GYRO_PIC, False), (TypePanne.GYRO_INVALIDE, False),
         (TypePanne.ACCEL_INVALIDE, False)]))
     cases.append((220, mode, None, False, True))
-    total, peak = 0, 0.
+    total, peak, angle_peak = 0, 0., 0.
     for case in cases:
         try:
-            steps, delta = run(specs, *case)
+            steps, delta, angle_delta = run(specs, *case)
         except (OSError, ValueError) as exc:
             sys.exit(f"Échec du rejeu {case} — {exc}")
         total += steps
         peak = max(peak, delta)
-    print(f"✓ {len(cases)} scénarios 6-DOF · {total} pas comparés · écart maximal de mixage {peak:.3g}")
+        angle_peak = max(angle_peak, angle_delta)
+    print(f"✓ {len(cases)} scénarios 6-DOF · {total} pas comparés · écart maximal de mixage {peak:.3g} · attitude {angle_peak:.3g} rad")
 
 
 if __name__ == "__main__":

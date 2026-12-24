@@ -17,7 +17,8 @@ les dimensions et les vibrations. Les profils [grand](grand-drone/profil.yaml)
 et [petit](petit-drone/profil.yaml) précisent les hypothèses d’inertie et les
 essais. Les délais radio et IA restent communs.
 
-Le rejeu à 400 Hz compare les commandes Rust et Python sur les mêmes mesures.
+Le rejeu à 400 Hz compare à chaque pas les trois angles et les commandes
+des deux contrôleurs Rust et Python sur les mêmes mesures.
 Le coupe-bande vise le premier mode du châssis. Pour le petit, ce mode est
 à 45 Hz. Le banc Rust séparé à 1 kHz teste le suivi du régime synthétique
 dans la plage estimée de 180 à 220 Hz.
