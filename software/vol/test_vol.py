@@ -160,6 +160,8 @@ class TestFiltres(unittest.TestCase):
         self.assertAlmostEqual(filtre.freq_centrale_hz, 120.0, places=6)
         with self.assertRaises(ValueError):
             filtre.regler_frequence(float("nan"))
+        with self.assertRaises(ValueError):
+            FiltreCoupeBandeDynamique(float("nan"), self.fs_hz)
 
 
 class TestSuperviseurSecurite(unittest.TestCase):

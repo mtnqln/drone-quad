@@ -102,6 +102,7 @@ class FiltreCoupeBandeDynamique(FiltreCoupeBande):
             raise ValueError("freq_min_hz doit être strictement inférieure à freq_max_hz")
         self._freq_min_hz = float(freq_min_hz)
         self._freq_max_hz = float(freq_max_hz)
+        _valider_frequence(freq_initiale_hz, "freq_initiale_hz")
         f_init = max(self._freq_min_hz, min(self._freq_max_hz, float(freq_initiale_hz)))
         super().__init__(f_init, freq_echantillonnage_hz, facteur_q=facteur_q)
 

@@ -31,7 +31,7 @@ Toutes les valeurs matérielles et physiques (fréquence coupe-bande 68 Hz, géo
 
 | Module | Rôle | Symboles exportés |
 |---|---|---|
-| `filtres.py` | Filtrage temps réel du gyroscope (biquad coupe-bande sur le 1er mode châssis + passe-bas PT1) | `FiltreCoupeBande`, `FiltrePasseBas`, `FiltreGyro3Axes` |
+| `filtres.py` | Filtrage temps réel du gyroscope (coupe-bande fixe + coupe-bande dynamique suivant le régime moteur + passe-bas PT1) | `FiltreCoupeBande`, `FiltreCoupeBandeDynamique`, `FiltrePasseBas`, `FiltreGyro3Axes` |
 | `securite.py` | Machine à états de sécurité (`DESARME`, `ARME`, `FAILSAFE_DESCENTE`, `FAILSAFE_COUPURE`, `ARRET_URGENCE`), détection pannes radio/IMU et supervision IA | `ConfigSecurite`, `DecisionSecurite`, `SuperviseurSecurite` |
 | `controleur.py` | Estimateur d'attitude complémentaire (repère corps FLU), boucle PID cascade angle -> vitesse angulaire, mixeur Quad-X (`MOTEURS_QUAD_X`), bornage DShot `[0, 1]` et télémétrie IA | `GainsPID`, `EstimateurAttitude`, `ControleurVol` |
 
