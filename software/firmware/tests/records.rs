@@ -1,8 +1,9 @@
+mod common;
+use common::ready;
 use drivers::icm42688::Sample;
 use firmware::{records::Recorder, Supervisor, PERIOD};
 use flight_log::Block;
 
-#[derive(Default)]
 struct Flight {
     fc: Supervisor,
     log: Recorder,
@@ -39,7 +40,11 @@ impl Flight {
     }
 
     fn start() -> Self {
-        let mut f = Self::default();
+        let mut f = Self {
+            fc: Supervisor::new(ready()),
+            log: Recorder::default(),
+            now: 0,
+        };
         for _ in 0..9000 {
             f.tick(false, 1000);
         }

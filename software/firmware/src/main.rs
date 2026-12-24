@@ -8,8 +8,12 @@ mod flight {
     use super::hw;
 
     use cortex_m_rt::entry;
-    use drivers::icm42688::{Config, Fault, Icm42688, Rotation};
-    use firmware::{board::ROTATION, *};
+    use drivers::icm42688::{Config, Fault, Icm42688};
+    use firmware::{
+        console::{Console, RESTART},
+        sectors::Sectors,
+        setup, *,
+    };
     #[entry]
     fn main() -> ! {
         run();
@@ -17,12 +21,16 @@ mod flight {
     }
     fn run() -> Option<()> {
         hw::init()?;
-        let mut imu = Icm42688::new(Config::new(HZ, Rotation::new(ROTATION)?)?);
+        let mut store = Sectors::new(hw::sectors::Chip);
+        let mut console = Console::load(&mut store);
+        let settings = console.setup()?;
+        hw::publish_arming(setup::code(settings.arming));
+        let mut imu = Icm42688::new(Config::new(HZ, settings.rotation)?);
         let mut bus = hw::Spi::default();
         #[cfg(not(feature = "motor-test"))]
-        let mut controller = Supervisor::default();
+        let mut controller = Supervisor::new(settings);
         #[cfg(feature = "motor-test")]
-        let mut controller = motor_test::MotorTest::new()?;
+        let mut controller = motor_test::MotorTest::new(settings)?;
         let mut adc = hw::Adc::default();
         let mut frames = Frames::default();
         let mut clock = Time::default();
@@ -140,6 +148,20 @@ mod flight {
             }
             if elapsed != 0 && out.watchdog(timely, missed, end - now) {
                 hw::feed();
+            }
+            #[cfg(not(feature = "motor-test"))]
+            let armed = controller.armed();
+            #[cfg(feature = "motor-test")]
+            let armed = controller.running();
+            if let Some(answer) = console.poll(armed, hw::text::receive, &mut store) {
+                hw::text::send(answer);
+                if store.used() {
+                    hw::text::send(RESTART);
+                    // Pads are low and the watchdog is slow. Start again with the saved settings.
+                    hw::restart();
+                }
+                controller.set_arming(console.arming());
+                hw::publish_arming(setup::code(controller.arming()));
             }
         }
     }

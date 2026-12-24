@@ -31,6 +31,7 @@ impl fmt::Display for Start {
     }
 }
 
+#[derive(Clone)]
 pub struct Settings {
     values: Values,
     confirmed: bool,

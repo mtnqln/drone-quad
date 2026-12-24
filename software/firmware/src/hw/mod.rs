@@ -5,6 +5,8 @@ use stm32f4::stm32f405 as chip;
 #[cfg(not(feature = "motor-test"))]
 pub mod flash;
 mod inputs;
+pub mod sectors;
+pub mod text;
 pub use inputs::{lost, receive, start_rx, Adc, Spi};
 #[cfg(feature = "motors")]
 pub mod output;
@@ -111,24 +113,48 @@ pub fn shorten_watchdog() -> Option<()> {
     WD.write(8, WATCHDOG_RELOAD);
     WD.wait(12, 3, 0, 100_000)
 }
+/// Only before an erase. A restart brings the short limit back.
+fn lengthen_watchdog() -> Option<()> {
+    feed();
+    WD.write(0, 0x5555);
+    WD.write(4, SAVE_DIVIDER);
+    WD.write(8, SAVE_RELOAD);
+    WD.wait(12, 3, 0, 1_000_000)?;
+    feed();
+    (WD.read(4) & 7 == SAVE_DIVIDER && WD.read(8) & 0xfff == SAVE_RELOAD).then_some(())
+}
+pub fn restart() -> ! {
+    cortex_m::peripheral::SCB::sys_reset()
+}
 pub fn feed() {
     WD.write(0, 0xaaaa)
 }
 // Debugger snapshots. Only main writes, no Rust readers.
-static mut STATS: [u32; 9] = [0; 9];
+static mut STATS: [u32; 10] = [0; 10];
 pub fn publish(load: &Load, raw: [u16; 2], fifo: u32, dropped: u32, log_state: u32) {
     unsafe {
-        core::ptr::addr_of_mut!(STATS).write_volatile([
-            load.max,
-            load.mean,
-            raw[0].into(),
-            raw[1].into(),
-            0,
-            lost(),
-            fifo,
-            dropped,
-            log_state,
-        ])
+        core::ptr::addr_of_mut!(STATS)
+            .cast::<[u32; 9]>()
+            .write_volatile([
+                load.max,
+                load.mean,
+                raw[0].into(),
+                raw[1].into(),
+                0,
+                lost(),
+                fifo,
+                dropped,
+                log_state,
+            ])
+    }
+}
+/// Written only when it changes, never in flight.
+pub fn publish_arming(code: u32) {
+    unsafe {
+        core::ptr::addr_of_mut!(STATS)
+            .cast::<u32>()
+            .add(9)
+            .write_volatile(code)
     }
 }
 pub fn overrun() {

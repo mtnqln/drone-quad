@@ -58,3 +58,6 @@ also wins over a failsafe throttle, and confirms the tilt limit on the bench.
 **Issue 88, both drones** — A frozen AI can no longer hold a low throttle: after 0.2 s without a change, the pilot
 flies if the stick is higher ([rule](vol/README.md#frozen-ai)). `simu gusts 2000` went from 46 failures to 0.
 Next, an AI that keeps changing a low throttle still needs an altitude sensor or the pilot.
+
+**Issue 91, both drones** — The firmware reads its [settings](firmware/README.md#settings) from two sectors of the internal flash and refuses arming until they are confirmed and saved.
+PC tests with a fake flash only. Next, write the USB text port: without it no image can arm. Then check a save on the board.

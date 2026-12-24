@@ -1,4 +1,6 @@
 #![cfg(feature = "motor-test")]
+mod common;
+use common::ready;
 use drivers::icm42688::{Sample, MAX_AGE_US};
 use firmware::{board::*, link::command, motor_test::*, *};
 
@@ -24,7 +26,7 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         Self {
-            test: MotorTest::new().unwrap(),
+            test: MotorTest::new(ready()).unwrap(),
             now: 0,
         }
     }

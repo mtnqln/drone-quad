@@ -1,4 +1,6 @@
 //! Independent review (issue 66). Each test proved a defect that is now fixed.
+mod common;
+use common::ready;
 use drivers::icm42688::Sample;
 use firmware::*;
 
@@ -21,7 +23,7 @@ impl Bench {
     /// Level on the ground, armed at zero throttle.
     fn armed() -> Self {
         let mut b = Self {
-            board: Supervisor::default(),
+            board: Supervisor::new(ready()),
             now: 0,
         };
         for _ in 0..9000 {

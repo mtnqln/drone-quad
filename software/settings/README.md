@@ -1,7 +1,7 @@
 # Settings
 
 The few settings of our own flight firmware ([decision 0006](../../partage/decisions/0006-own-flight-firmware.md)), their storage and their text commands.
-No standard library, no allocation, no `unsafe`. **Tested on a PC only. The firmware does not use this crate yet.**
+No standard library, no allocation, no `unsafe`. **Tested on a PC only.** The [firmware](../firmware/README.md#settings) uses it, without a text port yet.
 
 ## The 14 settings
 
@@ -44,9 +44,9 @@ Two flash slots, each with version, length, counter, values and CRC-32 (40 bytes
 | One good, one damaged or unfinished | the good one, maybe older | confirm and save first |
 | Both blank, both damaged, or unknown version | defaults | confirm and save first |
 
-## Left for the board part
+## For the board code
 
-- Refuse arming when `arming_allowed()` is an error, and rebuild the radio, sensor and motor output from the new values before the next arming.
-- Implement `Flash` on two free sectors. An erase can stop the processor longer than the watchdog accepts: measure it.
+- The [firmware](../firmware/README.md#settings) refuses arming while `arming_allowed()` is an error, and restarts after a save.
+- It refuses `reversed` in `motor_directions`: it has no ESC command for that.
 - Drop a text line that is too long. Never cut it: `50` could become `5`.
 - No software check can see a wrong radio direction, motor output, motor direction or sensor position that is possible but false. Check them on the bench without propellers.

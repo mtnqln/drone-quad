@@ -2,6 +2,7 @@
 
 **No board tests. Only a human may flash. Remove all propellers before first power.**
 Each image is made for one drone. Its settings come from the simulation. Do not fly it.
+**No image can arm yet:** arming needs saved [settings](#settings), and the USB text port is not written.
 
 With Rust 1.98.1, the thumbv7em-none-eabihf target and cached crates, run
 `./software/drone firmware petit-drone` from the root (or `grand-drone`, or nothing for both).
@@ -21,7 +22,7 @@ with the interfaces by a test.
 3. Each motor turns alone for 1 s at 6 % power, after 2 s of rest: rear right, front right, rear left, front left.
 4. Seen from above, rear right and front left turn clockwise, the two others counter-clockwise. Write down what you see.
 5. To stop: switch off. It also stops if you raise the throttle, lose the radio (0.1 s without news), the sensor fails, or after 12 s. Switch off then on to start again.
-6. Wrong order or direction? Unplug the battery, correct the wiring or the ESC setting, and test again. Do not fly.
+6. Wrong order? Correct the `motor_outputs` setting. Wrong direction? Unplug the battery and swap two of the three motor wires. Test again. Do not fly.
 
 The power and times are assumptions, named in [motor_test.rs](src/motor_test.rs). This image has no flight kernel and no flight log.
 
@@ -122,12 +123,41 @@ Stop logging after 16 pending calls per chunk, 80 busy replies for a
 program or 4800 for startup or erase. These limits count service calls.
 STATS[8] gives 0 disabled, 1 scanning, 2 ready or writing, 3 bus error,
 4 identity, 5 timeout, 6 refused, 7 verify, 8 full or 9 armed during erase.
+STATS[9] gives the settings: 0 arming allowed, 1 not confirmed, 2 not saved, 3 reversed motor.
 
 `Flash::request_erase` is for a future USB command. Drain the queue first.
 Only request while disarmed. Arming stops further commands. A sector erase
 already sent may finish. Verify each erased sector. Check DMA routes, CS
 timing, power cuts and worst-case cycle cost including flush on the bench.
 No hardware timing or flash behavior has been verified.
+
+## Settings
+
+The [settings crate](../settings/README.md) gives the radio channels, tilt and yaw limits, sensor position and motor outputs,
+read once at power up. All images, motor test included, refuse arming until the settings are confirmed and saved.
+Empty or damaged memory gives the defaults, and no arming. After a refusal, turn the switch off then on.
+
+- `motor_directions` accepts only `normal`: the ESC commands to reverse a motor do not exist here. Swap two motor wires instead.
+- **Place:** sectors 10 and 11, 128 KiB each, the end of the 1 MiB flash. [memory.x](memory.x) gives the image the first 768 KiB
+  only, so a larger one does not link. The 16 KiB sectors erase faster, but they are in the middle of the image.
+  A full chip erase also erases the settings.
+- **Save:** the code runs from the same flash, so an erase stops the processor for 1 to 2 s. Only while disarmed.
+  The pads go low, the watchdog goes to 5.5–15.4 s, then the older sector is erased, written, checked and locked.
+  Nothing feeds the watchdog, so an endless erase ends in a reset.
+- **Then the board always restarts,** also after a failed save. This is the simplest safe way: no time gap for the loop,
+  and radio, sensor, rest check and short watchdog start as at power up. Changes that were not saved are lost.
+  A save in the first 0.1 s after a flight can lose the end of the log.
+- **Text:** `Console::line` takes one complete line and returns the answer. `Console::poll` builds lines from bytes, 128 at most.
+  A longer line is dropped, never cut. Text received while armed is dropped without an answer, so it costs nothing in flight.
+  A long answer such as `list` can miss a slot on the ground: the rest check then starts again.
+
+PC tests use a fake flash: a power cut at each access, worn or protected sector, endless erase, stale cache.
+*Not verified*, from memory of RM0090 and the datasheet: sector map, unlock keys, erase times (2 s at most with 32-bit
+access and 2.7–3.6 V), cache reset, stall while busy, watchdog reload time. Register bits agree with the `stm32f4` crate.
+
+**What remains:** the USB driver, in [hw/text.rs](src/hw/text.rs). `receive` gives one byte or `None` without waiting.
+`send` waits, with a limit, until the answer has left, because a restart may follow. The 48 MHz USB clock and the pins are not set up.
+On the board, measure the erase time, the pad levels during a save and the restart.
 
 ## First bench checks, all hardware settings not verified
 
