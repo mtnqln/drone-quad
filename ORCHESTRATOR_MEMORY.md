@@ -32,6 +32,8 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 ## Decisions already made by the user
 - Everything stays inside the project folder, no global installation.
 - Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
+- The software aims to replace Betaflight: safe, fast, simple to use (decision 0006).
+- PRs of #32, #33 and #72 may be merged once tested, although they change shared tools.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured.
 - Two free helpers for easy, guided tasks, also from the other agents: DeepSeek (`opencode`), use it a lot, and Mistral 5 Nano (`vibe`), burn its small quota first. Rules in `ORCHESTRATOR.md`.
 - Gemini: alternate between Helium, cheaper, by default, and Neon for harder tasks.
