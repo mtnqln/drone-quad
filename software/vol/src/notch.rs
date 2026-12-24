@@ -41,6 +41,9 @@ impl RpmNotch {
         // Moyenne du signal direct et d'un passe-tout en treillis normalisé.
         // Deux réflexions préservent l'énergie signal + état même quand le
         // régime varie. Le couple (0,96 ; 0,28) de norme 1 fixe la largeur.
+        self.apply(sample, (cos, sin))
+    }
+    pub(crate) fn apply(&mut self, sample: f32, (cos, sin): (f32, f32)) -> Option<f32> {
         let allpass = 0.96 * sample + 0.28 * self.outer;
         let forward = 0.28 * sample - 0.96 * self.outer;
         self.outer = -cos * forward + sin * self.inner;
@@ -69,8 +72,8 @@ pub(crate) fn cos_sin(angle: f32) -> (f32, f32) {
         angle
     };
     let z = angle * angle;
-    let cos = 1.0 + z * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z / 40320.0)));
-    let sin = angle * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 - z / 5040.0)));
+    let cos = 1.0 + z * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40320.0))));
+    let sin = angle * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 - z * (1.0 / 5040.0))));
 
     let (cos, sin) = if swap { (sin, cos) } else { (cos, sin) };
     let cos = if negative { -cos } else { cos };

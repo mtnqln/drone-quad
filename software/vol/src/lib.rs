@@ -1,6 +1,14 @@
 #![no_std]
 #![forbid(unsafe_code)]
 //! Banc numérique uniquement. Aucun pilote, armement ou signal moteur.
+//! Vol::<8000>::initialiser(profil) valide les angles initiaux (rad), le filtre fixe
+//! et la bande facultative de régime (Hz). Cadences admises en Hz : 400, 1000, 2000, 4000, 8000.
+//! Appeler pas(mesures, radio, aide) à chaque top. Les deux consignes sont des
+//! Option<guard::Request> (âges en µs, axes en rad, rad, rad/s et gaz de 0 à 1).
+//! Sortie contient quatre commandes normalisées, le mode, la source et les estimations.
+//! Une rupture de cadence arrête les moteurs et impose une nouvelle initialisation.
+//! Une mesure de régime absente ou hors bande saute le filtre de régime, sans arrêter le vol.
+//! Une trame radio incohérente compte comme une perte radio : descente, puis coupure après 3 s.
 pub mod attitude;
 pub mod cascade;
 pub mod frames;
@@ -35,12 +43,14 @@ pub enum Fault {
 }
 
 #[derive(Default)]
+/// Adaptateur des essais historiques de couple à 1 kHz. Il garde le PI et
+/// le délai de 50 ms du banc, sans produire de commandes moteur.
 pub struct Loop {
-    previous: Option<(u64, u64, [f32; 3])>,
+    previous: Option<(u64, [f32; 3])>,
     band: Option<[f32; 2]>,
     fault: Option<Fault>,
     rate: RateController,
-    filters: [RpmNotch; 3],
+    capteurs: Acquisition,
 }
 
 impl Loop {
@@ -61,10 +71,8 @@ impl Loop {
     }
 
     fn advance(&mut self, f: Frame, band_hz: [f32; 2]) -> Result<[f32; 3], Fault> {
-        if let Some((tick, radio, target)) = self.previous {
-            if tick.checked_add(1) != Some(f.tick_ms) {
-                return Err(Fault::Clock);
-            }
+        self.capteurs.top(f.tick_ms, 1)?;
+        if let Some((radio, target)) = self.previous {
             if f.radio_ms < radio || (f.radio_ms == radio && target != f.target) {
                 return Err(Fault::Radio);
             }
@@ -82,18 +90,70 @@ impl Loop {
         if gyro.iter().any(|v| !(-32.0..=32.0).contains(v)) {
             return Err(Fault::Signal);
         }
-        if let Some((stamp, rpm)) = f.rpm {
-            if stamp != f.tick_ms {
-                return Err(Fault::Rpm);
-            }
-            for (filter, sample) in self.filters.iter_mut().zip(&mut gyro) {
-                *sample = filter
-                    .update_in_band(*sample, rpm, band_hz)
-                    .ok_or(Fault::Rpm)?;
-            }
-        }
-        self.previous = Some((f.tick_ms, f.radio_ms, f.target));
+        self.capteurs
+            .filtrer::<1000>(&mut gyro, f.tick_ms, f.rpm, f.rpm.map(|_| band_hz))?;
+        self.previous = Some((f.radio_ms, f.target));
         self.band = f.rpm.map(|_| band_hz);
         self.rate.update(f.target, gyro, 0.001).ok_or(Fault::Signal)
     }
 }
+
+#[derive(Default)]
+struct Acquisition {
+    precedent: Option<u64>,
+    axes: [RpmNotch; 3],
+    dernier: f32,
+    rotation: (f32, f32),
+}
+impl Acquisition {
+    fn top(&mut self, t: u64, periode: u64) -> Result<(), Fault> {
+        if self
+            .precedent
+            .is_some_and(|p| t.checked_sub(p) != Some(periode))
+        {
+            return Err(Fault::Clock);
+        }
+        self.precedent = Some(t);
+        Ok(())
+    }
+    fn filtrer<const F: u32>(
+        &mut self,
+        g: &mut [f32; 3],
+        t: u64,
+        mesure: Option<(u64, f32)>,
+        bande: Option<[f32; 2]>,
+    ) -> Result<(), Fault> {
+        match (bande, mesure) {
+            (Some(b), Some((stamp, r))) if stamp == t => {
+                self.update::<F>(g, r, b).ok_or(Fault::Rpm)
+            }
+            (None, None) => Ok(()),
+            _ => Err(Fault::Rpm),
+        }
+    }
+
+    fn update<const F: u32>(
+        &mut self,
+        g: &mut [f32; 3],
+        rpm: f32,
+        [min, max]: [f32; 2],
+    ) -> Option<()> {
+        if !(0. < min
+            && min < max
+            && max < F as f32 * 0.5
+            && (min * 60. ..=max * 60.).contains(&rpm))
+        {
+            return None;
+        }
+        if rpm != self.dernier {
+            self.rotation = notch::cos_sin(rpm * (core::f32::consts::TAU / (60. * F as f32)));
+            self.dernier = rpm;
+        }
+        for (a, x) in self.axes.iter_mut().zip(g) {
+            *x = a.apply(*x, self.rotation)?;
+        }
+        Some(())
+    }
+}
+mod vol;
+pub use vol::*;

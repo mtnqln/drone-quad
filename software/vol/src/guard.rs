@@ -43,6 +43,10 @@ pub struct Input {
 }
 
 impl Input {
+    pub(crate) fn radio_valide(&self) -> Option<Request> {
+        self.radio
+            .filter(|r| r.fresh(500_000) && (0.0..=1.0).contains(&r.throttle))
+    }
     pub fn valid_imu(&self) -> bool {
         self.gyro.iter().all(|x| x.abs() <= 35.) && self.accel.iter().all(|x| x.abs() <= 160.)
     }
@@ -58,7 +62,7 @@ pub struct Decision {
 pub struct Guard {
     mode: Mode,
     previous: Option<[f32; 3]>,
-    repeats: u8,
+    repeats: u16,
     lost_ticks: u32,
 }
 
@@ -76,11 +80,16 @@ impl Guard {
     }
     /// Chaque appel représente exactement un pas simulé.
     pub fn step(&mut self, input: Input) -> Decision {
+        self.at::<HZ>(input, input.radio_valide(), input.valid_imu())
+    }
+    pub(crate) fn at<const F: u32>(
+        &mut self,
+        input: Input,
+        radio: Option<Request>,
+        imu_valide: bool,
+    ) -> Decision {
         use Mode::*;
-        let radio = input
-            .radio
-            .filter(|r| r.fresh(500_000) && (0.0..=1.0).contains(&r.throttle));
-        if !input.valid_imu() {
+        if !imu_valide {
             return self.inactive(if self.mode == Idle { Idle } else { Stop });
         }
         if radio.is_some_and(|r| !r.enabled) {
@@ -94,16 +103,17 @@ impl Guard {
             return self.inactive(Idle);
         }
         self.repeats = if self.previous == Some(input.gyro) {
-            self.repeats + 1
+            self.repeats.saturating_add(1)
         } else {
             1
         };
         self.previous = Some(input.gyro);
-        if self.repeats >= 20 {
+        // 50 ms de mesures identiques, soit 20 pas à 400 Hz comme vol/securite.py.
+        if u32::from(self.repeats) >= F / 20 {
             return self.inactive(Stop);
         }
         let Some(pilot) = radio else {
-            if self.lost_ticks >= 3 * HZ {
+            if self.lost_ticks >= 3 * F {
                 return self.inactive(Cut);
             }
             self.lost_ticks += 1;
