@@ -8,7 +8,7 @@ Deux drones quadricoptères imprimés en 3D, avec un logiciel de vol en Rust.
 | Usage | extérieur, caméra et modules lourds | intérieur, hélices protégées |
 | Taille, hélices | 440 mm, 10 pouces | 260 mm, 5 pouces |
 | Châssis | 4 bras vissés, 375 g | un seul bloc, 171 g avec protections |
-| Pièces à acheter | [environ 292 €](electronique/grand-drone/ACHATS.md) | [environ 130 € sans les moteurs](electronique/petit-drone/ACHATS.md) |
+| Pièces à acheter | [environ 292 €](electronique/grand-drone/ACHATS.md) | [environ 167 ou 197 € selon les moteurs](electronique/petit-drone/ACHATS.md) |
 | Imprimer et monter | [guide](chassis/grand-drone/README.md) | [guide](chassis/petit-drone/README.md) |
 
 Le prix du grand comprend la radio, le chargeur et les accessoires de sécurité, qui servent aux deux.

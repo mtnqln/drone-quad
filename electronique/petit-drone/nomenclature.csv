@@ -1,5 +1,5 @@
 repere,quantite,besoin,modele,prix_unitaire_eur,lien,date_prix,statut,remarque
-moteur,4,"2205 vers 2300 KV, M3 16 × 19 mm",,,,,a_choisir,
+moteur,4,"2205 vers 2300 KV, M3 16 × 19 mm",,,,,a_choisir,"RS2205 (29,36 €) ou Velox V2306 (63,60 €), voir ACHATS.md"
 controleur_vol,1,Contrôleur et ESC 4 en 1,GEPRC TAKER F405 BLS 50A,79.90,https://www.drone-fpv-racer.com/stack-taker-f405-bls-50a-geprc-11814.html,2026-12-24,propose,
 helice,16,"4 jeux de 4, référence à confirmer",DALPROP T5040,0.52,https://www.fpv-fly.fr/quadcopter/helices/dalprop-5045-v2-bn.html,2026-12-24,propose,
 batterie,1,"75 × 34 × 22 mm, 105 g",VPLP014FXT 3S 1300 mAh 30C XT60,26.30,https://breizh-modelisme.com/products/batterie-lipo-3s-11-1v-1300mah-30c-connecteur-xt60-75x34x22mm-vplp014fxt,2026-12-24,propose,
