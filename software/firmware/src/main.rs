@@ -12,6 +12,7 @@ mod flight {
     use firmware::{
         console::{Console, RESTART},
         sectors::Sectors,
+        serial::{self, Text},
         setup, *,
     };
     #[entry]
@@ -21,6 +22,8 @@ mod flight {
     }
     fn run() -> Option<()> {
         hw::init()?;
+        let mut usb = hw::text::Usb::new()?;
+        let mut text = Text::new();
         let mut store = Sectors::new(hw::sectors::Chip);
         let mut console = Console::load(&mut store);
         let settings = console.setup()?;
@@ -153,10 +156,12 @@ mod flight {
             let armed = controller.armed();
             #[cfg(feature = "motor-test")]
             let armed = controller.running();
-            if let Some(answer) = console.poll(armed, hw::text::receive, &mut store) {
-                hw::text::send(answer);
+            let time_left =
+                serial::can_serve_slot(timely, missed, hw::micros().wrapping_sub(now as u32));
+            if text.step(armed, time_left, &mut usb, &mut console, &mut store) {
                 if store.used() {
-                    hw::text::send(RESTART);
+                    text.queue(RESTART);
+                    text.finish(&mut usb, hw::micros);
                     // Pads are low and the watchdog is slow. Start again with the saved settings.
                     hw::restart();
                 }

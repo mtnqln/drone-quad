@@ -24,6 +24,9 @@ pub const PINS: [Pin; 11] = [
 pub const ADC: [(Pin, u32); 2] = [(PINS[9], 11), (PINS[10], 10)];
 pub const SPI_AF: u32 = 6;
 pub const RX_AF: u32 = 7;
+/// USB OTG FS DM (PA11) and DP (PA12), AF10. PA8 (SOF), PA9 (VBUS) and PA10 (ID) are motor pads.
+pub const USB_PINS: [Pin; 2] = [(0, 11), (0, 12)];
+pub const USB_AF: u32 = 10;
 pub const CLOCK_TIMER: u32 = 2;
 pub struct Bank {
     pub timer: u32,
@@ -68,6 +71,24 @@ pub const fn resources_ok() -> bool {
         }
         i += 1;
     }
+    let mut i = 0;
+    while i < USB_PINS.len() {
+        let mut j = 0;
+        while j < PINS.len() {
+            if USB_PINS[i].0 == PINS[j].0 && USB_PINS[i].1 == PINS[j].1 {
+                return false;
+            }
+            j += 1;
+        }
+        let mut k = 0;
+        while k < i {
+            if USB_PINS[i].0 == USB_PINS[k].0 && USB_PINS[i].1 == USB_PINS[k].1 {
+                return false;
+            }
+            k += 1;
+        }
+        i += 1;
+    }
     let [a, b] = BANKS;
     CLOCK_TIMER != a.timer
         && CLOCK_TIMER != b.timer
@@ -84,9 +105,13 @@ const _: () = assert!(resources_ok());
 pub const FLASH_PINS: Option<[Pin; 4]> = Some([(1, 13), (1, 14), (1, 15), (1, 12)]);
 
 pub fn flash_pins_ok(pins: [Pin; 4]) -> bool {
-    pins.iter()
-        .enumerate()
-        .all(|(i, pin)| pin.0 < 3 && pin.1 < 16 && !PINS.contains(pin) && !pins[..i].contains(pin))
+    pins.iter().enumerate().all(|(i, pin)| {
+        pin.0 < 3
+            && pin.1 < 16
+            && !PINS.contains(pin)
+            && !USB_PINS.contains(pin)
+            && !pins[..i].contains(pin)
+    })
 }
 
 /// Stream flags shifted to FE at bit zero. None means a failed transfer.
@@ -108,7 +133,11 @@ mod flash_tests {
     fn reject_shared_or_unavailable_pins() {
         let mut pins = [(0, 0), (0, 1), (0, 2), (0, 4)];
         assert!(flash_pins_ok(pins));
-        for pin in PINS.into_iter().chain([pins[0], (3, 0), (0, 16)]) {
+        for pin in PINS
+            .into_iter()
+            .chain(USB_PINS)
+            .chain([pins[0], (3, 0), (0, 16)])
+        {
             pins[3] = pin;
             assert!(!flash_pins_ok(pins));
         }

@@ -1,4 +1,4 @@
-//! Text commands: bytes in, one answer per line. The USB driver is not written yet.
+//! Text commands: bytes in, one answer per line. Driven over USB by `serial`.
 use crate::setup::{self, Refusal, Setup};
 use core::fmt::{self, Write};
 use drivers::arming::State;
@@ -71,6 +71,13 @@ impl Console {
         setup::arming(&self.settings)
     }
 
+    /// Drops an unfinished line, e.g. when the USB port closes.
+    pub fn clear_line(&mut self) {
+        self.len = 0;
+        self.too_long = false;
+        self.skip = false;
+    }
+
     /// Runs one complete line. `save` erases a sector: see `sectors`.
     pub fn line(&mut self, line: &[u8], armed: bool, flash: &mut impl Flash) -> &str {
         let state = if armed { State::Armed } else { State::Disarmed };
@@ -79,7 +86,19 @@ impl Console {
         let mut next = self.settings.clone();
         self.answer.len = 0;
         let mut result = next.run(line, state, flash, &mut self.answer);
-        if directions(&next).contains(&true) && directions(&next) != directions(&self.settings) {
+        if self
+            .answer
+            .text()
+            .starts_with("Error: The memory did not save")
+        {
+            self.answer.len = 0;
+            result = writeln!(
+                self.answer,
+                "Error: The memory did not save the settings. Unsaved changes are lost. After restart, check list, redo changes, confirm and save. If it fails again, do not fly."
+            );
+        } else if directions(&next).contains(&true)
+            && directions(&next) != directions(&self.settings)
+        {
             self.answer.len = 0;
             result = writeln!(
                 self.answer,

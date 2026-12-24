@@ -4,7 +4,7 @@
 - **Remove all propellers.** **Unplug the battery.** Connect USB only.
 - **A human only** may flash or power the board.
 - **Never tested on this board.** Every hardware detail below is *not verified* on silicon.
-- **No image can arm motors yet:** arming needs saved settings, and the USB text port is not written ([README.md](README.md)).
+- **The board refuses to arm until you confirm and save the settings over USB** ([README.md](README.md#connect-over-usb-never-tested-on-a-board)). After that, the `-motors` and `-motor-test` images can turn motors: follow [BENCH.md](BENCH.md).
 
 Goal: put our Rust firmware on the [GEPRC TAKER F405 BLS 50A](https://www.geprc.com/product/geprc-taker-f405-bls-50a-stack/) (`GEPRCF405` pin map: [config.h](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h)), and keep a backup so you can go back.
 
@@ -50,7 +50,7 @@ From [memory.x](memory.x) and [src/board.rs](src/board.rs) (sector map *not veri
 
 5. **Check after flashing.**
    Unplug USB, wait 2 s, plug USB back in **without** holding `BOOT`.
-   - **Expected result:** board leaves DFU mode (no longer listed as `0483:df11`). No USB text port or documented LED blink code exists yet (*not verified*). To confirm `168 MHz`, `STATS`, and pin levels, a human must use a debugger/scope as described in [README.md](README.md#first-bench-checks-all-hardware-settings-not-verified). Motors cannot arm yet.
+   - **Expected result:** board leaves DFU mode (no longer listed as `0483:df11`). It then shows up as a USB serial port (*not verified* on a board). There is no LED code. To confirm `168 MHz`, `STATS`, and pin levels, a human must use a debugger/scope as described in [README.md](README.md#first-bench-checks-all-hardware-settings-not-verified). Motors cannot arm before the settings are saved.
 
 6. **Go back to the original firmware.**
    Repeat Step 1 (DFU mode), then write `backup-original.bin` to `0x08000000`:

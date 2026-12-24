@@ -3,7 +3,7 @@
 **No board tests. Only a human may flash. Remove all propellers before first power.** Steps: [FLASHING.md](FLASHING.md).
 Bench tests without propellers: [BENCH.md](BENCH.md).
 Each image is made for one drone. Its settings come from the simulation. Do not fly it.
-**No image can arm yet:** arming needs saved [settings](#settings), and the USB text port is not written.
+All images refuse arming until the [settings](#settings) are confirmed and saved over USB.
 
 With Rust 1.98.1, the thumbv7em-none-eabihf target and cached crates, run
 `./software/drone firmware petit-drone` from the root (or `grand-drone`, or nothing for both).
@@ -156,9 +156,24 @@ PC tests use a fake flash: a power cut at each access, worn or protected sector,
 *Not verified*, from memory of RM0090 and the datasheet: sector map, unlock keys, erase times (2 s at most with 32-bit
 access and 2.7–3.6 V), cache reset, stall while busy, watchdog reload time. Register bits agree with the `stm32f4` crate.
 
-**What remains:** the USB driver, in [hw/text.rs](src/hw/text.rs). `receive` gives one byte or `None` without waiting.
-`send` waits, with a limit, until the answer has left, because a restart may follow. The 48 MHz USB clock and the pins are not set up.
-On the board, measure the erase time, the pad levels during a save and the restart.
+### Connect over USB (never tested on a board)
+
+Remove all propellers, unplug the battery, and keep the drone disarmed. USB runs on OTG FS (PA11/PA12, 48 MHz) and disconnects while armed; it never arms or moves a motor.
+The board shows no prompt, does not echo what you type, sends LF-only lines, and needs DTR high (default in the tools below).
+
+1. Plug a **data** USB cable (charge-only cables do not work) and open the new serial port (any baud rate works):
+   - Linux: check `ls /dev/ttyACM*`, then run `picocom --imap lfcrlf --echo /dev/ttyACM0` (quit: `Ctrl-A` then `Ctrl-X`; if permission is denied, add your user to `dialout` or `uucp` and log in again).
+   - macOS: run `screen /dev/cu.usbmodem*` (quit: `Ctrl-A` then `K`, then `Y`).
+   - Windows: find the `COM` port in Device Manager, open PuTTY in **Serial** mode, and in *Terminal* turn on **Implicit CR in every LF** and **Local echo: Force on**.
+2. Type one command per line and press Enter (a blank Enter prints nothing; CR, LF and CR LF all work):
+   - `list` — print all 14 settings and whether arming is allowed.
+   - `read max_tilt` — show one setting, its **unit** and its allowed range. Always run `read NAME` before changing a value.
+   - `write max_tilt 40` — set `max_tilt` to `40` in units of `0.01 rad` (**0.40 rad ≈ 23 deg**, not 40 degrees). Use a comma to swap two channels in one line, e.g. `write roll 2 normal, pitch 1 normal`.
+   - `list`, then `confirm`, then `save` — review every line, confirm, and save to flash (takes 1–2 s).
+   - `reset` — restore defaults (you still need `list`, `confirm`, and `save`).
+3. After `save`, the board restarts and the USB port closes briefly. Open the port again and type `list`: it must end with `Confirmed and saved.`
+
+On the board, verify USB enumeration, the 48 MHz clock, PA8/PA9/PA10 levels, erase time and restart.
 
 ## First bench checks, all hardware settings not verified
 

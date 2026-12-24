@@ -59,8 +59,8 @@ also wins over a failsafe throttle, and confirms the tilt limit on the bench.
 flies if the stick is higher ([rule](vol/README.md#frozen-ai)). `simu gusts 2000` went from 46 failures to 0.
 Next, an AI that keeps changing a low throttle still needs an altitude sensor or the pilot.
 
-**Issue 91, both drones** — The firmware reads its [settings](firmware/README.md#settings) from two sectors of the internal flash and refuses arming until they are confirmed and saved.
-PC tests with a fake flash only. Next, write the USB text port: without it no image can arm. Then check a save on the board.
+**Issue 91, both drones** — The firmware reads its [settings](firmware/README.md#settings) from two sectors of the internal flash, serves them over USB OTG FS (PA11/PA12) while disarmed, and refuses arming until they are confirmed and saved.
+PC tests (fake flash and fake USB) and all six F405 builds pass. Next, verify USB enumeration, PA8/PA9/PA10 levels, erase time and restart on the board.
 
 **Issue 87, both drones** — The tilt error in gusts is smaller: 6 deg instead of 9 to 10 with a gyro bias of 0.01 rad/s, and
 1.9 deg after 3 s of rest on the ground with the motors off (simulation). Next, measure the real drag (#43) and the time on the board.

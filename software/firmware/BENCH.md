@@ -1,7 +1,7 @@
 # Bench procedure without propellers (issue 28)
 
 **Human only — never an agent.** **Remove all propellers** for every test. Run tests in order; stop at once if anything looks wrong.
-**Blocked by `#91` (impossible today):** tests **5–9** cannot run until the USB text port exists to confirm and save `settings` (`STATS[9] == 0`, `software/firmware/README.md`). Tests **1–4** need a multimeter, scope, or debugger (no USB text yet). `#27`, `#57`, `#74` are closed.
+Tests **5–9** first need the `settings` confirmed and saved over USB (`STATS[9] == 0`, [README](README.md#connect-over-usb-never-tested-on-a-board)). Tests **1–4** need a multimeter, scope, or debugger.
 Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/petit-drone/` (small).
 
 ## 1. Power
@@ -37,7 +37,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 ## 4. Failsafe
 | Item | Detail |
 |---|---|
-| Status | Possible now (USB + scope/reader; full firmware check waits `#91`) |
+| Status | Possible now (USB + scope/reader; full firmware check needs saved settings) |
 | Danger | No battery, no propellers. Skipping this can cause a flyaway later (`drivers/RADIO.md`). |
 | Steps | 1. With RX powered and TX on (`Link::Good`), switch **off** the TX. 2. Read CH3 pulse and `Link`. 3. Unplug `i-BUS` wire to test silence. 4. Power TX back on; confirm recovery. |
 | Expected | TX off sends CH3 `0–940 µs` → `Link::Failsafe` (`drivers/src/radio.rs`, *not verified*); `941–949 µs` = `OutOfRange`; silence triggers `0.5 s` timeout (`vol/src/guard.rs`; `software.yaml`). |
@@ -47,9 +47,9 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 ## 5. Arming
 | Item | Detail |
 |---|---|
-| Status | **Impossible today — blocked by `#91`** (needs saved `settings`, `STATS[9] == 0`) |
+| Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs saved `settings`, `STATS[9] == 0`) |
 | Danger | Keep ESC disconnected first, then use smoke stopper. Never arm with propellers (`drivers/src/arming.rs`). |
-| Steps | 1. Save confirmed settings via USB (`STATS[9] == 0`). 2. Try arming with CH5 on at boot, throttle `> 0.05`, CH6 on, tilt `> 0.4 rad`, radio `< 1 s`. 3. Arm level with low throttle, CH5 off→on. 4. Flip CH5 off (also with one out-of-range channel). |
+| Steps | 1. Battery unplugged: save the confirmed settings over USB (`STATS[9] == 0`). 2. Try arming with CH5 on at boot, throttle `> 0.05`, CH6 on, tilt `> 0.4 rad`, radio `< 1 s`. 3. Arm level with low throttle, CH5 off→on. 4. Flip CH5 off (also with one out-of-range channel). |
 | Expected | All invalid starts refused (`arming.rs`; `START_TILT = 0.4 rad` in `vol/src/vol.rs`; `LOW_THROTTLE = 0.05`, `RADIO_US = 1 s` in `guard.rs`/`arming.rs`). Valid start arms; CH5 off cuts at once. |
 | Stop | Flip CH5 off or unplug battery at once. Fail if any invalid case arms or CH5 off fails to cut. |
 | Interface | None (record pass/fail in `#28` and `software/STATUT.md`) |
@@ -57,7 +57,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 ## 6. One motor
 | Item | Detail |
 |---|---|
-| Status | **Impossible today — blocked by `#91`** (needs saved `settings`, `STATS[9] == 0`) |
+| Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs saved `settings`, `STATS[9] == 0`) |
 | Danger | Spinning shafts, loose wires. Clamp frame to table; keep hands and eyes clear (`firmware/README.md`). |
 | Steps | 1. Scope M1–M4 with ESC disconnected (low at reset, DShot300). 2. Flash `firmware-DRONE-motor-test`. 3. TX on, throttle down, CH5 off, wait 2 s, CH5 on. 4. Watch each motor turn 1 s after 2 s rest. |
 | Expected | `6 %` power (`firmware/src/motor_test.rs`, *not verified*); order: rear right, front right, rear left, front left; from above RR/FL CW, FR/RL CCW (`firmware/README.md`, *not verified*); stops on CH5 off, throttle up, `0.1 s` radio loss (`RADIO_AGE_US`, `arming.rs`), sensor fail, or `12 s`. |
@@ -67,7 +67,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 ## 7. Four motors
 | Item | Detail |
 |---|---|
-| Status | **Impossible today — blocked by `#91`** (needs saved `settings`, `STATS[9] == 0`) |
+| Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs saved `settings`, `STATS[9] == 0`) |
 | Danger | Four spinning shafts, high current. A clamped drone cannot correct its tilt, so the motors can speed up alone. Clamp frame level; start with smoke stopper (`electronique/WIRING.md`). |
 | Steps | 1. Flash `firmware-DRONE-motors`. 2. Arm at zero throttle; observe idle. 3. Raise throttle slightly (`< 5 s`); test CH5 off. 4. Repeat, one hand on the battery plug, and switch **off** TX. |
 | Expected | Armed zero throttle sends DShot `48` (slow spin allowed, `drivers/src/dshot.rs`); `4 kHz` cadence (`250 µs`), `65 µs` cutoff, `2625 µs` max gap (`firmware/README.md`, *not verified*); `14` poles (*not verified*, `board.rs`); CH5 off cuts at once. **TX off does not cut at once:** after `0.5 s` the motors go to the descent throttle (`gaz_descente`: about `26 %` large, `20 %` small), then stop after `3 s` (`software.yaml`, `vol/README.md`). |
@@ -77,7 +77,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 ## 8. Heat
 | Item | Detail |
 |---|---|
-| Status | **Impossible today — blocked by `#91`** (needs armed `firmware-DRONE-motors`) |
+| Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs armed `firmware-DRONE-motors`) |
 | Danger | Hot motors/ESC can burn skin or soften PLA+. Never touch spinning parts. |
 | Steps | 1. Clamp frame; run `firmware-DRONE-motors` at low throttle (e.g. `~10 %`, *not verified*) for 1–2 min. 2. Flip CH5 off and unplug battery. 3. Measure motor base, ESC, MCU, and 5 V regulator. |
 | Expected | Motor base `< 50 °C` (`chassis.yaml` and `petit-drone/chassis.yaml`, `temperature_max_embase`: PLA+ softens `55–60 °C`); ESC/MCU/BEC limits *not verified* (check part manuals). |
@@ -87,7 +87,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 ## 9. Vibrations
 | Item | Detail |
 |---|---|
-| Status | **Impossible today — blocked by `#91`** (needs armed `firmware-DRONE-motors`) |
+| Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs armed `firmware-DRONE-motors`) |
 | Danger | Spinning shafts, loosening screws. Re-check all bolts and clamp frame before starting. |
 | Steps | 1. Wait `2.2 s` for SPI2 flash ready (`STATS[8] == 2`, `EF 40 18`, `firmware/README.md`). 2. Log at `200 Hz` during gentle sweep (`5–20 %`, *not verified*). 3. Disarm, dump log, run `python3 software/ia/read_log.py LOG.bin OUT.csv`. 4. Plot FFT vs frame modes: at `200 Hz` only what is under `100 Hz` can be read, and faster vibrations show up at a false frequency. |
 | Expected | Large 1st mode `68 Hz` (`63–77 Hz`, `chassis.yaml`), hover `66–80 Hz` (hypothese). Small 1st mode `45 Hz`, modes `45–226 Hz`, hover `180–220 Hz` (`petit-drone/chassis.yaml`). No clipping (`±2000 deg/s`, `±16 g`, `icm42688.rs`). |
