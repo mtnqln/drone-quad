@@ -25,11 +25,10 @@ COMMON={
  'print':dict(cmd=[BENCH/'print/test_print.py'],limits=['print.min_wall_thickness'],after='gcode'),
  'strength':dict(cmd=[BENCH/'strength/test_strength.py'],limits=['strength.min_safety_factor','landing.design_load_factor','landing.min_survivable_drop_height','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass',
     'assembly.frame_screw_torque','assembly.motor_screw_torque']),
+ 'vibration':dict(cmd=[BENCH/'vibration/test_vibration.py'],limits=['vibration.min_mode_separation']),
 }
 # Tests still to write. The issue replaces its line here by a line in COMMON.
-PENDING={
- 'vibration':dict(issue='#98',limits=['vibration.min_mode_separation']),
-}
+PENDING={}
 
 def run(cmd,out,log,timeout,env):
     """Exit code, or a text that says why there is none. Kills the whole group after the timeout."""
