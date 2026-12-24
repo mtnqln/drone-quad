@@ -1,4 +1,5 @@
 """Contrat de la proposition V1, sans accès au matériel."""
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -69,3 +70,12 @@ class ArchitectureV1(unittest.TestCase):
         motif = specs("chassis")["carte"]["motif_controleur_vol"]
         for cle in ("unite", "valeur"):
             self.assertEqual(fixation[cle], motif[cle])
+
+class PrecisionNoyau(unittest.TestCase):
+    def test_sans_double(self):
+        # Le code intermédiaire inclut aussi les types inférés, hors cfg(test).
+        ir = subprocess.check_output([
+            "rustc", "--edition=2021", "--crate-type=lib", "--emit=llvm-ir",
+            "-o", "-", str(ROOT / "software/vol/src/lib.rs"),
+        ], text=True)
+        self.assertFalse(any("double" in line.split() for line in ir.splitlines()))

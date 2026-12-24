@@ -14,19 +14,19 @@ pub enum Mode {
 
 #[derive(Clone, Copy)]
 pub struct Request {
-    pub age: f64, // secondes
+    pub age_us: i64,
     pub enabled: bool,
-    pub axes: [f64; 3], // rad, rad, rad/s
-    pub throttle: f64,
+    pub axes: [f32; 3], // rad, rad, rad/s
+    pub throttle: f32,
 }
 
 impl Request {
-    fn fresh(&self, timeout: f64) -> bool {
-        (0.0..=timeout).contains(&self.age)
+    fn fresh(&self, timeout: i64) -> bool {
+        (0..=timeout).contains(&self.age_us)
             && self.throttle.is_finite()
             && self.axes.iter().all(|v| v.is_finite())
     }
-    fn bounded(mut self, angle: f64, yaw: f64) -> Self {
+    fn bounded(mut self, angle: f32, yaw: f32) -> Self {
         for (value, limit) in self.axes.iter_mut().zip([angle, angle, yaw]) {
             *value = value.clamp(-limit, limit);
         }
@@ -38,8 +38,14 @@ pub struct Input {
     pub radio: Option<Request>,
     pub assist: Option<Request>,
     pub assist_requested: bool,
-    pub gyro: [f64; 3],
-    pub accel: [f64; 3],
+    pub gyro: [f32; 3],
+    pub accel: [f32; 3],
+}
+
+impl Input {
+    pub fn valid_imu(&self) -> bool {
+        self.gyro.iter().all(|x| x.abs() <= 35.) && self.accel.iter().all(|x| x.abs() <= 160.)
+    }
 }
 
 pub struct Decision {
@@ -51,7 +57,7 @@ pub struct Decision {
 #[derive(Default)]
 pub struct Guard {
     mode: Mode,
-    previous: Option<[f64; 3]>,
+    previous: Option<[f32; 3]>,
     repeats: u8,
     lost_ticks: u32,
 }
@@ -73,10 +79,8 @@ impl Guard {
         use Mode::*;
         let radio = input
             .radio
-            .filter(|r| r.fresh(0.5) && (0.0..=1.0).contains(&r.throttle));
-        let valid = input.gyro.iter().all(|x| x.abs() <= 35.)
-            && input.accel.iter().all(|x| x.abs() <= 160.);
-        if !valid {
+            .filter(|r| r.fresh(500_000) && (0.0..=1.0).contains(&r.throttle));
+        if !input.valid_imu() {
             return self.inactive(if self.mode == Idle { Idle } else { Stop });
         }
         if radio.is_some_and(|r| !r.enabled) {
@@ -108,7 +112,7 @@ impl Guard {
                 mode: Descent,
                 assisted: false,
                 request: Some(Request {
-                    age: 0.,
+                    age_us: 0,
                     enabled: true,
                     axes: [0.; 3],
                     throttle: 0.25,
@@ -120,10 +124,9 @@ impl Guard {
         let [x, y, z] = pilot.axes;
         let neutral = x.abs() <= 0.04 && y.abs() <= 0.04 && z.abs() <= 0.08;
         // La première trame doit rester aux gaz bas, même si une aide est disponible.
-        if let Some(mut req) = input
-            .assist
-            .filter(|a| input.assist_requested && !starting && neutral && a.enabled && a.fresh(0.2))
-        {
+        if let Some(mut req) = input.assist.filter(|a| {
+            input.assist_requested && !starting && neutral && a.enabled && a.fresh(200_000)
+        }) {
             req.throttle = req.throttle.clamp(0.15, 0.75);
             return Decision {
                 mode: Pilot,

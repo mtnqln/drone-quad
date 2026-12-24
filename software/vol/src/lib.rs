@@ -5,6 +5,7 @@ pub mod attitude;
 pub mod cascade;
 pub mod frames;
 pub mod guard;
+pub mod gyro;
 pub mod notch;
 pub mod rate;
 

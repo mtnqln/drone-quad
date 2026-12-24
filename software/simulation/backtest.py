@@ -25,7 +25,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
     faults = () if fault is None else (
         PanneProgrammee(fault, 0.4, 0.6 if recovery else None, amplitude=80.),
     )
-    worst = worst_angle = 0.
+    worst = worst_angle = worst_gyro = 0.
     previous_angles = tilt
 
     def radio(t):
@@ -34,7 +34,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
                           pulse * 0.05, -pulse * 0.03, pulse * 0.15)
 
     def step(tx, imu, state, t):
-        nonlocal worst, worst_angle, previous_angles
+        nonlocal worst_gyro, worst, worst_angle, previous_angles
         aid = None
         if assistance and t >= 0.1:
             # Consigne active, reprise pilote, péremption, NaN puis récupération.
@@ -51,7 +51,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
                        aid.tangage_rad, aid.lacet_rad_s, aid.poussee_norm)
         print(*fields, file=child.stdin, flush=True)
         response = child.stdout.readline().split()
-        if len(response) != 9:
+        if len(response) != 12:
             raise ValueError(f"Réponse Rust incomplète à {t} s")
         mode = EtatSecurite(response[0])
         motors = tuple(map(float, response[1:5]))
@@ -71,8 +71,14 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
         # Ici un pic persistant doit laisser l'estimateur Rust intact.
         rejected = fault == TypePanne.GYRO_PIC and t >= 0.4
         oracle = previous_angles if rejected else ref.estimateur.attitude_rad
+        if not rejected and imu.valide:
+            gyro = ref.telemetrie().vitesses_angulaires_rad_s
+            gyro_errors = [abs(float(a)-b) for a, b in zip(response[9:], gyro)]
+            worst_gyro = max(worst_gyro, *gyro_errors)
+            if not all(e <= 2e-6 for e in gyro_errors):
+                raise ValueError(f"Écart du filtre gyro à {t} s")
         angle_errors = [abs(a-b) for a, b in zip(angles, oracle)]
-        if not all(e <= 1e-8 for e in angle_errors):
+        if not all(e <= 6e-8 for e in angle_errors):
             raise ValueError(f"Écart d'attitude à {t} s")
         worst_angle = max(worst_angle, *angle_errors)
         previous_angles = angles
@@ -101,7 +107,7 @@ def run(specs, seed, hz, fault=None, recovery=False, assistance=False):
         raise ValueError("Défaut inertiel non verrouillé")
     if log.poussee_max_observee_N > specs.poussee_max_chassis_N:
         raise ValueError("Limite du modèle dépassée")
-    return len(modes), worst, worst_angle
+    return len(modes), worst, worst_angle, worst_gyro
 
 
 def main():
@@ -114,16 +120,17 @@ def main():
         (TypePanne.GYRO_PIC, False), (TypePanne.GYRO_INVALIDE, False),
         (TypePanne.ACCEL_INVALIDE, False)]))
     cases.append((220, mode, None, False, True))
-    total, peak, angle_peak = 0, 0., 0.
+    total, peak, angle_peak, gyro_peak = 0, 0., 0., 0.
     for case in cases:
         try:
-            steps, delta, angle_delta = run(specs, *case)
+            steps, delta, angle_delta, gyro_delta = run(specs, *case)
         except (OSError, ValueError) as exc:
             sys.exit(f"Échec du rejeu {case} — {exc}")
         total += steps
         peak = max(peak, delta)
+        gyro_peak = max(gyro_peak, gyro_delta)
         angle_peak = max(angle_peak, angle_delta)
-    print(f"✓ {len(cases)} scénarios 6-DOF · {total} pas comparés · écart maximal de mixage {peak:.3g} · attitude {angle_peak:.3g} rad")
+    print(f"✓ {len(cases)} scénarios 6-DOF · {total} pas comparés · écart maximal de mixage {peak:.3g} · attitude {angle_peak:.3g} rad · gyro {gyro_peak:.3g} rad/s")
 
 
 if __name__ == "__main__":

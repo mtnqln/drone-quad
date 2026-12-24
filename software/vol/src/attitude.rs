@@ -1,19 +1,19 @@
 //! Filtre complémentaire FLU de controleur.py.
-use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-// Réduction à |t| <= tan(pi/8), puis série alternée jusqu'au degré 35.
-fn atan2(y: f64, x: f64) -> f64 {
+// Réduction à |t| <= tan(pi/8), puis série alternée jusqu'au degré 17.
+fn atan2(y: f32, x: f32) -> f32 {
     let (a, b) = (y.abs(), x.abs());
     let mut angle = 0.;
     if a.max(b) > 0. {
         let mut t = a.min(b) / a.max(b);
-        if t > core::f64::consts::SQRT_2 - 1. {
+        if t > core::f32::consts::SQRT_2 - 1. {
             angle = FRAC_PI_4;
             t = (t - 1.) / (t + 1.);
         }
         let mut term = t;
-        for i in 0..18 {
-            angle += term / f64::from(2 * i + 1);
+        for i in 0..9 {
+            angle += term / (2 * i + 1) as f32;
             term *= -t * t;
         }
         if a > b {
@@ -27,7 +27,7 @@ fn atan2(y: f64, x: f64) -> f64 {
 }
 
 // Newton sur [1,2] après mise à l'échelle.
-fn hypot(y: f64, z: f64) -> f64 {
+fn hypot(y: f32, z: f32) -> f32 {
     let scale = y.abs().max(z.abs());
     if scale == 0. {
         return 0.;
@@ -41,19 +41,28 @@ fn hypot(y: f64, z: f64) -> f64 {
     scale * x
 }
 
+// Somme de Kahan pour conserver les incréments inférieurs au pas du flottant.
+fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
+    let delta = increment - *residual;
+    let sum = *angle + delta;
+    *residual = (sum - *angle) - delta;
+    *angle = sum;
+}
+
 pub struct EstimateurAttitude {
-    angles: [f64; 3],
-    alpha: Option<f64>,
-    tau: f64,
+    angles: [f32; 3],
+    residual: [f32; 3],
+    alpha: Option<f32>,
+    tau: f32,
 }
 
 impl EstimateurAttitude {
-    pub fn new(angles: [f64; 3]) -> Option<Self> {
+    pub fn new(angles: [f32; 3]) -> Option<Self> {
         Self::with_filter(angles, None, 2.)
     }
 
     /// Poids fixe du gyro ou constante de temps en secondes si alpha est absent.
-    pub fn with_filter(angles: [f64; 3], alpha: Option<f64>, tau: f64) -> Option<Self> {
+    pub fn with_filter(angles: [f32; 3], alpha: Option<f32>, tau: f32) -> Option<Self> {
         if !angles.iter().all(|v| v.is_finite())
             || alpha.is_some_and(|a| !(0.0..=1.).contains(&a))
             || !tau.is_finite()
@@ -61,38 +70,55 @@ impl EstimateurAttitude {
         {
             return None;
         }
-        Some(Self { angles, alpha, tau })
+        Some(Self {
+            angles,
+            alpha,
+            tau,
+            residual: [0.; 3],
+        })
     }
-    pub fn angles(&self) -> [f64; 3] {
+    pub fn angles(&self) -> [f32; 3] {
         self.angles
     }
 
     /// Gyro filtré en rad/s, accélération en m/s², pas en secondes.
     /// Une entrée invalide laisse les angles (rad) inchangés.
-    pub fn update(&mut self, gyro: [f64; 3], accel: [f64; 3], dt: f64) -> Option<[f64; 3]> {
+    pub fn update(&mut self, gyro: [f32; 3], accel: [f32; 3], dt: f32) -> Option<[f32; 3]> {
         if dt <= 0. || !dt.is_finite() || !accel.iter().all(|v| v.is_finite()) {
             return None;
         }
         let mut next = self.angles;
-        for (angle, rate) in next.iter_mut().zip(gyro) {
-            *angle += rate * dt;
+        let mut residual = self.residual;
+        for ((angle, error), rate) in next.iter_mut().zip(&mut residual).zip(gyro) {
+            add(angle, error, rate * dt);
         }
-        if !next.iter().all(|v| v.is_finite()) {
+        if !next.iter().chain(&residual).all(|v| v.is_finite()) {
             return None;
         }
-        let yaw = (next[2] + PI) % TAU;
-        next[2] = if yaw < 0. { yaw + TAU } else { yaw } - PI;
-        let [x, y, z] = accel;
-        const G: f64 = 9.81; // GRAVITE_M_S2 de software/specs.py
-        let norm2 = x * x + y * y + z * z;
-        // En f64, la racine du carré précédent arrondit encore à 0,5 g en Python.
-        let low = ((0.5 * G) * (0.5 * G)).next_down();
-        if (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
-            let weight = self.alpha.unwrap_or_else(|| self.tau / (self.tau + dt));
-            for (angle, measure) in next.iter_mut().zip([atan2(y, z), atan2(-x, hypot(y, z))]) {
-                *angle = weight * *angle + (1. - weight) * measure;
+        if !(-PI..PI).contains(&next[2]) {
+            next[2] %= TAU;
+            if next[2] >= PI {
+                next[2] -= TAU;
+            } else if next[2] < -PI {
+                next[2] += TAU;
             }
         }
+        let [x, y, z] = accel;
+        const G: f32 = 9.81; // GRAVITE_M_S2 de software/specs.py
+        let norm2 = x * x + y * y + z * z;
+        // Arrondi des composantes puis du carré au seuil de 0,5 g.
+        let low = ((0.5 * G) * (0.5 * G)).next_down().next_down();
+        if (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
+            let gain = self.alpha.map_or_else(|| dt / (self.tau + dt), |a| 1. - a);
+            for (i, measure) in [atan2(y, z), atan2(-x, hypot(y, z))]
+                .into_iter()
+                .enumerate()
+            {
+                let correction = gain * (measure - next[i]);
+                add(&mut next[i], &mut residual[i], correction);
+            }
+        }
+        self.residual = residual;
         self.angles = next;
         Some(next)
     }
