@@ -6,14 +6,14 @@ statut: fermee
 date: 2026-12-24
 bloquant: false
 ---
-## Besoin
-Adapter les tests de profils et de carte aux nouvelles hypothèses des [grand](../interfaces/electronique.yaml) et [petit](../interfaces/petit-drone/electronique.yaml) drones.
-Les batteries proposées ramènent les masses estimées de 1 119 à 1 116 g et de 540 à 526 g.
-Le grand conserve provisoirement le budget de masse des anciens ESC.
-Les deux drones visent la GEPRC TAKER F405 BLS 50A.
+## Need
+Adapt the profile and board tests to the new hypotheses for the [large](../interfaces/electronique.yaml) and [small](../interfaces/petit-drone/electronique.yaml) drones.
+The proposed batteries bring the estimated masses from 1 119 to 1 116 g and from 540 to 526 g.
+The large drone temporarily keeps the mass budget of the old ESCs.
+Both drones target the GEPRC TAKER F405 BLS 50A.
 
-Trois tests échouent avec ces hypothèses, `test_reference_grand`, `test_petit` et `test_carte_candidate`.
-Rejouer `python3 -B -m unittest discover -s software` puis la même commande avec `software/simulation`.
+Three tests fail with these hypotheses: `test_reference_grand`, `test_petit` and `test_carte_candidate`.
+Re-run `python3 -B -m unittest discover -s software` then the same command with `software/simulation`.
 
 ## Réponse
-Fait dans la PR #11 : les tests recalculent la masse depuis les interfaces et n'imposent plus de carte.
+Done in PR #11: the tests recalculate the mass from the interfaces and no longer hardcode a board.

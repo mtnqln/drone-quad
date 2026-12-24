@@ -6,22 +6,22 @@ statut: fermee
 date: 2026-12-24
 bloquant: true
 ---
-## Besoin
-Grand drone, 440 mm. Le [kit GEPRC proposé](../../electronique/grand-drone/ACHATS.md) place l’ESC 4 en 1 sous le contrôleur au centre.
-Le motif M3 de 30,5 × 30,5 mm est prévu. Quelle hauteur et quelle surface restent disponibles avec les silentblocs, les vis, la batterie et l’étage ?
-Publier les limites et vérifier le passage des trois fils rallongés par bras, du XT60 et du condensateur.
-L’encombrement réel du kit reste à confirmer par électronique.
+## Need
+Large drone, 440 mm. The [proposed GEPRC kit](../../electronique/grand-drone/ACHATS.md) places the 4-in-1 ESC under the controller in the center.
+The 30.5 × 30.5 mm M3 pattern is planned. What height and area remain available with the grommets, screws, battery and upper deck?
+Publish the limits and check the routing of the three extended wires per arm, the XT60 and the capacitor.
+The actual size of the kit remains to be confirmed by electronics.
 
 ## Réponse
-**Oui, la pile passe au centre**, sans changer les pièces imprimées. Calcul rejoué par `chassis/grand-drone/build.sh`, rien n'est monté.
-- **Enveloppe :** 62 x 62 mm et 27 mm de haut au plus, cartes, silentblocs, écrous et composants compris. Il reste 3 mm sous l'étage.
-- **Vis :** M3x30 au plus, tête sous la plaque haute. Les trois batteries validées passent dessous avec leur sangle.
-- **Fils moteurs :** 3 fils par bras (nappe de 8 x 3 mm) entre les boulons, puis à côté de l'entretoise. Trajet de 190 mm environ. Ajouter une marge, déduire les fils du moteur.
-- **XT60 :** par la fenêtre arrière de la plaque haute, avec une batterie de 116 mm au plus. Non vérifié avec celle de 155 mm.
-- **Condensateur :** Ø 13 x 28 mm au plus, couché à côté de la pile.
-- **Petit drone :** même enveloppe et mêmes vis.
-- **Raspberry Pi :** elle va sur l'étage quand la pile occupe le centre.
+**Yes, the stack fits in the center**, without changing the printed parts. Calculation re-run by `chassis/grand-drone/build.sh`, nothing is assembled.
+- **Envelope:** 62 x 62 mm and 27 mm high at most, including boards, grommets, nuts and components. 3 mm remain under the upper deck.
+- **Screws:** M3x30 at most, head under the top plate. The three validated batteries fit underneath with their strap.
+- **Motor wires:** 3 wires per arm (8 x 3 mm ribbon) between the bolts, then next to the standoff. Path of about 190 mm. Add a margin, subtract the motor wires.
+- **XT60:** through the rear window of the top plate, with a battery of 116 mm at most. Not checked with the 155 mm one.
+- **Capacitor:** Ø 13 x 28 mm at most, lying flat next to the stack.
+- **Small drone:** same envelope and same screws.
+- **Raspberry Pi:** it goes on the upper deck when the stack occupies the center.
 
-**À confirmer par l'électronique :** dimensions réelles de la pile montée, connecteurs et fils soudés compris, dans `esc.dimensions_LxlxH`. Chaleur : non calculée, 50 °C au plus au contact du PLA+.
+**To be confirmed by electronics:** actual dimensions of the assembled stack, including connectors and soldered wires, in `esc.dimensions_LxlxH`. Heat: not calculated, 50 °C at most in contact with PLA+.
 
 The real size will be measured, see issue 26.

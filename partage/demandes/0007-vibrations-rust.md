@@ -6,15 +6,15 @@ statut: fermee
 date: 2026-12-24
 bloquant: false
 ---
-## Besoin
-Le contrôle passe à Rust (décision 0003). Pour le grand drone, confirmer
-la valeur de chassis.vibrations.premier_mode (68 Hz en valeur, 70 Hz en note)
-et publier séparément la plage du mode structurel et celle des fréquences
-de rotation par configuration. Pour le petit drone, signaler les données
-encore inconnues. Le filtre simulé ne valide aucune fixation.
+## Need
+Control moves to Rust (decision 0003). For the large drone, confirm
+the value of chassis.vibrations.premier_mode (68 Hz as value, 70 Hz in note)
+and publish separately the structural mode range and the rotation
+frequency range per configuration. For the small drone, report the data
+still unknown. The simulated filter does not validate any mount.
 
 ## Réponse
-Grand drone (interface 2.2.0) : 68 Hz et 70 Hz viennent de deux calculs, tous deux dans la plage.
-Utiliser `vibrations.plage_premier_mode` (63 à 77 Hz) et `vibrations.rotation_stationnaire` (66 à 80 Hz, selon la masse).
-Petit drone (`petit-drone/chassis.yaml`) : premier mode 45 Hz, autres modes jusqu'à 230 Hz, rotation estimée à 180-220 Hz.
-Inconnu pour les deux : amortissement, fréquences mesurées, régime réel des moteurs. Rien n'est mesuré.
+Large drone (interface 2.2.0): 68 Hz and 70 Hz come from two calculations, both within the range.
+Use `vibrations.plage_premier_mode` (63 to 77 Hz) and `vibrations.rotation_stationnaire` (66 to 80 Hz, depending on mass).
+Small drone (`petit-drone/chassis.yaml`): first mode 45 Hz, other modes up to 230 Hz, rotation estimated at 180-220 Hz.
+Unknown for both: damping, measured frequencies, real motor RPM. Nothing is measured.

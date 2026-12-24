@@ -3,9 +3,9 @@ id: "0000"
 de: chassis
 a: electronique
 statut: ouverte
-date: AAAA-MM-JJ
+date: YYYY-MM-DD
 bloquant: false
 ---
-## Besoin
+## Need
 
 ## Réponse

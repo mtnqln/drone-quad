@@ -1,46 +1,46 @@
-# Petit drone : ce que la partie chassis garantit aux autres. Seule la partie chassis modifie ce fichier.
+# Small drone: what the chassis part guarantees to others. Only the chassis part edits this file.
 partie: chassis
-version: 2.1.0
+version: 2.1.1
 maj: 2026-12-24
-resume: Quad en X de 260 mm pour l'intérieur, corps en un seul bloc PLA+, hélices de 5 pouces protégées sur les côtés.
+resume: 260 mm indoor X-frame quad, single-piece PLA+ body, 5-inch propellers protected on the sides.
 specs:
   geometrie:
-    empattement: {valeur: 260, unite: mm, statut: calcule, source: "frame.py R=130", note: "entre moteurs opposés"}
-    rayon_moteur: {valeur: 130, unite: mm, statut: calcule, source: "frame.py R", note: "bras à 45/135/225/315°, +X = avant"}
-    encombrement_avec_protections: {valeur: [323, 323], unite: mm, statut: calcule, source: "frame.py protection()", note: "passe une porte"}
-    garde_au_sol: {valeur: 46, unite: mm, statut: calcule, source: "frame.py", note: "sous la plaque ; 8 sous la plus grosse batterie et sa sangle"}
+    empattement: {valeur: 260, unite: mm, statut: calcule, source: "frame.py R=130", note: "between opposite motors"}
+    rayon_moteur: {valeur: 130, unite: mm, statut: calcule, source: "frame.py R", note: "arms at 45/135/225/315°, +X = front"}
+    encombrement_avec_protections: {valeur: [323, 323], unite: mm, statut: calcule, source: "frame.py protection()", note: "fits through a door"}
+    garde_au_sol: {valeur: 46, unite: mm, statut: calcule, source: "frame.py", note: "under the plate; 8 under the largest battery and its strap"}
   masse:
-    chassis_imprime: {valeur: 171, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "corps 128, 4 protections 43, hors bordure ; sans modules ni vis"}
+    chassis_imprime: {valeur: 171, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "body 128, 4 guards 43, excluding brim; without modules or screws"}
     visserie: {valeur: 20, unite: g, statut: hypothese, source: "estimation"}
   moteur:
-    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: calcule, source: "frame.py MOT", note: "motif de référence comparé par spec.py ; voir entraxes_compatibles"}
-    entraxes_compatibles: {valeur: [[16, 19], [16, 16]], unite: mm, statut: calcule, source: "chassis/petit-drone/src/test_modules.py interf", note: "M3 : 2 trous ronds et 2 fentes. Un moteur en 12x12 M2 ne se monte pas"}
-    couple_vis_max: {valeur: 0.12, unite: "N·m", statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "réduit de 0.17 : la fente diminue l'appui des têtes"}
-    epaisseur_sous_tete: {valeur: 4.0, unite: mm, statut: calcule, source: "frame.py seat_t", note: "6.5 avec protection. M3x10 avec, M3x8 sans : 3.5 à 4 mm dans le moteur"}
+    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: calcule, source: "frame.py MOT", note: "reference pattern checked by spec.py; see entraxes_compatibles"}
+    entraxes_compatibles: {valeur: [[16, 19], [16, 16]], unite: mm, statut: calcule, source: "chassis/petit-drone/src/test_modules.py interf", note: "M3: 2 round holes and 2 slots. A 12x12 M2 motor does not fit"}
+    couple_vis_max: {valeur: 0.12, unite: "N·m", statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "reduced from 0.17: the slot reduces head contact area"}
+    epaisseur_sous_tete: {valeur: 4.0, unite: mm, statut: calcule, source: "frame.py seat_t", note: "6.5 with guard. M3x10 with, M3x8 without: 3.5 to 4 mm into the motor"}
     diametre_trou_central: {valeur: 8.9, unite: mm, statut: calcule, source: "frame.py bras()"}
-    diametre_max: {valeur: 29, unite: mm, statut: calcule, source: "frame.py pad_r=14.5", note: "0.5 mm de jeu autour, dans la protection"}
-    poussee_max_verifiee: {valeur: 12, unite: N, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "par moteur, coefficient de sécurité 5.6 à 12 N, 8.4 à 8 N"}
-    poussee_min_souhaitee: {valeur: 410, unite: g, statut: calcule, source: "poussée/poids >= 2 à 810 g", note: "par moteur, avec 270 g de modules"}
+    diametre_max: {valeur: 29, unite: mm, statut: calcule, source: "frame.py pad_r=14.5", note: "0.5 mm clearance around, inside the guard"}
+    poussee_max_verifiee: {valeur: 12, unite: N, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "per motor, safety factor 5.6 at 12 N, 8.4 at 8 N"}
+    poussee_min_souhaitee: {valeur: 410, unite: g, statut: calcule, source: "poussée/poids >= 2 à 810 g", note: "per motor, with 270 g of modules"}
     temperature_max_embase: {valeur: 50, unite: "°C", statut: hypothese, source: "ramollissement PLA+ vers 55-60 °C"}
   helice:
-    diametre_max: {valeur: 127, unite: mm, statut: calcule, source: "frame.py prop_r", note: "5 pouces ; 3.5 mm de jeu avec la protection"}
+    diametre_max: {valeur: 127, unite: mm, statut: calcule, source: "frame.py prop_r", note: "5 inches; 3.5 mm clearance to the guard"}
   esc:
-    enveloppe_max_LxlxH: {valeur: [62, 62, 27], unite: mm, statut: calcule, source: "chassis/petit-drone/src/test_modules.py interf", note: "pile entière au centre, sous l'étage : ESC 4 en 1, contrôleur, silentblocs et vis M3x30 au plus. Pas d'ESC sur les bras"}
+    enveloppe_max_LxlxH: {valeur: [62, 62, 27], unite: mm, statut: calcule, source: "chassis/petit-drone/src/test_modules.py interf", note: "full stack in the center, under the upper deck: 4-in-1 ESC, controller, grommets and M3x30 screws at most. No ESCs on the arms"}
   batterie:
-    enveloppes_validees_LxlxH: {valeur: [[72, 36, 23], [80, 38, 30]], unite: mm, statut: calcule, source: "test_modules.py", note: "sous la plaque"}
+    enveloppes_validees_LxlxH: {valeur: [[72, 36, 23], [80, 38, 30]], unite: mm, statut: calcule, source: "test_modules.py", note: "under the plate"}
     baie_largeur_x_hauteur: {valeur: [38, 30], unite: mm, statut: calcule, source: "frame.py bay_w, bat_h"}
     masse_max_simulee: {valeur: 120, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md"}
     sangles: {valeur: "1 x 20 mm", unite: "-", statut: calcule, source: "frame.py corps()"}
   carte:
-    cartes_acceptees: {valeur: [controleur-30.5, raspberry-pi-4, raspberry-pi-5, raspberry-pi-zero-2-w], unite: "-", statut: calcule, source: "frame.py", note: "UNE au centre, une seconde sur l'étage"}
-    motif_controleur_vol: {valeur: [30.5, 30.5], unite: mm, statut: calcule, source: "frame.py FC", note: "M3 ; pas de motif 20x20"}
+    cartes_acceptees: {valeur: [controleur-30.5, raspberry-pi-4, raspberry-pi-5, raspberry-pi-zero-2-w], unite: "-", statut: calcule, source: "frame.py", note: "ONE in the center, a second one on the upper deck"}
+    motif_controleur_vol: {valeur: [30.5, 30.5], unite: mm, statut: calcule, source: "frame.py FC", note: "M3; no 20x20 pattern"}
   modules:
-    trous_etage: {valeur: [[35, 35], [35, -35], [-35, 35], [-35, -35]], unite: mm, statut: calcule, source: "frame.py ETAGE", note: "M3, même carré que le grand drone ; entretoises de 30 mm"}
-    trous_avant_arriere: {valeur: [[64, 20], [64, -20], [-64, 20], [-64, -20]], unite: mm, statut: calcule, source: "frame.py BORD", note: "M3, paires à 40 mm"}
-    camera: {valeur: "raspberry-pi-camera-3", unite: "-", statut: calcule, source: "modules.py", note: "sous la plaque à l'avant, inclinable ; hélices hors champ"}
-    masse_max_centre: {valeur: 250, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "étage compris, avec une caméra de 20 g"}
-    masse_max_avant: {valeur: 80, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "support compris, centre de gravité à x=95 mm (pivot de la caméra), avec 150 g au plus sur l'étage"}
+    trous_etage: {valeur: [[35, 35], [35, -35], [-35, 35], [-35, -35]], unite: mm, statut: calcule, source: "frame.py ETAGE", note: "M3, same square as the large drone; 30 mm standoffs"}
+    trous_avant_arriere: {valeur: [[64, 20], [64, -20], [-64, 20], [-64, -20]], unite: mm, statut: calcule, source: "frame.py BORD", note: "M3, pairs at 40 mm"}
+    camera: {valeur: "raspberry-pi-camera-3", unite: "-", statut: calcule, source: "modules.py", note: "under the plate at the front, tiltable; propellers out of view"}
+    masse_max_centre: {valeur: 250, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "upper deck included, with a 20 g camera"}
+    masse_max_avant: {valeur: 80, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "mount included, center of gravity at x=95 mm (camera pivot), with 150 g at most on the upper deck"}
   vibrations:
     premier_mode: {valeur: 45, unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md"}
-    modes_calcules: {valeur: [45, 68, 95, 101, 101, 113, 140, 152, 193, 203, 211, 226], unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "étage de 250 g, caméra de 20 g"}
-    rotation_stationnaire: {valeur: [180, 220], unite: Hz, statut: hypothese, source: "estimation, hélice de 5 pouces, environ 700 g", note: "plusieurs modes dans cette plage : filtre suivant le régime et carte sur amortisseurs"}
+    modes_calcules: {valeur: [45, 68, 95, 101, 101, 113, 140, 152, 193, 203, 211, 226], unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "250 g upper deck, 20 g camera"}
+    rotation_stationnaire: {valeur: [180, 220], unite: Hz, statut: hypothese, source: "estimation, hélice de 5 pouces, environ 700 g", note: "several modes in this range: RPM-tracking filter and board on dampers"}
