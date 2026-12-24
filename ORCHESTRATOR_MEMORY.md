@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 24 December 2026, 22:10
+**Last update:** 24 December 2026, 22:55
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -15,10 +15,15 @@ That sentence is the approval to start the wave below. Do this:
 ## Open work to finish first
 Each agent commits (codex does not) in its own worktree. The orchestrator tests, pushes and merges.
 
-| Issue | Worktree, branch | Next step |
+Nothing is open: every branch of 24 December is merged. Start here, in this order:
+
+| Issue | Part | Note |
 |---|---|---|
-| #97 strength and landing tests | `cad`, `chassis/bench-strength` | review, run `chassis/bench/test_runner.py`, merge, then #98, #100, #101 |
-| #134 mounts for several motor sizes | `moteurs`, `chassis/motor-versions` | review, run the bench on every version, again with strength once #97 is merged |
+| #91 USB text commands | software | most urgent, blocks every motor test |
+| #98 vibration test, #100 bad designs | chassis | the bench judges 30 of 35 limits, one agent at a time in `chassis/bench/` |
+| #67 worst case time of the flight loop | software | not at the same time as another change of `software/vol/` |
+| #64 low battery | software | after #91, same firmware files |
+| #75 bench procedure, #63 log written by the simulator | software | good for Gemini |
 
 **Next firmware task:** the rest of #91, the USB text commands (`software/firmware/src/hw/text.rs` is a stub). Until then no image can arm, motor test included, because the settings cannot be confirmed. Then #92.
 One firmware task at a time. Firmware crates for offline builds are in `software/build/cargo` of the worktree `flog`: keep it.
@@ -34,7 +39,9 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - Measure the air drag once the drones are built, #43. The attitude estimate depends on it.
 - Mistral 5 Nano now answers "requires a plan upgrade": it cannot be used. If it comes back, no project file until the user turns training off.
 - Choose among the 10 ideas of `software/BETAFLIGHT.md`, #90.
-- Give the four missing chassis limits (safety factor, drop height, vibration margin, motor thread depth), `chassis/bench/limits.yaml`.
+- Choose the lowest safety factor of the frame. Advice given: 2. The small drone passes. The large one fails in two cases, both a 5 g landing with the heaviest front module: 1.68 on one foot, 1.98 on two feet (`chassis/bench/README.md`).
+- Give the other missing chassis limits: drop height, vibration margin, motor thread depth (`chassis/bench/limits.yaml`).
+- Large drone motors: the holes of the listed A2212 are not proven. Backup with a drawing: SunnySky X2212 980 KV with M3x7 screws, European price unknown.
 - Choose the link between the AI and the drone, #29. Not urgent.
 
 ## Decisions already made by the user
@@ -56,6 +63,7 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 ## Lessons learned
 - A campaign with 0 failures proves only what it tests. Also try long flights and constant sensor errors, on the old and the new kernel, each with its own `CARGO_TARGET_DIR`.
 - CAD tools: `chassis/tools.sh` installs them in `build/cad-tools`.
+- Several agents run the same tools: stop a process by PID or by worktree path, never by program name. An agent killed the bench of another one.
 - Do not merge before every self-test has finished: #136 was merged while the bench self-test had been cut by a time limit (it passed later).
 - SSH has no key loaded: fetch and push through HTTPS with the `gh` login, as `build/orchestration/pr.sh` does (local script).
 - DeepSeek stopped at 20:52 on 24 December after about 10 heavy tasks: "Free usage limit reached". Try it again later, never pay and never take another `opencode` model.
