@@ -21,6 +21,9 @@ class Mutations(unittest.TestCase):
                 for champ in champs.split():
                     fiche = donnees[partie][groupe][champ]
                     for valeur in (None, False, "incompatible", -1):
+                        # Le modèle de carte est un choix de l'électronique : tout nom est accepté.
+                        if champ == "controleur_vol" and valeur == "incompatible":
+                            continue
                         with self.subTest(partie=partie, champ=champ, valeur=valeur):
                             with patch.dict(fiche, valeur=valeur):
                                 suite = unittest.defaultTestLoader.loadTestsFromTestCase(

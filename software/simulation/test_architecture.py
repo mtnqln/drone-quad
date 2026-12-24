@@ -40,7 +40,6 @@ class ArchitectureV1(unittest.TestCase):
     def test_geometrie_candidate(self):
         motif = specs("chassis")["carte"]["motif_controleur_vol"]
         self.assertEqual(motif["unite"], "mm")
-        # Plan fabricant de la carte candidate, lien dans software/README.md.
         self.assertEqual(motif["valeur"], [30.5, 30.5])
 
     def test_bus_esc_si_renseigne(self):
@@ -63,7 +62,9 @@ class ArchitectureV1(unittest.TestCase):
 
     def test_carte_candidate(self):
         calcul = specs("electronique")["calcul"]
-        self.assertEqual(calcul["controleur_vol"]["valeur"], "SpeedyBee F405 V5")
+        carte = calcul["controleur_vol"]
+        self.assertTrue(isinstance(carte["valeur"], str) and carte["valeur"].strip())
+        self.assertTrue(carte["source"])
         fixation = calcul["fixation_controleur"]
         motif = specs("chassis")["carte"]["motif_controleur_vol"]
         for cle in ("unite", "valeur"):
