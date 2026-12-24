@@ -2,7 +2,7 @@
 id: "0002"
 de: electronique
 a: software
-statut: repondue
+statut: fermee
 date: 2026-12-24
 bloquant: true
 ---
@@ -20,3 +20,4 @@ contrôleur Betaflight avec IMU, aucune IA embarquée. Pas de second support
 à prévoir. Électronique, vérifier UART iBus, quatre sorties DShot et
 montage amorti avec le châssis avant de fermer cette demande.
 Ces hypothèses ne valident aucun achat.
+Mise à jour : Betaflight est remplacé par Rust ([décision 0003](../decisions/0003-controle-rust.md)). L’UART i-BUS et les sorties DShot restent suivis dans la demande 0004, le montage amorti dans la 0008.

@@ -2,7 +2,7 @@
 id: "0007"
 de: software
 a: chassis
-statut: repondue
+statut: fermee
 date: 2026-12-24
 bloquant: false
 ---
