@@ -1,6 +1,6 @@
 repere,quantite,besoin,modele,prix_unitaire_eur,lien,date_prix,statut,remarque
 controleur_vol,1,Flight controller and 4-in-1 ESC,GEPRC TAKER F405 BLS 50A,79.90,https://www.drone-fpv-racer.com/stack-taker-f405-bls-50a-geprc-11814.html,2026-12-24,propose,
-moteur,4,"Pack of 4, adapters to confirm",A2212 1000 KV,9.1225,https://www.amazon.fr/dp/B07CV8WH2F,2026-12-24,propose,
+moteur,4,"Pack of 4, adapters to confirm",A2212 1000 KV,9.1225,https://www.amazon.fr/dp/B07CV8WH2F,2026-12-24,propose,"Mounting not verified (see releves/2026-12-24-a2212-fixation.md)"
 helice,8,4 pairs,1045,1.98625,https://www.amazon.fr/dp/B088FH9ZPB,2026-12-24,propose,
 batterie,1,"105 × 32.2 × 23.5 mm, 170 g",EMEPOVGY 3S 2200 mAh 50C XT60,17.99,https://www.amazon.fr/dp/B0FVMDGP2B?th=1,2026-12-24,propose,
 radio,1,Shared,FlySky FS-i6X Mode 2 + FS-iA6B,59.69,https://fr.aliexpress.com/item/1005003052731317.html,2026-12-24,propose,
