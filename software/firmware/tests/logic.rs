@@ -407,3 +407,49 @@ fn current_profile_keeps_commands_through_reply_loss() {
         assert_eq!(out.motors.is_some(), i >= 9001);
     }
 }
+
+#[test]
+fn tx_fifo_is_counted_once_per_stream() {
+    let mut count = u32::MAX - 2;
+    for flags in [0x840, 0xc40, 0x840] {
+        assert!(tx_ok(flags, 0, 0, true, &mut count));
+    }
+    assert_eq!(count, u32::MAX);
+    for (flags, en, left) in [
+        (0x940, 0, 0),
+        (0xa40, 0, 0),
+        (0x40, 0, 0),
+        (0x840, 1, 0),
+        (0x840, 0, 1),
+    ] {
+        assert!(!tx_ok(flags, en, left, true, &mut count));
+        assert_eq!(tx_ok(flags, en, left, false, &mut count), flags == 0x40);
+    }
+}
+
+#[test]
+fn continued_flight_progress_feeds_even_after_overruns() {
+    let mut fc = Supervisor::default();
+    for i in 1..=9080 {
+        let t = i * 125;
+        pilot(&mut fc, t, i >= 9001, i >= 9002);
+        let out = fc.tick(t, Some(reading(t)), false);
+        if i >= 9002 {
+            fc.overrun();
+            assert!(out.watchdog(false, false, 126));
+            assert!(!out.watchdog(false, false, 2626));
+        } else {
+            assert!(!out.watchdog(false, false, 126));
+        }
+    }
+    let t = 9080 * 125 + 250;
+    assert!(fc
+        .tick(t, Some(reading(t)), false)
+        .watchdog(false, true, 125));
+    assert!(!fc
+        .tick(t + 125, Some(reading(t)), true)
+        .watchdog(false, false, 126));
+    assert!(!fc.tick(t + 250, None, true).watchdog(false, false, 126));
+    const _: () = assert!(WATCHDOG_RELOAD * 4 * 1000 > 47 * (2625 + 125));
+    const _: () = assert!((WATCHDOG_RELOAD - 1) * 4 * 1000 <= 47 * (2625 + 125));
+}

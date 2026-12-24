@@ -10,6 +10,7 @@ grand-drone = []
 petit-drone = []
 
 [dependencies]
+flight-log = { path = "../log" }
 controle = { path = "../vol" }
 drivers = { path = "../drivers" }
 

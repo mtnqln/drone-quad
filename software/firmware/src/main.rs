@@ -38,6 +38,10 @@ mod flight {
             }
         }
         let mut load = Load::default();
+        let mut spi2 = hw::flash::Spi2::new();
+        let mut memory = flash::Flash::<{ flash::CAPACITY }>::default();
+        let mut recorder = records::Recorder::default();
+        let mut log_state = u32::from(spi2.is_some());
         hw::shorten_watchdog()?;
         hw::start_rx();
         #[cfg(feature = "motors")]
@@ -77,17 +81,44 @@ mod flight {
                 frames.sent(now);
             }
             let raw = battery(adc.read());
+            if let Some(spi) = &mut spi2 {
+                let age = hw::micros().wrapping_sub(now as u32);
+                if age <= 85 {
+                    if let Some(first) = memory.first_flight() {
+                        let work = hw::cycles().wrapping_sub(start);
+                        recorder.tick(
+                            now,
+                            &controller,
+                            sample,
+                            raw[0],
+                            work as f32 / (CPU / HZ) as f32,
+                            first,
+                        );
+                    }
+                    match memory.tick(spi, recorder.ready(), controller.armed()) {
+                        Ok(true) => recorder.release(),
+                        Ok(false) if memory.first_flight().is_some() => log_state = 2,
+                        Ok(false) => (),
+                        Err(fault) => log_state = 3 + fault as u32,
+                    }
+                }
+            }
             let elapsed = hw::cycles().wrapping_sub(start);
             load.record(elapsed);
-            hw::publish(&load, raw);
-            let timely = on_schedule && healthy(now, clock.read(hw::micros()), elapsed);
+            #[cfg(feature = "motors")]
+            let fifo = motors.fifo;
+            #[cfg(not(feature = "motors"))]
+            let fifo = 0;
+            hw::publish(&load, raw, fifo, recorder.dropped(), log_state);
+            let end = clock.read(hw::micros());
+            let timely = on_schedule && healthy(now, end, elapsed);
             if !timely {
                 controller.overrun();
             }
             if missed || !timely {
                 hw::overrun();
             }
-            if out.can_feed(timely, missed) {
+            if elapsed != 0 && out.watchdog(timely, missed, end - now) {
                 hw::feed();
             }
         }

@@ -74,3 +74,56 @@ pub const fn resources_ok() -> bool {
         && b.stream != RX_STREAM
 }
 const _: () = assert!(resources_ok());
+
+// SPI2 SCK, MISO, MOSI and flash CS, from the public pin map. Not verified on board.
+// None turns the flight log off.
+pub const FLASH_PINS: Option<[Pin; 4]> = Some([(1, 13), (1, 14), (1, 15), (1, 12)]);
+
+pub fn flash_pins_ok(pins: [Pin; 4]) -> bool {
+    pins.iter()
+        .enumerate()
+        .all(|(i, pin)| pin.0 < 3 && pin.1 < 16 && !PINS.contains(pin) && !pins[..i].contains(pin))
+}
+
+/// Stream flags shifted to FE at bit zero. None means a failed transfer.
+pub fn flash_dma_done(rx: u32, tx: u32, rx_enabled: bool, tx_enabled: bool) -> Option<bool> {
+    if (rx | tx) & 0x0d != 0 {
+        return None;
+    }
+    if rx_enabled || tx_enabled {
+        return Some(false);
+    }
+    (rx & tx & 0x20 != 0).then_some(true)
+}
+
+#[cfg(test)]
+mod flash_tests {
+    use super::*;
+
+    #[test]
+    fn reject_shared_or_unavailable_pins() {
+        let mut pins = [(0, 0), (0, 1), (0, 2), (0, 4)];
+        assert!(flash_pins_ok(pins));
+        for pin in PINS.into_iter().chain([pins[0], (3, 0), (0, 16)]) {
+            pins[3] = pin;
+            assert!(!flash_pins_ok(pins));
+        }
+    }
+
+    #[test]
+    fn the_flash_has_its_own_pins() {
+        assert!(FLASH_PINS.is_some_and(flash_pins_ok));
+    }
+
+    #[test]
+    fn both_streams_must_finish_cleanly() {
+        assert_eq!(flash_dma_done(0, 0, true, true), Some(false));
+        assert_eq!(flash_dma_done(0x20, 0x20, false, false), Some(true));
+        for error in [1, 4, 8] {
+            assert_eq!(flash_dma_done(0x20 | error, 0x20, false, false), None);
+            assert_eq!(flash_dma_done(0x20, 0x20 | error, false, false), None);
+        }
+        assert_eq!(flash_dma_done(0x20, 0, false, false), None);
+        assert_eq!(flash_dma_done(0, 0x20, true, false), Some(false));
+    }
+}

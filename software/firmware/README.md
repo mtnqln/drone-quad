@@ -28,7 +28,10 @@ A bench run above this threshold also uses the flight rules.
 |---|---|---|
 | Missed 125 µs slot | Stop | Use elapsed time up to a 2625 µs gap |
 | Late loop beyond that gap | Stop | Stop |
-| Failed SPI transfer | Stop | Keep the original IMU date up to 2500 µs old, then stop |
+| Failed IMU SPI transfer | Stop | Keep the original IMU date up to 2500 µs old, then stop |
+| TX FIFO flag alone | Count and continue | Count and continue |
+| RX FIFO flag | Discard RPM reply | Discard RPM reply |
+| Log failure or full flash | Stop logging | Stop logging |
 | Missing battery reading | Publish 65535 on both channels | Same, continue control |
 | Kernel stop or cut | Stop | Stop |
 
@@ -38,10 +41,23 @@ radio, switch off then on and low throttle. No automatic restart of motors.
 During IMU startup the driver retries transient transfers with the pads low.
 
 Skip a DShot launch with less than 65 µs left. Stop if the gap between frames
-would exceed 2625 µs. A TX DMA fault or incomplete TX transfer still halts the board.
-A missed slot, held IMU sample, failed transfer, stop, missed launch or overrun
-gets no watchdog feed. Healthy calibration ticks can feed it. Persistent faults
-can still reset the board. Battery telemetry runs separately, one conversion per
+would exceed 2625 µs. A TX transfer or direct mode error or incomplete TX still halts the board.
+RM0090 rev 23 §10.3.18 allows a late memory read in direct TX mode.
+Count FE once per stream at completion in STATS[6]. Still require TC,
+zero NDTR, EN clear and no TE or DME. RX reads GPIO into memory. The TX
+guarantee does not cover lost input samples, so discard that reply on FE.
+
+On ground require an on-time slot and scheduled output to feed. In flight
+also feed after a valid step with a fresh sample and work within 2625 µs
+of its boundary, even after a missed slot or launch. Frame deadlines still
+apply. Held samples, failed IMU transfers and stops get no feed.
+A stalled loop cannot reload. Assuming 17–47 kHz LSI (not verified),
+/4 and reload 31 gave 128 clocks, 2.72–7.53 ms, nominal 32 slots.
+At 126 µs per step a continuous overrun could exhaust that budget.
+Reload 33 gives 136 clocks, 2.89–8 ms, nominal 4.25 ms, allowing
+2625 µs plus one slot. Budget one extra /4 count for prescaler phase.
+Reload 32 would leave only 128 clocks after that allowance. Combined delays or persistent
+faults may still reset earlier than a software stop. Battery telemetry runs separately, one conversion per
 slot without waiting. Its absence does not affect control health.
 
 First time only, with a network, from `software/firmware/`: `rustup target add thumbv7em-none-eabihf`, then
@@ -50,13 +66,53 @@ First time only, with a network, from `software/firmware/`: `rustup target add t
 PC tests cover timing math, rollover, load, queue loss, resource conflicts, DMA rows and flags,
 tilt, arming and late ticks. PC time cannot predict chip time.
 Debugger `STATS` holds peak and mean work cycles (divide by 21,000 for load),
-raw voltage and current, an overrun flag, then the radio line errors. A damaged radio byte costs one frame and never stops the run. Work includes DMA wait and excludes
+raw voltage and current, an overrun flag, radio line errors, TX FIFO events, dropped records and log state. A damaged radio byte costs one frame and never stops the run. Work includes DMA wait and excludes
 statistics and watchdog bookkeeping. The mean restarts after 2³²−1 samples.
+
+## Flight log for both drones
+
+On in all four images. The pins of SPI2 come from the public pin map: SCK PB13, MISO PB14, MOSI PB15, CS PB12.
+Set `FLASH_PINS` in [board.rs](src/board.rs) to `None` to turn the log off. Nothing below was checked on a board.
+A fault of the memory only stops the log. A memory already full of old flights records nothing until it is erased.
+
+The [flash driver](src/flash.rs) assumes W25Q128, JEDEC EF 40 18,
+16 MiB, 256-byte pages, 4 KiB sectors and three-byte addresses.
+After startup busy clears, check identity and scan every byte. Even one
+non-FF byte reserves a page. Append after the highest used page, check
+blank again, check write enable and read back before releasing the page.
+Full means stop. No automatic erase. A power cut can lose RAM records
+and leave a torn page. The [existing reader](../log/README.md) checks CRC.
+The first flight number is the next page index at startup. Increment on
+each new recording. Flush on disarm, stop or cut.
+
+SPI2 assumes AF5, mode 0, 10.5 MHz, DMA1 channel 0 streams 3 RX and 4 TX.
+ADC1 uses polling. DShot uses DMA2. After control, motor service and ADC,
+skip logging with less than 40 µs left. Otherwise start or poll one chunk
+of up to 32 bytes (24.4 µs on the wire), without waiting. The initial scan
+takes at least 131 s at two slots per chunk. No samples until ready.
+A late slot can delay sampling. Log load excludes log work. STATS includes it.
+
+At 200 Hz six records fill one page in 30 ms. Blank check, program and
+readback take 27 chunks plus write enable, status and busy polls.
+With 12 extra busy replies (3 ms at full service, assumed), the fake DMA
+test needs under 120 calls, allowing service every other slot.
+Two RAM pages absorb short stalls. Drop and count when full. On rapid
+rearm, losses while draining the previous flight count only in STATS.
+Stop logging after 16 pending calls per chunk, 80 busy replies for a
+program or 4800 for startup or erase. These limits count service calls.
+STATS[8] gives 0 disabled, 1 scanning, 2 ready or writing, 3 bus error,
+4 identity, 5 timeout, 6 refused, 7 verify, 8 full or 9 armed during erase.
+
+`Flash::request_erase` is for a future USB command. Drain the queue first.
+Only request while disarmed. Arming stops further commands. A sector erase
+already sent may finish. Verify each erased sector. Check DMA routes, CS
+timing, power cuts and worst-case cycle cost including flush on the bench.
+No hardware timing or flash behavior has been verified.
 
 ## First bench checks, all hardware settings not verified
 
 1. Confirm board revision, MCU, supply for five flash wait states, 8 MHz crystal and reset pulls. Disconnect ESCs.
-2. Human flashes the default image. Scope all four pads through reset and faults. Check 168 MHz, tick timing, DWT and watchdog (nominal 4 ms after startup).
+2. Human flashes the default image. Scope all four pads through reset and faults. Check 168 MHz, tick timing, DWT and watchdog (nominal 4.25 ms after startup).
 3. Confirm SPI3 identity, CW180 axis signs, rest rejection and raw ADC channels. Input impedance, sample time and scales are unknown.
 4. Check assumed non-inverted PA3 RX, 115200 baud, channel order, switch and [radio loss behavior](../drivers/README.md).
 5. With ESCs still isolated, scope TIM1/TIM8 DShot300 and DMA2 routes, order, idle and shutdown. Check worst-case load and the assumed 65 µs frame budget.
