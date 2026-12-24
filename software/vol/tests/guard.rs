@@ -280,3 +280,79 @@ fn assist_needs_a_raised_throttle() {
         );
     }
 }
+
+/// Pilot at `stick`, assist at `assist`. The gyro moves, so the stuck sensor stop stays out.
+fn helped(stick: f32, assist: f32, i: usize) -> Input {
+    Input {
+        assist: with_throttle(assist).radio,
+        gyro: [(i % 2) as f32; 3],
+        ..with_throttle(stick)
+    }
+}
+fn flying() -> Guard {
+    let mut g = Guard::default();
+    g.step(sample());
+    g.step(with_throttle(0.4));
+    g
+}
+#[test]
+fn a_frozen_low_assist_gives_control_back() {
+    // Below 0.15 the limit makes different requests equal.
+    for assist in [[0.3; 2], [0., 0.1]] {
+        let mut g = flying();
+        for i in 0..=80 {
+            assert!(g.step(helped(0.4, assist[i % 2], i)).assisted, "{i}");
+        }
+        for i in 81..2000 {
+            let d = g.step(helped(0.4, assist[i % 2], i));
+            assert!(!d.assisted && d.mode == Mode::Pilot, "{i}");
+            assert_eq!(d.request.unwrap().throttle, 0.4);
+        }
+        // Neither a lower stick nor the assist switch gives control to the same command.
+        assert!(!g.step(helped(0.1, assist[0], 0)).assisted);
+        let mut off = helped(0.4, assist[0], 1);
+        off.assist_requested = false;
+        assert!(!g.step(off).assisted);
+        assert!(!g.step(helped(0.4, assist[0], 0)).assisted);
+        // A new throttle does.
+        assert!(g.step(helped(0.4, 0.31, 1)).assisted);
+    }
+}
+#[test]
+fn moving_axes_do_not_hide_a_frozen_throttle() {
+    let mut g = flying();
+    for i in 0..200 {
+        let mut f = helped(0.4, 0.3, i);
+        f.assist.as_mut().unwrap().axes = [i as f32 * 1e-3; 3];
+        assert_eq!(g.step(f).assisted, i <= 80, "{i}");
+    }
+}
+#[test]
+fn gaps_do_not_restart_the_time_of_a_frozen_assist() {
+    let mut g = flying();
+    let mut followed = 0;
+    for i in 0..1000 {
+        let mut f = helped(0.4, 0.3, i);
+        if i % 40 >= 20 {
+            f.assist = None;
+        }
+        followed += usize::from(g.step(f).assisted);
+    }
+    assert_eq!(followed, 81);
+}
+#[test]
+fn a_live_or_high_assist_keeps_control() {
+    // Same throttle as the pilot or more: the drone cannot fall because of the assist.
+    for assist in [0.4, 0.6] {
+        let mut g = flying();
+        assert!((0..2000).all(|i| g.step(helped(0.4, assist, i)).assisted));
+        // The pilot asks for more: the control comes back at once.
+        assert!(!g.step(helped(0.61, assist, 0)).assisted);
+    }
+    // A low throttle that changes every 0.2 s, for example a descent.
+    let mut g = flying();
+    assert!((0..2000).all(|i| {
+        let assist = 0.3 + 0.001 * (i / 80 % 2) as f32;
+        g.step(helped(0.4, assist, i)).assisted
+    }));
+}

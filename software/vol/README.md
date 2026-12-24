@@ -25,6 +25,7 @@ With the motors stopped, this failure does not lock the kernel.
   sticks, a pilot throttle above 0.05 and an active setpoint, finite and aged 0 to 200 ms.
   Otherwise a healthy radio takes over. AI limits are ±0.25 rad in
   tilt, ±1 rad/s in yaw and 0.15 to 0.75 for the throttle.
+  An AI throttle that stays the same for more than 0.2 s cannot stay below the pilot's: see [Frozen AI](#frozen-ai).
 - A lost, future, invalid radio, outside throttle [0, 1] or older than 500 ms
   triggers a simulated descent at the profile throttle, then the cut after 3 s.
   If the pilot throttle never passed 0.05 since arming, the motors are cut at once.
@@ -46,6 +47,22 @@ cut before the loop returns. A hardware watchdog still needs study.
 The PID, the safety delays and the integration use the elapsed time.
 An unchanged IMU keeps its date. The signal is held between observations
 and the acceleration correction counts each date only once.
+
+## Frozen AI
+
+**If the AI repeats the same throttle for more than 0.2 s and the pilot's stick is higher, the pilot flies.**
+The AI gets control back only with a different throttle, after the limits 0.15 to 0.75.
+The time counts only while the AI flies. A gap in its messages does not restart it. Disarming does.
+
+- So keep the stick near hover while the AI flies. After an AI landing, lower the stick before the AI stops
+  or repeats its throttle, or the drone takes off again.
+- An AI that corrects its height changes its throttle all the time and can land. In simulation, a throttle with steps
+  of 0.01 sometimes repeats: the pilot then flies for 40 ms at most, and the landing takes 0.4 s longer at most.
+- 32 000 random flights per drone with gusts and weak motors, 1952 of them with a frozen AI at 0.35, 400 Hz.
+  Flights on the ground (grand / petit): no limit 311 / 69, 0.5 s 77 / 0, 0.3 s 6 / 0, 0.2 s 0 / 0.
+- A higher minimum throttle was not kept: with weak motors, even the hover throttle of the profile makes the drone fall.
+- **Not covered:** an AI that keeps changing a throttle that is too low. The kernel has no altitude.
+  The pilot must move a stick or switch the help off.
 
 ## Tilt and gyro bias
 

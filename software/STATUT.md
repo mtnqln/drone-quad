@@ -54,3 +54,7 @@ PC tests cover each stop. Next, a human runs it without propellers and confirms 
 raised throttle cuts, start is refused above 0.4 rad of tilt or with the assist switch on, and switch off
 works even with another bad channel. PC tests only. Next, a human decides if switch off
 also wins over a failsafe throttle, and confirms the tilt limit on the bench.
+
+**Issue 88, both drones** — A frozen AI can no longer hold a low throttle: after 0.2 s without a change, the pilot
+flies if the stick is higher ([rule](vol/README.md#frozen-ai)). `simu gusts 2000` went from 46 failures to 0.
+Next, an AI that keeps changing a low throttle still needs an altitude sensor or the pilot.

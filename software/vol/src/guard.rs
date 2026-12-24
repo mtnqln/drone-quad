@@ -3,6 +3,8 @@
 pub const HZ: u32 = 400;
 /// Throttle needed at or below this to start, and above this for a flight or the assist.
 pub const LOW_THROTTLE: f32 = 0.05;
+/// An assist throttle that stays the same for longer than this cannot stay below the pilot's.
+pub const FROZEN_ASSIST_US: u32 = 200_000;
 
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Mode {
@@ -68,6 +70,11 @@ pub struct Guard {
     perte_us: u32,
     /// The pilot raised the throttle since arming: the drone may be in the air.
     flown: bool,
+    /// Last assist throttle, and the time it was followed without a change.
+    assist_throttle: f32,
+    assist_same_us: u32,
+    /// The pilot took over from this assist throttle. Only a new one ends it.
+    assist_frozen: bool,
 }
 
 impl Guard {
@@ -164,11 +171,22 @@ impl Guard {
             input.assist_requested && raised && neutral && a.enabled && a.fresh(200_000)
         }) {
             req.throttle = req.throttle.clamp(0.15, 0.75);
-            return Decision {
-                mode: Pilot,
-                request: Some(req.bounded(0.25, 1.)),
-                assisted: true,
-            };
+            if req.throttle != self.assist_throttle {
+                self.assist_throttle = req.throttle;
+                self.assist_same_us = 0;
+                self.assist_frozen = false;
+            } else {
+                self.assist_same_us = self.assist_same_us.saturating_add(dt_us);
+                self.assist_frozen |=
+                    self.assist_same_us > FROZEN_ASSIST_US && req.throttle < pilot.throttle;
+            }
+            if !self.assist_frozen {
+                return Decision {
+                    mode: Pilot,
+                    request: Some(req.bounded(0.25, 1.)),
+                    assisted: true,
+                };
+            }
         }
         Decision {
             mode: Pilot,

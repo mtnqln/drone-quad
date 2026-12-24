@@ -1,11 +1,15 @@
 //! The kernel in gusts, with a used battery and a motor curve. `known_limit_*` tests lock a
 //! weakness that is not fixed: if one fails after a kernel change, read the new value first.
 use simu::{
-    campagne::{campaign, play_gusts, Bilan, Echec, Incident},
-    controleur::Mode,
+    aide::{Aide, Genre},
+    boucle::{simuler, Essai, Tour},
+    campagne::{campaign, play_gusts, Bilan, Incident},
+    controleur::{Consigne, Controleur, Mesures, Mode, Noyau, Sortie},
     effects::{Battery, Gusts, Power},
-    modele::Erreur,
+    modele::{Erreur, Etat},
+    params::ParamsDrone,
     params_generes::{GRAND_DRONE, PETIT_DRONE, TOUS},
+    pilote::Pilote,
     study::{descent, worst, Case},
 };
 
@@ -16,7 +20,7 @@ const RATES: &[u32] = if cfg!(debug_assertions) {
     &[400, 8000]
 };
 
-fn case(drone: &'static simu::params::ParamsDrone, hz: u32) -> Case {
+fn case(drone: &'static ParamsDrone, hz: u32) -> Case {
     Case {
         drone,
         hz,
@@ -91,37 +95,117 @@ fn gusts_never_crash_a_drone_with_a_good_gyro() {
     }
 }
 
-/// Same judge as the normal campaign. The only accepted failure is the known limit below.
+/// Same judge as the normal campaign.
 #[test]
 fn gust_campaign() {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     for drone in TOUS {
         for &hz in RATES {
             for r in campaign(drone, hz, 1, 500, threads, play_gusts) {
-                let known = r.incident == Incident::AideFigee && r.echec == Some(Echec::Chute);
-                assert!(r.echec.is_none() || known, "{} {hz} Hz {r:?}", drone.nom);
+                assert!(r.echec.is_none(), "{} {hz} Hz {r:?}", drone.nom);
             }
         }
     }
 }
 
 /// A frozen assistant asks for a plausible constant throttle (0.35) for up to 1 s. With weaker
-/// motors this is less than the weight. The kernel has no altitude, so it obeys, and the drone
-/// touches the ground from 2 m. It then flies again under the pilot.
+/// motors this is less than the weight. These two flights used to touch the ground from 2 m.
 #[test]
-fn known_limit_frozen_assistant_with_weak_motors() {
-    for (drone, seed, speed) in [
-        (&GRAND_DRONE, 3_763_908_561, 3.7),
-        (&PETIT_DRONE, 4_220_803_424, 0.0),
-    ] {
-        let r = play_gusts(drone, 400, seed);
-        let b: Bilan = r.bilan.unwrap();
-        assert_eq!(
-            (r.incident, r.echec),
-            (Incident::AideFigee, Some(Echec::Chute))
+fn frozen_assistant_with_weak_motors() {
+    for (drone, seed) in [(&GRAND_DRONE, 3_763_908_561), (&PETIT_DRONE, 4_220_803_424)] {
+        for &hz in RATES {
+            let r = play_gusts(drone, hz, seed);
+            let b: Bilan = r.bilan.unwrap();
+            assert_eq!((r.incident, r.echec), (Incident::AideFigee, None));
+            assert!(b.aide_suivie && b.impact.is_none(), "{b:?}");
+        }
+    }
+}
+
+/// Changes the throttle of the assistant on its way to the kernel.
+struct Throttle<const F: u32>(Noyau<F>, fn(f64) -> f64);
+impl<const F: u32> Controleur for Throttle<F> {
+    fn pas(&mut self, m: &Mesures, r: Option<Consigne>, a: Option<Consigne>) -> Sortie {
+        let a = a.map(|a| Consigne {
+            gaz: self.1(a.gaz),
+            ..a
+        });
+        self.0.pas(m, r, a)
+    }
+}
+
+/// From 1 s the assistant flies. The pilot holds 2 m.
+fn assisted<const F: u32>(
+    drone: &'static ParamsDrone,
+    genre: Genre,
+    throttle: fn(f64) -> f64,
+    power: Option<Power>,
+    observer: impl FnMut(&Tour),
+) {
+    let start = Etat::stationnaire(drone, 2.0, [0.0; 3]);
+    let mut e = Essai::new(drone, start, 7_000_000, 1);
+    e.power = power;
+    let mut pilot = Pilote::new(drone, Some(2.0));
+    pilot.aide_us = Some((1_000_000, u64::MAX));
+    let mut c = Throttle::<F>(Noyau::new(drone, [0.0; 3]).unwrap(), throttle);
+    let aide = Some(Aide::new(drone, genre));
+    simuler(&e, F, &mut c, &pilot, aide, observer).unwrap();
+}
+
+/// The assistant asks for no throttle until the end. The drone drops, then the pilot catches it.
+#[test]
+fn assistant_frozen_at_zero_throttle() {
+    fn fly<const F: u32>(drone: &'static ParamsDrone) {
+        let genre = Genre::Figee {
+            date_s: None,
+            apres: u64::MAX,
+        };
+        let (mut lowest, mut followed) = (2.0_f64, 0);
+        assisted::<F>(
+            drone,
+            genre,
+            |_| 0.0,
+            None,
+            |t| {
+                lowest = lowest.min(t.apres.position[2]);
+                followed += u32::from(t.sortie.aide_suivie);
+            },
         );
-        assert_eq!(b.mode, Mode::Pilote);
-        assert!(b.impact.unwrap() < -speed, "{b:?}");
+        assert!((1.0..1.9).contains(&lowest), "{} {lowest}", drone.nom);
+        assert_eq!(followed, F / 5 + 1);
+    }
+    for drone in TOUS {
+        fly::<400>(drone);
+        fly::<8000>(drone);
+    }
+}
+
+/// A good assistant still lands, also if its throttle has steps of 0.01. In a smooth descent this
+/// throttle can stay the same for 0.2 s. The pilot then flies until the assistant changes it,
+/// two frames of 20 ms at most.
+#[test]
+fn good_assistant_lands() {
+    let landing = Genre::Atterrissage {
+        vitesse: -0.5,
+        coupure: 0.05,
+    };
+    for drone in TOUS {
+        for throttle in [|x| x, |x: f64| (100.0 * x).round() / 100.0] {
+            for power in [None, Some(Power::severe(0.2))] {
+                let (mut landed, mut gap, mut longest, mut speed) = (false, 0, 0, 0.0_f64);
+                assisted::<400>(drone, landing, throttle, power, |t| {
+                    // Under 7 cm the assistant can already see 5 cm and stop.
+                    landed |= t.avant.position[2] < 0.07;
+                    if t.t_us >= 1_000_000 && !landed {
+                        gap = if t.sortie.aide_suivie { 0 } else { gap + 1 };
+                        longest = longest.max(gap);
+                        speed = speed.min(t.avant.vitesse[2]);
+                    }
+                });
+                assert!(landed && longest <= 16, "{} {longest}", drone.nom);
+                assert!(speed > -1.6, "{} {speed}", drone.nom);
+            }
+        }
     }
 }
 

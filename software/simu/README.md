@@ -68,8 +68,10 @@ Weak points of the kernel, not fixed, locked by the `known_limit_*` tests in [`t
 - **Gusts with a gyro bias.** The tilt error grows up to 10.4°, against 2.5° without gusts (petit).
 - **Descent without radio.** The throttle is fixed. From 5 m, the drone hits the ground at 7.1 m/s (grand) or 6.9 m/s (petit)
   with a battery at 20 % and the motor curve, against 4.6 and 4.1 m/s. Setting the throttle with the real curve gives 5.9 and 5.5 m/s.
-- **Frozen assistant.** It holds a constant throttle for up to 1 s. With weak motors the drone falls from 2 m to the ground:
-  20 (grand) and 3 (petit) flights out of 2000. So `gusts 2000` ends with an error. No other kind of failure.
+
+A frozen assistant that holds a constant throttle made 20 (grand) and 3 (petit) of these 2000 flights fall to the ground.
+The kernel now gives control back to the pilot after 0.2 s, and `gusts 2000` has no failure
+([rule and limits](../vol/README.md#frozen-ai)).
 
 ## What the results are worth
 - Physics is compared to the Python model on recorded traces (`reference/`). Maximum difference: 5e-13.
