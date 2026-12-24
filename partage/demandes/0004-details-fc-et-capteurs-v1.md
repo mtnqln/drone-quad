@@ -6,18 +6,18 @@ statut: ouverte
 date: 2026-12-24
 bloquant: false
 ---
-## Besoin
-Pour finaliser `software.vol.frequence_boucle`, le filtrage suivant le régime moteur (suite à la demande `0003` du châssis) et le futur portage Rust avant l'essai au banc sans hélices, merci de préciser dans `partage/interfaces/electronique.yaml` :
-- La référence exacte du capteur IMU embarqué sur la SpeedyBee F405 V5 (détermine la fréquence gyro native et la fréquence de boucle PID).
-- Le numéro d'UART retenu pour le récepteur i-BUS (`FlySky FS-iA6B`) ainsi que la confirmation de 4 sorties moteurs compatibles `DShot300`/`DShot600` avec les ESC `30A BLHeli_S`.
-- La compatibilité des ESC retenus avec **DShot bidirectionnel** (télémétrie RPM), avec la référence exacte du firmware.
-- La présence et le calibre du capteur de tension/courant batterie 3S (pour le réglage des seuils de sécurité batterie faible).
+## Need
+To finalize `software.vol.frequence_boucle`, RPM-tracking filtering (following chassis request `0003`) and the future Rust port before the bench test without propellers, please specify in `partage/interfaces/electronique.yaml`:
+- The exact part number of the onboard IMU sensor on the SpeedyBee F405 V5 (determines the native gyro rate and PID loop rate).
+- The UART number chosen for the i-BUS receiver (`FlySky FS-iA6B`) and confirmation of 4 motor outputs compatible with `DShot300`/`DShot600` for the `30A BLHeli_S` ESCs.
+- Compatibility of the chosen ESCs with **bidirectional DShot** (RPM telemetry), with the exact firmware name.
+- Presence and range of the 3S battery voltage/current sensor (for low-battery safety thresholds).
 
-Cette demande est non bloquante pour la validation de la demande `0002` et ne valide aucun achat.
+This request is non-blocking for validating request `0002` and does not validate any purchase.
 
 ## Réponse
-Grand drone, [hypothèses GEPRC](../interfaces/electronique.yaml) du 24 décembre 2026.
-STM32F405RGT6, IMU ICM-42688-P sur SPI3. Choisir un RX non inversé parmi les six UART annoncés pour i-BUS.
-Les quatre sorties PA8, PA9, PA10 et PC8 visent DShot300/600. Le retour de régime nécessite Bluejay G_H_30 sur les ESC BLHeli_S.
-Tension sur PC1, courant sur PC0 (échelle annoncée 179). Numéro d’UART, calibres, version de Bluejay et fréquences restent à confirmer.
-La SpeedyBee F405 V5 et les ESC 30A cités dans le besoin sont remplacés par le kit GEPRC TAKER F405 BLS 50A. Les réponses ci-dessus portent sur ce kit. Demande toujours ouverte.
+Large drone, [GEPRC hypotheses](../interfaces/electronique.yaml) from December 24, 2026.
+STM32F405RGT6, IMU ICM-42688-P on SPI3. Pick a non-inverted RX among the six announced UARTs for i-BUS.
+The four outputs PA8, PA9, PA10 and PC8 target DShot300/600. RPM feedback requires Bluejay G_H_30 on the BLHeli_S ESCs.
+Voltage on PC1, current on PC0 (announced scale 179). UART number, ranges, Bluejay version and rates remain to be confirmed.
+The SpeedyBee F405 V5 and 30A ESCs cited in the need are replaced by the GEPRC TAKER F405 BLS 50A kit. The answers above apply to this kit. Request still open.

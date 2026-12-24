@@ -6,18 +6,18 @@ statut: fermee
 date: 2026-12-24
 bloquant: true
 ---
-## Besoin
-Quelle architecture de calcul ? Le choix des cartes en dépend.
-- Un Arduino Uno peut suffire à un vol simple, mais pas à de l'IA embarquée.
-- Un Raspberry Pi convient à l'IA, mais Linux n'est pas temps réel : la stabilisation va plutôt sur un microcontrôleur dédié.
-- Le châssis n'accepte aujourd'hui qu'UNE carte. En prévoir deux impose une demande à la partie chassis.
+## Need
+What compute architecture? The choice of boards depends on it.
+- An Arduino Uno can be enough for simple flight, but not for onboard AI.
+- A Raspberry Pi fits AI, but Linux is not real-time: stabilization should go on a dedicated microcontroller.
+- Today the chassis accepts ONLY ONE board. Planning two requires a request to the chassis part.
 
-Renseigner `vol.pile_logicielle` et `ia.fonctions` dans `software.yaml`, puis répondre ici.
+Fill in `vol.pile_logicielle` and `ia.fonctions` in `software.yaml`, then reply here.
 
 ## Réponse
-V1 proposée dans software.yaml 0.2.0 et software/README.md. Un seul
-contrôleur Betaflight avec IMU, aucune IA embarquée. Pas de second support
-à prévoir. Électronique, vérifier UART iBus, quatre sorties DShot et
-montage amorti avec le châssis avant de fermer cette demande.
-Ces hypothèses ne valident aucun achat.
-Mise à jour : Betaflight est remplacé par Rust ([décision 0003](../decisions/0003-controle-rust.md)). L’UART i-BUS et les sorties DShot restent suivis dans la demande 0004, le montage amorti dans la 0008.
+V1 proposed in software.yaml 0.2.0 and software/README.md. A single
+Betaflight controller with IMU, no onboard AI. No second mount
+needed. Electronics, check iBus UART, four DShot outputs and
+damped mounting with chassis before closing this request.
+These hypotheses do not validate any purchase.
+Update: Betaflight is replaced by Rust ([decision 0003](../decisions/0003-controle-rust.md)). The i-BUS UART and DShot outputs remain tracked in request 0004, the damped mounting in 0008.

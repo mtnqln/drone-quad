@@ -6,13 +6,13 @@ statut: ouverte
 date: 2026-12-24
 bloquant: true
 ---
-## Besoin
-Avant de commander les moteurs et les ESC, renseigner dans `electronique.yaml` :
-- `moteur.profondeur_filetage` : les M3x8 entrent de 3.4 mm, sans rondelle (lamage trop juste), et ne doivent pas toucher le bobinage ;
-- `esc.dimensions_LxlxH` : remplacé par la demande 0008, l'ESC passe au centre.
+## Need
+Before ordering the motors and ESCs, fill in `electronique.yaml`:
+- `moteur.profondeur_filetage`: M3x8 screws go 3.4 mm deep, without a washer (counterbore too tight), and must not touch the winding;
+- `esc.dimensions_LxlxH`: replaced by request 0008, the ESC moves to the center.
 
 ## Réponse
-Grand drone, hypothèses du 24 décembre 2026. La profondeur des A2212 reste inconnue.
-Mesurer avant serrage des M3×8 (3,4 mm engagés sans rondelle).
-L’ESC GEPRC 4 en 1 passe au centre. Les dimensions sur bras ne s’appliquent plus.
-Voir la [demande 0008](0008-empilement-grand-drone.md) et l’[interface](../interfaces/electronique.yaml).
+Large drone, hypotheses from December 24, 2026. The depth of the A2212 remains unknown.
+Measure before tightening the M3×8 screws (3.4 mm engaged without a washer).
+The GEPRC 4-in-1 ESC moves to the center. The dimensions on the arms no longer apply.
+See [request 0008](0008-empilement-grand-drone.md) and the [interface](../interfaces/electronique.yaml).
