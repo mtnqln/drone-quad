@@ -282,12 +282,14 @@ limits:
   # Modules
   - id: modules.hole_pattern
     group: modules
-    rule: "All modules shall use the 12 M3 holes per plate in pairs spaced 70 mm apart."
-    value: {grand-drone: [70], petit-drone: [70]}
+    rule: "All modules shall use M3 holes in pairs spaced 70 mm apart. The front and rear pairs of the small drone are 40 mm apart."
+    value: {grand-drone: [70], petit-drone: [70, 40]}
     comparison: in
     unit: mm
     status: exigence
     source:
+      - file: partage/decisions/0008-module-holes-and-motor-versions.md
+        section: "Decision"
       - file: partage/decisions/0002-interface-modulaire.md
         section: Decision
     proof: calculation

@@ -54,7 +54,7 @@ Status words: `mesure`, `calcule`, `exigence`, `hypothese`, `a_definir`. A resul
 ## modules
 | ID | Rule | Value | Unit | Status | Proof |
 |---|---|---|---|---|---|
-| modules.hole_pattern | 12 M3 holes per plate, in pairs spaced 70 mm apart. | 70 / 70 | mm | exigence | calculation |
+| modules.hole_pattern | M3 holes in pairs 70 mm apart, 40 mm at the front and rear of the small drone. | 70 / 70, 40 | mm | exigence | calculation |
 | modules.center_max_mass | Upper-deck module mass (mount included) within limit. | 275 / 250 | g | calcule | calculation |
 | modules.front_max_mass | Front module mass (mount included) within limit. | 150 / 80 | g | calcule | calculation |
 | modules.front_cog_x | Front module centre of gravity at most the stated distance from centre. | 100 / 95 | mm | calcule | calculation |
