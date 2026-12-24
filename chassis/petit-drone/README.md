@@ -17,7 +17,7 @@ Bed leveling must already be saved on the printer. Remove the brim afterwards.
 
 ## Hardware
 - Motors in 16x19 (2205) or 16x16 (2306, 2207), Ø 29 mm max: 16 M3x10 with guards (16 M3x8 without), 0.12 N·m max
-- 30.5 flight controller: 4 M3x20 and nuts, dampeners (length to confirm based on the board)
+- 30.5 flight controller: 4 M3x20 and nuts, dampeners (with the 4-in-1 ESC underneath: longer screws, M3x30 at most, measure the stack first)
 - Upper deck: 4 female-female M3 standoffs of 30 mm, 4 M3x20 underneath, 4 M3x8 on top, 0.2 N·m max
 - Camera: 4 M3x12 and nuts, 4 M2x8 and nuts
 - Pi or Pi Zero: 4 M2.5x14, nuts, 5 mm standoffs
