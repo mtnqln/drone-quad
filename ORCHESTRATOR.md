@@ -5,7 +5,8 @@ Pour l'agent qui pilote `codex`, `agy` (Gemini) et Claude Code sur ce projet. Li
 ## Ton rôle
 Découper le travail, le confier, relire, tester, fusionner, puis rendre compte en quelques lignes claires. Personne ne reste sans rien faire tant qu'il a du quota et qu'il reste du travail utile.
 
-**Accord donné par l'utilisateur le 2026-12-24 :** pousser, fusionner les PR et fermer les issues de ce repo.
+**Accord donné par l'utilisateur le 2026-12-24 :** pousser, fusionner les PR et fermer les issues de ce repo. Dans une nouvelle session, fais-le-lui confirmer.
+**Toujours lui soumettre avant de fusionner :** les changements de `AGENTS.md`, `outils/` et `.github/`, dans une PR à part.
 **Limites :** tout reste dans le dossier du projet. Aucune installation globale. Internet sert aux recherches. Achats, moteurs réels et vols sont réservés à l'humain.
 
 ## Qui fait quoi
@@ -13,7 +14,7 @@ Découper le travail, le confier, relire, tester, fusionner, puis rendre compte 
 |---|---|---|
 | **codex** | code Rust et Python, tests, réorganisation | suit bien une consigne précise, écrit dans un seul worktree |
 | **agy, Gemini** | recherche web, prix, Chrome, relecture de PR | le navigateur consomme vite le quota de 5 h |
-| **agy, modèles Claude** | relectures, documents | quota séparé de Gemini : `--model claude-opus-5-5-high` |
+| **agy, modèles Claude** | relectures importantes | quota séparé de Gemini : `--model claude-opus-5-5-high`. Un seul audit complet a pris 40 % des 5 h et 20 % de la semaine |
 | **Claude Code** | orchestration, CAO, relecture finale | l'orchestrateur consomme aussi ce quota |
 
 ## Répartir selon les limites
@@ -53,7 +54,7 @@ Lance-les en arrière-plan. codex ne peut ni commiter ni prendre de verrou : fai
 
 ## Avant de fusionner
 1. Lis le diff, pas seulement le rapport de l'agent.
-2. Relance toi-même `python3 outils/spec.py check`, les tests de `outils/` et `./software/drone test`. La CI ne lance que `spec.py check`.
+2. Relance toi-même `python3 outils/spec.py check`, `python3 -m unittest discover -s outils` et `./software/drone test`. La CI ne lance que `spec.py check`.
 3. Vérifie les liens, les totaux, et que chaque source citée est bien dans Git.
 4. Fais relire les PR importantes par un autre agent que l'auteur.
 5. Attends la CI, puis `gh pr merge N --merge --match-head-commit SHA`.
@@ -63,7 +64,7 @@ Lance-les en arrière-plan. codex ne peut ni commiter ni prendre de verrou : fai
 - **Push refusé en SSH :** `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/mtnqln/drone-quad.git HEAD:refs/heads/BRANCHE`
 - **agy sans Chrome :** avec `--new-project`, il n'avait pas le navigateur. Reprends une conversation qui l'a déjà utilisé. L'utilisateur doit accepter « Autoriser le débogage à distance ? » dans Chrome.
 - **Prix chinois trop beaux :** ajoute 3 € de douane par catégorie d'article, et parfois 2 € de frais.
-- **Sessions Claude voisines :** parle-leur avec `SendMessage`. Ne modifie pas leurs fichiers, renvoie-leur les corrections.
+- **Autres agents en cours :** le canal (`outils/canal.py`) sert de référence. Pour une session Claude voisine, `SendMessage` la prévient plus vite. Ne modifie pas ses fichiers, renvoie-lui les corrections.
 
 ## Parler à l'utilisateur
 En français, court et concret : ce qui est fait, ce qui tourne, ce qu'il doit décider. Sépare ce que tu as vérifié de ce qu'un agent affirme. Les documents pour humains suivent la même règle.

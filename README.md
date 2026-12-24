@@ -11,6 +11,8 @@ Deux drones quadricoptères imprimés en 3D, avec un logiciel de vol en Rust.
 | Pièces à acheter | [environ 292 €](electronique/grand-drone/ACHATS.md) | [environ 130 € sans les moteurs](electronique/petit-drone/ACHATS.md) |
 | Imprimer et monter | [guide](chassis/grand-drone/README.md) | [guide](chassis/petit-drone/README.md) |
 
+Le prix du grand comprend la radio, le chargeur et les accessoires de sécurité, qui servent aux deux.
+
 ## Où en est-on
 | Partie | Fait | Reste à faire |
 |---|---|---|
@@ -21,7 +23,7 @@ Deux drones quadricoptères imprimés en 3D, avec un logiciel de vol en Rust.
 **Rien n'est imprimé, acheté ni testé en vol.** Aucun des deux châssis ne résiste à une vraie chute.
 
 ## Essayer la simulation
-Il faut Rust, Python 3 et PyYAML (`pip install -r outils/requirements.txt`, de préférence dans un `.venv`).
+Il faut Rust, Python 3 et PyYAML (`pip install -r outils/requirements.txt`, dans un `.venv` du projet).
 
 ```bash
 ./software/drone                    # démonstration rapide
