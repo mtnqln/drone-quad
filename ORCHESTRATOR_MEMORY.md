@@ -34,13 +34,14 @@ Later: translate `AGENTS.md` (#30, the user approves it).
 - Choose the small drone motors, #25. Advice given: Velox V2306. An agent must first confirm its diameter (29 mm max).
 - Approve the removal of the old Python code, #31. #23 is merged, so nothing blocks it.
 - Measure the air drag once the drones are built, #43. The attitude estimate depends on it.
+- Turn off training on the Mistral account, then say so: until then, Mistral gets no project file.
 - Choose the link between the AI and the drone, #29. Not urgent.
 
 ## Decisions already made by the user
 - Everything stays inside the project folder, no global installation.
 - Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured.
-- DeepSeek V4.1 Flash (`opencode`) is unlocked: use it a lot for easy, guided tasks, also from the other agents. Rules in `ORCHESTRATOR.md`.
+- Two free helpers for easy, guided tasks, also from the other agents: DeepSeek (`opencode`), use it a lot, and Mistral 5 Nano (`vibe`), burn its small quota first. Rules in `ORCHESTRATOR.md`.
 - The AI sends requests through the port. It never drives the motors.
 - Work is spread over days to save quotas: start agents only when the user asks.
 - Everything is in English, except the main `README.md` and the messages to the user, which are in French.

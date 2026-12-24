@@ -1,6 +1,6 @@
 # Orchestrator guide
 
-For the agent that drives `codex`, `agy` (Gemini), Claude Code and DeepSeek (`opencode`) on this project. First read [`AGENTS.md`](AGENTS.md), then [`ORCHESTRATOR_MEMORY.md`](ORCHESTRATOR_MEMORY.md): where the work stopped and how to resume it. Keep this file up to date.
+For the agent that drives `codex`, `agy` (Gemini), Claude Code, and two helpers, DeepSeek (`opencode`) and Mistral (`vibe`), on this project. First read [`AGENTS.md`](AGENTS.md), then [`ORCHESTRATOR_MEMORY.md`](ORCHESTRATOR_MEMORY.md): where the work stopped and how to resume it. Keep this file up to date.
 
 ## Your role
 Split the work, hand it out, review, test, merge, then report in a few clear lines. Nobody stays idle as long as they have quota and useful work remains.
@@ -17,6 +17,7 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **agy, Claude models** | important reviews | separate quota from Gemini: `--model claude-opus-5-5-high`. One full audit took 40 % of the 5 h and 20 % of the week |
 | **Claude Code** | orchestration, CAD, final review | the orchestrator also uses this quota |
 | **DeepSeek V4.1 Flash** (`opencode`) | easy, guided tasks | free for now, use it a lot. Less capable: its work is always checked |
+| **Mistral 5 Nano** (`vibe`) | tiny tasks that need no project file | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
 
 ## Keep the issues up to date
 The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list, see [`AGENTS.md`](AGENTS.md). codex has no network: claim, update and close its issues for it. After each merge, unblock the issues that were waiting for it.
@@ -35,19 +36,19 @@ agy usage                                    # % LEFT, Gemini then Claude/GPT
 grep '"rate_limits"' "$(ls -t ~/.codex/sessions/*/*/*/*.jsonl | head -1)" | tail -1 \
   | grep -oE '"(used_percent|resets_at)": ?[0-9.]+'       # codex, % USED: 5 h, then week
 ```
-Claude Code: `claude -p "/usage"`, % USED. DeepSeek: no published limit.
+Claude Code: `claude -p "/usage"`, % USED. DeepSeek and Mistral: no known limit, an error message tells you when it is reached.
 
 1. Give the next task to the fitting agent with the most 5 h quota left.
 2. Under 20 %: only short tasks. Under 5 %: wait for the reset, and launch another agent in the meantime.
 3. Weekly quota under 25 %: keep this agent for what only it can do.
 4. An agent cut off by its quota resumes with its history, without redoing everything.
 5. Two tasks at the same time, yes, but never on the same files.
-6. Before you spend a strong agent, ask: which part is easy enough for DeepSeek? See the next section.
+6. Before you spend a strong agent, ask: which part is easy enough for a helper? See the next section.
 
-## Use DeepSeek as a helper
-A strong agent decides, writes the brief and checks. DeepSeek does the easy part. This applies to the orchestrator and to every agent it starts, so **put this section in their brief**.
+## Use DeepSeek and Mistral as helpers
+A strong agent decides, writes the brief and checks. A helper does the easy part. This applies to the orchestrator and to every agent it starts, so **put this section in their brief**.
 
-| Give to DeepSeek | Keep for a strong agent |
+| Give to a helper | Keep for a strong agent |
 |---|---|
 | translations, reformatting, links | flight kernel, safety, arming, motors |
 | a small function with an exact spec and an example | architecture, public interfaces, units |
@@ -55,19 +56,30 @@ A strong agent decides, writes the brief and checks. DeepSeek does the easy part
 | small scripts, renames, first draft of a README | code review, final decision, merge |
 | summary of a long file or log | anything about purchases or real hardware |
 
+**Which helper?**
+1. The task is tiny and stands alone (a pure function with its cases, a regex, a small script, a text to rewrite): **Mistral**, in an empty folder.
+2. The task needs files of the project, or Mistral is out of quota or fails: **DeepSeek**.
+3. DeepSeek fails twice: a strong agent.
+
 ```bash
 deepseek() {  # run it from the worktree: deepseek "$(cat brief.txt)"
   OPENCODE_CONFIG_CONTENT='{"share":"disabled","permission":{"edit":"allow","external_directory":"deny","webfetch":"deny","websearch":"deny","bash":{"*":"allow","git push*":"deny","git commit*":"deny","git stash*":"deny","gh *":"deny","sudo *":"deny","*canal.py*":"deny"}}}' \
   timeout 300 opencode run --standalone --auto -m opencode/deepseek-v4.1-flash-free "$1"
 }
+mistral() {  # empty folder, then brief: mistral build/orchestration/tiny "$(cat brief.txt)"
+  mkdir -p "$1" && git init -q "$1" && vibe --workdir "$1" --trust --smart-approve --model mistral-5-0-nano \
+    --time-limit 120 --max-turns 15 -p "$2"
+}
 ```
 1. **One small task per call**, about 5 minutes at most. Start several calls at once only on different files.
 2. **Guide it fully:** exact files, exact result, one example, what must not change, the check command. It follows the text to the letter, errors included.
 3. **Check every result:** read the diff, run the tests yourself, look at `git status`. The limits above stop common mistakes, but they do not block everything.
-4. **Two failures on the same task:** stop, and do it with a stronger agent.
-5. **Only this model.** Its provider keeps no data and does not train on it, says the [OpenCode page](https://opencode.ai/docs/zen/). Other free models may use the data, and this repository is private. Never send a secret.
+4. **Private data.** This repository is private.
+   - DeepSeek: its provider keeps no data and does not train on it, says the [OpenCode page](https://opencode.ai/docs/zen/). Use no other `opencode` model, some may use the data.
+   - Mistral: the free plan may train on what it receives, unless the user [turns it off](https://docs.mistral.ai/admin/security-access/privacy). Until the user confirms that, give it no project file. It can read outside its folder, so never ask it to. The `git init` in the command hides the project's Git state and `AGENTS.md` from it, keep it.
+   - Never send a secret to either.
 
-Seen in the first tests: good translation and correct code, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call DeepSeek: the orchestrator prepares or finishes the easy parts for it.
+Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call a helper: the orchestrator prepares or finishes the easy parts for it.
 
 ## Launch an agent
 One worktree per task, in `.claude/worktrees/`. Briefs and reports go in `build/orchestration/`, ignored by Git.
