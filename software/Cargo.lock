@@ -15,6 +15,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "flight-log"
+version = "0.1.0"
+
+[[package]]
 name = "port"
 version = "1.0.0"
 dependencies = [

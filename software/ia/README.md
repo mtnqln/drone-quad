@@ -22,6 +22,8 @@ the others according to the [flight limits](../vol/README.md).
   it talks to `simu outside DRONE` through stdin and stdout, holds an altitude
   and a horizontal position, and builds frames as `port/README.md` shows.
   Run `python3 software/ia/pilote_externe.py grand-drone` (or `petit-drone`).
+- `read_log.py` turns a [flight log](../log/README.md) into CSV and prints a short summary,
+  with the standard library: `python3 software/ia/read_log.py LOG.bin OUT.csv`.
 - `diagnostic_vibrations.py` estimates peaks by FFT. For the large drone,
   `premier_mode` is 68 Hz and replay reads the 63 to 77 Hz range in
   `vibrations.plage_premier_mode` of the [chassis v2.2.0](../../partage/interfaces/chassis.yaml).
