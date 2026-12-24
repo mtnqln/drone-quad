@@ -8,4 +8,5 @@ The bench accepts both drones. The user accepted 40 mm for the front and rear ho
 **Motor versions (#134):** `./motors.sh` builds and tests one mount per motor family, see [`README.md`](README.md#my-motor-my-file). The bench accepts 28xx (large), 25xx and 20xx (small); the published files do not change.
 Strength is calculated for them too. Thrust on 3S is an estimate.
 **Strength (#97):** calculated for each design, see [`bench/README.md`](bench/README.md#strength). Nothing is measured, and a human must choose `strength.min_safety_factor`.
-**Next:** vibration (#98).
+**Vibration (#98):** natural frequencies with and without modules and across motor versions, compared with hover speed and software filters, see [`bench/README.md`](bench/README.md#vibration). Nothing is measured, and a human must choose `vibration.min_mode_separation`.
+**Next:** real prints, measurements, and human choices for the 5 `a_definir` / real-test limits.
