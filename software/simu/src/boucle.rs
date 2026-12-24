@@ -188,6 +188,7 @@ pub fn simuler(
             aide_demandee: radio.aide_demandee,
         };
         let aide = proposition.map(|c| c.vers_consigne(t_us));
+        controleur.etat(t_us, &avant);
         let sortie = controleur.pas(&mesures, consigne, aide);
         mode = sortie.mode;
 

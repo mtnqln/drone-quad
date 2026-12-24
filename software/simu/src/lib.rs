@@ -14,6 +14,7 @@ pub mod controleur;
 pub mod diagnostic;
 pub mod effects;
 pub mod modele;
+pub mod outside;
 pub mod params;
 #[rustfmt::skip]
 pub mod params_generes;
