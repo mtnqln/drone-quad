@@ -1,19 +1,29 @@
-# Drone quad 440
+# Drone quad
 
-Quadricoptère de 440 mm imprimé en 3D : batterie 3S d'au moins 2200 mAh, Raspberry Pi ou Arduino au centre, caméra ou puce IA en modules.
+Deux quadricoptères imprimés en 3D, avec caméra ou puce IA en modules.
 
-![Aperçu du châssis](chassis/docs/apercu.png)
+| | Grand drone | Petit drone |
+|---|---|---|
+| Usage | extérieur, modules lourds | intérieur |
+| Taille, hélices | 440 mm, 10 pouces | 260 mm, 5 pouces protégées |
+| Châssis | 4 bras vissés, 375 g | un seul bloc, 173 g avec protections |
+| Batterie | 3S 2200 mAh ou plus | 3S 1300 mAh (à confirmer) |
+| Composants | [liste proposée](electronique/ACHATS.md) | [à choisir](partage/demandes/0005-composants-petit-drone.md) |
+| | ![Grand drone](chassis/grand-drone/docs/apercu.png) | ![Petit drone](chassis/petit-drone/docs/apercu.png) |
 
 | Partie | État |
 |---|---|
-| [`chassis/`](chassis/) | v2.1 conçue et simulée, prête pour un essai d'impression |
+| [`chassis/`](chassis/) | grand v2.1 et petit v1.0 calculés, prêts pour un essai d'impression |
 | [`electronique/`](electronique/) | achats proposés, rien de commandé |
 | [`software/`](software/) | à démarrer |
 
 ## Châssis
-Choix techniques, limites et ajout de modules : [`chassis/COMPTE_RENDU.md`](chassis/COMPTE_RENDU.md).
+- Choix, limites et modules : [grand drone](chassis/grand-drone/COMPTE_RENDU.md), [petit drone](chassis/petit-drone/COMPTE_RENDU.md).
+- Aucun des deux n'est imprimé : les résultats viennent de calculs.
+- Le petit tient en un seul bloc, imprimé en 11 h 30 environ.
+- Aucun ne résiste à une chute franche. Prévoir des patins souples.
 
-## Électronique
+## Électronique (grand drone)
 - Liste d'achat proposée, environ 400 € hors port ; rien n'est commandé.
 - 4 moteurs A2212, 4 ESC 30 A, contrôleur de vol F405, radio FlySky, batterie 3S 2200 mAh.
 - Commander d'abord 1 seul moteur pour mesurer ses filetages.
@@ -24,7 +34,9 @@ Les parties échangent par [`partage/`](partage/) : dimensions, contraintes, que
 
 ```bash
 pip install -r outils/requirements.txt
-python3 outils/spec.py get chassis.batterie     # lire une spec
+python3 outils/spec.py get chassis.batterie     # lire une spec du grand drone
+python3 outils/spec.py get petit-drone/chassis  # la même chose pour le petit
+python3 outils/canal.py etat                    # qui travaille sur quoi en ce moment
 python3 outils/spec.py demandes electronique    # voir ce qu'on attend d'une partie
 python3 outils/spec.py check                    # vérifier que tout est compatible
 ```

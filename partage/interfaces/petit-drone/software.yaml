@@ -1,0 +1,11 @@
+# Petit drone. La partie software reprend ce fichier et en devient seule responsable.
+partie: software
+version: 0.1.0
+maj: 2026-12-24
+resume: Rien de défini. Le vol en intérieur se fait sans GPS.
+specs:
+  vol:
+    pile_logicielle: {valeur: null, unite: "-", statut: a_definir, source: "", note: "la même que le grand drone si possible"}
+    capteurs: {valeur: null, unite: "-", statut: a_definir, source: "", note: "sans GPS en intérieur : télémètre et flux optique à étudier"}
+  ia:
+    fonctions: {valeur: null, unite: "-", statut: a_definir, source: ""}

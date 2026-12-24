@@ -1,5 +1,5 @@
-"""Controles du gcode. Usage: python3 test_gcode.py plateau_1.gcode [...]   (mods.json attendu a cote, pour les plateaux 1 et 2)
-Limites de la machine, ilots imprimes dans le vide, densite autour des 8 boulons de bras."""
+"""Controles du gcode. Usage, depuis build/: python3 test_gcode.py plateau_1.gcode [...]
+Limites de la machine, ilots imprimes dans le vide, densite des colonnes de vis."""
 import sys,json,re,pathlib,numpy as np
 from scipy import ndimage
 PAS=.2;N=int(225/PAS);A_FIL=np.pi*1.75**2/4
@@ -37,16 +37,12 @@ def controle(f):
             lab,n=ndimage.label(g);touche=np.unique(lab[prec&g]);vide+=[(round(z,1),i) for i in range(1,n+1) if i not in touche]
         prec=ndimage.binary_dilation(g,rond)
     chk('aucun ilot dans le vide',not vide,vide[:5])
-    if not f.endswith('plateau_3.gcode'):
-        import ast                                 # memes formules de placement que frame.py, sans importer cadquery
-        a=ast.parse((pathlib.Path(__file__).parent/'frame.py').read_text());d={}
-        for n in a.body:
-            if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='P': d={k.arg:ast.literal_eval(k.value) for k in n.value.keywords}
-        c=218-d['pad_r'];z=np.unique(P[:,4]);z=z[(z>8)&(z<28)];x,y,v=points(P[(P[:,4]>8)&(P[:,4]<28)],.1);r=[]
-        for br in d['bolt_r']:
-            for by in(-d['bolt_y'],d['bolt_y']):
-                for X,Y in((br-d['r0']+7,c+by),(c-by,br-d['r0']+7)):
-                    h=np.hypot(x-X,y-Y);r.append(v[(h>1.8)&(h<4.5)].sum()/(np.pi*(4.5**2-1.8**2)*PAS*len(z)))
-        chk('bras pleins autour des boulons (>= 85 %)',min(r)>=.85,f'{min(r):.0%} a {max(r):.0%}')
+    # colonnes pleines de mods.json qui portent un rayon de trou: matiere entre le trou et le bord de la colonne
+    p=pathlib.Path(f);i=p.stem.split('_')[-1];r=[]
+    for X,Y,R,h,*t in json.loads((p.parent/'mods.json').read_text()).get(i,[]):
+        if not t: continue
+        a=(1.2,h-1.2) if h<8 else (6.5,h-6.5);Q=P[(P[:,4]>a[0])&(P[:,4]<a[1])&(np.minimum(P[:,0],P[:,2])<X+9)&(np.maximum(P[:,0],P[:,2])>X-9)&(np.minimum(P[:,1],P[:,3])<Y+9)&(np.maximum(P[:,1],P[:,3])>Y-9)]
+        x,y,v=points(Q,.1);d=np.hypot(x-X,y-Y);r.append(v[(d>t[0])&(d<R)].sum()/(np.pi*(R**2-t[0]**2)*PAS*len(np.unique(Q[:,4]))))
+    if r: chk('colonnes de vis pleines (>= 85 %)',min(r)>=.85,f'{min(r):.0%} a {max(r):.0%}')
     return ok
 if __name__=='__main__': sys.exit(not all([controle(f) for f in sys.argv[1:]]))

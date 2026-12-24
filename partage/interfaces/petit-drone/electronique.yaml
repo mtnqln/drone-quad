@@ -1,0 +1,33 @@
+# Petit drone. Valeurs de départ posées par la partie châssis pour dimensionner la structure.
+# Rien n'est choisi : la partie électronique reprend ce fichier (demande 0005) et en devient seule responsable.
+partie: electronique
+version: 0.1.0
+maj: 2026-12-24
+resume: Aucun composant choisi. Hypothèses qui ont servi à dimensionner le châssis de 260 mm.
+specs:
+  moteur:
+    modele: {valeur: null, unite: "-", statut: a_definir, source: "", note: "visé : 2205, environ 2300 KV"}
+    diametre: {valeur: 28, unite: mm, statut: hypothese, source: "classe 2205"}
+    entraxes_fixation: {valeur: [16, 19], unite: mm, statut: hypothese, source: "classe 2205"}
+    masse: {valeur: 30, unite: g, statut: hypothese, source: "https://oscarliang.com/arris-d2205-2300kv-motor/", note: "l'unité, x4"}
+    poussee_max: {valeur: 500, unite: g, statut: hypothese, source: "1180 g mesurés à 16 V, https://oscarliang.com/emax-rs2205s-2300kv-motors/", note: "l'unité en 3S, extrapolée avec marge, à mesurer au banc"}
+    profondeur_filetage: {valeur: null, unite: mm, statut: a_definir, source: ""}
+  helice:
+    diametre: {valeur: 127, unite: mm, statut: hypothese, source: "5 pouces"}
+    masse_totale: {valeur: 20, unite: g, statut: hypothese, source: "estimation", note: "les 4"}
+  esc:
+    modele: {valeur: null, unite: "-", statut: a_definir, source: "", note: "carte 4 en 1 au centre, ou 4 ESC sur les bras"}
+    dimensions_LxlxH: {valeur: null, unite: mm, statut: a_definir, source: ""}
+    masse_totale: {valeur: 20, unite: g, statut: hypothese, source: "estimation, carte 4 en 1"}
+    protocole: {valeur: null, unite: "-", statut: a_definir, source: ""}
+  batterie:
+    tension_nominale: {valeur: 11.1, unite: V, statut: hypothese, source: "3S"}
+    capacite_min: {valeur: 1300, unite: mAh, statut: hypothese, source: "3S 1300 type"}
+    dimensions_LxlxH: {valeur: [72, 36, 23], unite: mm, statut: hypothese, source: "https://www.buddyrc.com/products/tattu-1300mah-45c-3s1p-11-1v-lipo-battery-pack-with-xt60-plug-1"}
+    masse: {valeur: 119, unite: g, statut: hypothese, source: "https://www.buddyrc.com/products/tattu-1300mah-45c-3s1p-11-1v-lipo-battery-pack-with-xt60-plug-1"}
+  calcul:
+    controleur_vol: {valeur: null, unite: "-", statut: a_definir, source: "", note: "trous de 30.5 ou 20 mm"}
+    ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: ""}
+    recepteur_radio: {valeur: null, unite: "-", statut: a_definir, source: "", note: "réutiliser celui du grand drone si possible"}
+  divers:
+    masse_cablage_et_cartes: {valeur: 70, unite: g, statut: hypothese, source: "estimation", note: "contrôleur, récepteur, fils, connecteurs"}

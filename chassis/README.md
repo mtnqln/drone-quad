@@ -1,24 +1,11 @@
 # Châssis
-Deux plaques, quatre bras identiques avec pied intégré, six entretoises. Choix et limites : [`COMPTE_RENDU.md`](COMPTE_RENDU.md).
+| | [`grand-drone/`](grand-drone/) | [`petit-drone/`](petit-drone/) |
+|---|---|---|
+| Usage | extérieur, modules lourds | intérieur |
+| Taille entre moteurs opposés | 440 mm | 260 mm |
+| Hélices | 10 pouces | 5 pouces, protégées |
+| Structure | 2 plaques, 4 bras vissés | un seul bloc |
+| Masse imprimée | 375 g | 173 g |
+| Impression | 2 plateaux de 15 h 30 | 11 h 30, puis 2 x 1 h 50 |
 
-- `src/` : CAO paramétrique (CadQuery), modules, tests, découpe et profil d'impression
-- `cao/` : STEP et STL
-- `impression/` : gcode prêts à imprimer et projets 3MF
-- `VERIFICATION.md` : contrôles et limites
-
-## Imprimer
-Lancer `drone_plateau_1.gcode` puis `drone_plateau_2.gcode` : environ 15 h 30 et 189 g de PLA+ chacun. `drone_plateau_3.gcode` contient les modules facultatifs (étage et support caméra) : 1 h 40, 16 g. Le nivellement doit déjà être enregistré dans l'imprimante, le fichier le recharge sans le refaire. Retirer ensuite la bordure.
-
-## Visserie
-- 16 M3x50, écrous nylstop et 32 rondelles (bras), 0.25 N·m au plus
-- 16 M3x8 (moteurs), sans rondelle, 0.12 N·m au plus
-- 4 M2.5x16 et écrous, sans rondelle (carte) ; tête de 4.5 mm au plus près du connecteur de l'Uno
-- 2 sangles de 20 mm, colliers pour les ESC
-- Étage : 4 entretoises M3 femelle-femelle de 30 mm, 8 M3x8
-- Caméra : 4 M3x12 et écrous (2 pour le socle, 2 pour le pivot), 4 M2 et écrous
-
-## Montage
-- Étage : poser les 4 vis du dessous avant de fermer la baie de la batterie.
-- Les M3x8 entrent d'environ 3.4 mm dans le moteur : vérifier qu'elles ne touchent pas le bobinage.
-- Arduino Uno avec une batterie de plus de 28 mm d'épaisseur : monter par le dessous les 2 vis opposées à l'USB.
-- Équilibrer les hélices et poser la centrale inertielle sur mousse.
+`commun/` : profil d'impression, découpe et test du gcode, partagés par les deux.

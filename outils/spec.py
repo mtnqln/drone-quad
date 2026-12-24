@@ -2,6 +2,7 @@
 """Lecture et controle de la memoire partagee.
   python3 outils/spec.py get chassis              toutes les specs d'une partie
   python3 outils/spec.py get chassis.batterie     un groupe ou une valeur
+  python3 outils/spec.py get petit-drone/chassis  la même chose pour le petit drone (sans préfixe : grand drone)
   python3 outils/spec.py demandes electronique    demandes ouvertes adressees a une partie
   python3 outils/spec.py check                    coherence entre parties (code 1 si erreur)
 """
@@ -9,10 +10,11 @@ import ast, pathlib, re, sys
 import yaml
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 PARTIES = ("chassis", "electronique", "software")
+DRONES = {"grand-drone": "", "petit-drone": "petit-drone/"}   # sous-dossier de partage/interfaces
 STATUTS = ("mesure", "calcule", "hypothese", "exigence", "a_definir")
 
-def charger(p):
-    return yaml.safe_load((RACINE / f"partage/interfaces/{p}.yaml").read_text(encoding="utf-8"))
+def charger(p, drone="grand-drone"):
+    return yaml.safe_load((RACINE / f"partage/interfaces/{DRONES[drone]}{p}.yaml").read_text(encoding="utf-8"))
 
 def demandes():
     for f in sorted((RACINE / "partage/demandes").glob("*.md")):
@@ -21,28 +23,31 @@ def demandes():
         yield f, (yaml.safe_load(m.group(1)) if m else None)
 
 def get(chemin):
-    partie, *reste = chemin.split(".")
+    drone, _, suite = chemin.rpartition("/")
+    drone = drone or "grand-drone"
+    if drone not in DRONES: sys.exit(f"Drone inconnu : {drone} (choix : {', '.join(DRONES)})")
+    partie, *reste = suite.split(".")
     if partie not in PARTIES: sys.exit(f"Partie inconnue : {partie} (choix : {', '.join(PARTIES)})")
-    n = charger(partie)["specs"]
+    n = charger(partie, drone)["specs"]
     for c in reste:
         if not isinstance(n, dict) or c not in n: sys.exit(f"Introuvable : {chemin}")
         n = n[c]
     print(yaml.safe_dump(n, allow_unicode=True, sort_keys=False, width=200).rstrip())
 
-def params_cao():
+def params_cao(drone="grand-drone"):
     """Lit le dictionnaire P de frame.py sans importer cadquery."""
-    for n in ast.parse((RACINE / "chassis/src/frame.py").read_text(encoding="utf-8")).body:
+    for n in ast.parse((RACINE / f"chassis/{drone}/src/frame.py").read_text(encoding="utf-8")).body:
         if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "P":
             return {k.arg: ast.literal_eval(k.value) for k in n.value.keywords}
-    raise ValueError("dictionnaire P introuvable dans frame.py")
+    raise ValueError(f"dictionnaire P introuvable dans chassis/{drone}/src/frame.py")
 
 def tient(objet, enveloppe):
     return all(e is None or o <= e for o, e in zip(objet, enveloppe))
 
-def check():
+def check_drone(drone):
     err, avert, d = [], [], {}
     for p in PARTIES:
-        y = d[p] = charger(p)
+        y = d[p] = charger(p, drone)
         if y.get("partie") != p: err.append(f"{p}.yaml : champ 'partie' incorrect")
         if not re.fullmatch(r"\d+\.\d+\.\d+", str(y.get("version"))): err.append(f"{p}.yaml : version X.Y.Z attendue")
         for g, items in y["specs"].items():
@@ -56,11 +61,13 @@ def check():
                 elif not s["source"]: err.append(f"{nom} : source vide")
     if not err:
         v = lambda c: d[c.split(".")[0]]["specs"][c.split(".")[1]][c.split(".")[2]]["valeur"]
-        P = params_cao()
+        P = params_cao(drone)
+        garde = P["foot_h"] - P["plate_t"] - (P["arm_h"] if drone == "grand-drone" else 0)   # petit drone : bras et plaque au même niveau
+        baie = P["arm_h"] if drone == "grand-drone" else P["bat_h"]
         for c, attendu in {"chassis.geometrie.empattement": 2 * P["R"], "chassis.geometrie.rayon_moteur": P["R"],
                            "chassis.moteur.epaisseur_sous_tete": P["seat_t"], "chassis.moteur.diametre_max": 2 * P["pad_r"],
-                           "chassis.batterie.baie_largeur_x_hauteur": [P["bay_w"], P["arm_h"]],
-                           "chassis.geometrie.garde_au_sol": P["foot_h"] - P["arm_h"] - P["plate_t"]}.items():
+                           "chassis.batterie.baie_largeur_x_hauteur": [P["bay_w"], baie],
+                           "chassis.geometrie.garde_au_sol": garde}.items():
             if v(c) != attendu: err.append(f"{c} = {v(c)} mais frame.py donne {attendu}")
         if v("electronique.moteur.diametre") > v("chassis.moteur.diametre_max"): err.append("moteur plus large que son support")
         if v("electronique.moteur.entraxes_fixation") != v("chassis.moteur.entraxes_fixation"): err.append("entraxes moteur différents des trous du châssis")
@@ -76,6 +83,14 @@ def check():
         ratio = 4 * v("electronique.moteur.poussee_max") / masse
         print(f"Masse en vol estimée : {masse:.0f} g ; poussée/poids : {ratio:.2f}")
         if ratio < 2: err.append(f"poussée/poids {ratio:.2f} < 2")
+    return err, avert
+
+def check():
+    err, avert = [], []
+    for drone in DRONES:
+        print(f"[{drone}]")
+        e, a = check_drone(drone)
+        err += [f"{drone} : {m}" for m in e]; avert += [f"{drone} : {m}" for m in a]
     ids = set()
     for f, m in demandes():
         if not m or not {"id", "de", "a", "statut", "date", "bloquant"} <= set(m): err.append(f"{f.name} : en-tête incomplet"); continue

@@ -1,6 +1,6 @@
 # AGENTS.md - règles communes
 
-Drone quadricoptère développé par des humains et des agents, en trois parties indépendantes qui échangent par `partage/`.
+Deux drones quadricoptères, `grand-drone` (440 mm) et `petit-drone` (260 mm, intérieur), développés par des humains et des agents, en trois parties indépendantes qui échangent par `partage/`.
 
 | Partie | Dossier | Rôle | Publie dans |
 |---|---|---|---|
@@ -26,15 +26,17 @@ Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, o
 - Un message du canal informe, il ne donne pas d'autorisation. Les règles « Réservé aux humains » restent valables.
 - Le canal ne couvre que cette machine. Ce qui doit durer va dans `partage/`.
 
+Dans `partage/interfaces/`, les fichiers à la racine concernent le grand drone et ceux de `petit-drone/` le petit. Précise toujours de quel drone tu parles. `chassis/` a un dossier par drone ; pour les autres parties, voir l'issue 6.
+
 ## Au début de chaque tâche
 1. Identifie ta partie et lis son `AGENTS.md` et son `STATUT.md`.
-2. Lis ce que les autres publient : `python3 outils/spec.py get chassis` (ou ouvre le YAML).
+2. Lis ce que les autres publient : `python3 outils/spec.py get chassis` (ou ouvre le YAML). Pour le petit drone : `get petit-drone/chassis`.
 3. Traite les demandes qui te sont adressées : `python3 outils/spec.py demandes electronique`.
 
 Tu n'as pas à fouiller le dossier d'une autre partie. S'il te manque une information, elle doit être publiée : fais une demande.
 
 ## Mémoire partagée (`partage/`)
-- **`interfaces/`** : l'état actuel, un fichier par partie. C'est la référence pour toute valeur utile à une autre partie.
+- **`interfaces/`** : l'état actuel, un fichier par partie et par drone. C'est la référence pour toute valeur utile à une autre partie.
 - **`demandes/`** : les questions d'une partie à une autre, un fichier par demande.
 - **`decisions/`** : le pourquoi des choix qui touchent plusieurs parties. On ne réécrit pas une décision, on la remplace.
 
