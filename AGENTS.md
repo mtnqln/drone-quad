@@ -9,6 +9,8 @@ Deux drones quadricoptères, `grand-drone` (440 mm) et `petit-drone` (260 mm, in
 | Software | `software/` | pilotage, simulation, IA | `partage/interfaces/software.yaml` |
 
 ## Travailler à plusieurs en même temps
+Tu pilotes d'autres agents ? Lis [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
+
 Plusieurs agents (Claude, Gemini...) travaillent en parallèle. Le canal les coordonne en direct, sans commit : `python3 outils/canal.py --help`.
 
 Choisis un nom unique et garde-le, par exemple `export AGENT=gemini-software`, ou ajoute `--agent NOM` à chaque commande.
