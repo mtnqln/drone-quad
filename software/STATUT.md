@@ -45,3 +45,8 @@ Large-angle reduction can still reach software division. Next, check
 that path and measure full firmware timing on a board without propellers.
 
 **Issues 122 and 62, both drones** — PC tests cover DShot FIFO handling, late flight ticks and the 200 Hz [firmware log](firmware/README.md). The SPI2 pins come from the public pin map. Next, check watchdog timing, DMA and flash recovery without propellers.
+
+**Issue 121, both drones** — The motors stay off or low on the ground: radio loss before the first
+raised throttle cuts, start is refused above 0.4 rad of tilt or with the assist switch on, and switch off
+works even with another bad channel. PC tests only. Next, a human decides if switch off
+also wins over a failsafe throttle, and confirms the tilt limit on the bench.

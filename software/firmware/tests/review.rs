@@ -1,4 +1,4 @@
-//! Independent review (issue 66). An ignored test proves an open defect: it must pass after the fix.
+//! Independent review (issue 66). Each test proved a defect that is now fixed.
 use drivers::icm42688::Sample;
 use firmware::*;
 
@@ -55,15 +55,30 @@ impl Bench {
 }
 
 #[test]
-#[ignore = "defect: radio loss on the ground at zero throttle starts the motors"]
 fn transmitter_off_on_the_ground_keeps_the_motors_low() {
     let (most, time) = Bench::armed().watch(None);
     assert!(most < 0.1, "motors at {most}, stopped after {time} us");
 }
 
 #[test]
-#[ignore = "defect: switch off is ignored when another used channel is out of range"]
 fn switch_off_stops_the_motors_with_a_broken_stick() {
     let (most, time) = Bench::armed().watch(Some(frame(1000, 900)));
     assert!(time < 20_000, "motors at {most}, stopped after {time} us");
+}
+
+#[test]
+fn transmitter_off_in_flight_still_descends() {
+    let mut b = Bench::armed();
+    let mut raised = frame(2000, 1500);
+    raised[6..8].copy_from_slice(&1400u16.to_le_bytes());
+    let sum = raised[..30].iter().fold(u16::MAX, |a, b| a - u16::from(*b));
+    raised[30..].copy_from_slice(&sum.to_le_bytes());
+    assert!(b.tick(Some(raised)).is_some());
+    // Low throttle again for a moment, in the air.
+    for _ in 0..800 {
+        assert!(b.tick(Some(frame(2000, 1500))).is_some());
+    }
+    let (most, time) = b.watch(None);
+    assert!(most > 0.15, "motors at {most}");
+    assert!((3_490_000..3_510_000).contains(&time), "{time} us");
 }

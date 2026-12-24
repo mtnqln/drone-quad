@@ -87,7 +87,7 @@ fn random(out: &mut impl Write, mut seed: u32, small: bool) {
         seed ^= seed << 5;
         seed as f32 / u32::MAX as f32
     };
-    let p = profile(small, [draw() - 0.5, draw() - 0.5, 3.1], rpm);
+    let p = profile(small, [0.8 * draw() - 0.4, 0.8 * draw() - 0.4, 3.1], rpm);
     let mut kernel = Vol::<8000>::initialiser(p).unwrap();
     let mut time = 0;
     for tick in 0..8000 {

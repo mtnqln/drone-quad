@@ -13,16 +13,21 @@ mode of the chassis, then a 90 Hz PT1 low-pass filter.
 The flight turns the body speeds into ZYX angle derivatives at the
 midpoint, at 400 or 500 Hz. Near vertical, if the cosine of the pitch
 falls below 0.0001 in absolute value, the conversion fails and the flight stops.
+With the motors stopped, this failure does not lock the kernel.
 `cascade.rs` limits the integrals and mixes the Quad-X commands.
 
 - `guard.rs` requires a valid radio and IMU and a throttle of at most 0.05
   at start. The first frame stays under radio control.
+- The motors do not start if the estimated roll or pitch is above 0.4 rad (`START_TILT`, an assumption).
+  After such a tilt by hand, the drone must lie still for a moment: the angles then restart from gravity.
+  Tilt never cuts the motors in flight. With the arming gate, a refused start needs the switch off, then on.
 - The AI does not command any motor. It requires an explicit request, neutral
-  sticks and an active setpoint, finite and aged 0 to 200 ms.
+  sticks, a pilot throttle above 0.05 and an active setpoint, finite and aged 0 to 200 ms.
   Otherwise a healthy radio takes over. AI limits are ±0.25 rad in
   tilt, ±1 rad/s in yaw and 0.15 to 0.75 for the throttle.
 - A lost, future, invalid radio, outside throttle [0, 1] or older than 500 ms
   triggers a simulated descent at the profile throttle, then the cut after 3 s.
+  If the pilot throttle never passed 0.05 since arming, the motors are cut at once.
 - While running, an invalid IMU, an overrun of 35 rad/s or 160 m/s²
   per axis or 50 ms of identical gyro cause an immediate stop.
   A still sensor with rounded values can also trigger it. After a stop

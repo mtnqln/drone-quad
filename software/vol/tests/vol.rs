@@ -29,6 +29,13 @@ fn r() -> Request {
         throttle: 0.,
     }
 }
+/// In flight: a radio loss descends and the assist is allowed.
+fn raised() -> Request {
+    Request {
+        throttle: 0.4,
+        ..r()
+    }
+}
 #[test]
 fn pannes() {
     for k in 0..3 {
@@ -51,13 +58,14 @@ fn pannes() {
 fn temps() {
     assert!(Vol::<0>::initialiser(profil()).is_none());
     let mut v = Vol::<8000>::initialiser(profil()).unwrap();
-    for i in 0..=24001 {
-        let s = v.pas(m(i * 125), (i == 0).then(r), None);
+    for i in 0..=24002 {
+        let radio = [r(), raised()].get(i as usize).copied();
+        let s = v.pas(m(i * 125), radio, None);
         assert_eq!(
             s.mode,
             match i {
-                0 => Mode::Pilot,
-                1..=24000 => Mode::Descent,
+                0 | 1 => Mode::Pilot,
+                2..=24001 => Mode::Descent,
                 _ => Mode::Cut,
             }
         );
@@ -80,13 +88,13 @@ fn priorite() {
         ..r()
     });
     assert!(!v.pas(m(0), Some(r()), a).assisted);
-    assert!(v.pas(m(1000), Some(r()), a).assisted);
+    assert!(v.pas(m(1000), Some(raised()), a).assisted);
     assert!(
         !v.pas(
             m(2000),
             Some(Request {
                 axes: [0.1; 3],
-                ..r()
+                ..raised()
             }),
             a
         )
@@ -98,14 +106,15 @@ fn radio_incoherente() {
     for age in [125, 126] {
         let mut v = Vol::<8000>::initialiser(profil()).unwrap();
         v.pas(m(0), Some(r()), None);
+        v.pas(m(125), Some(raised()), None);
         let radio = Request {
             age_us: age,
             axes: [0.1; 3],
             ..r()
         };
         // Descente comme pour une perte radio, puis reprise sur une trame saine.
-        assert_eq!(v.pas(m(125), Some(radio), None).mode, Mode::Descent);
-        assert_eq!(v.pas(m(250), Some(r()), None).mode, Mode::Pilot);
+        assert_eq!(v.pas(m(250), Some(radio), None).mode, Mode::Descent);
+        assert_eq!(v.pas(m(375), Some(r()), None).mode, Mode::Pilot);
     }
 }
 #[test]
@@ -390,8 +399,9 @@ fn pas_manques() {
 fn coupure_sur_temps_ecoule() {
     let mut v = Vol::<1000>::initialiser(profil()).unwrap();
     v.pas(m(0), Some(r()), None);
+    v.pas(m(1000), Some(raised()), None);
     for i in 1..=1001 {
-        let s = v.pas(m(i * 3000), None, None);
+        let s = v.pas(m(1000 + i * 3000), None, None);
         assert_eq!(s.mode, if i == 1001 { Mode::Cut } else { Mode::Descent });
     }
 }
@@ -445,8 +455,10 @@ fn late_active_stays_stopped_even_after_off() {
     for descent in [false, true] {
         let mut v = Vol::<8000>::initialiser(profil()).unwrap();
         v.pas(m(0), Some(r()), None);
-        v.pas(m(125), (!descent).then(r), None);
-        for (t, enabled) in [(2751, false), (2876, false), (3001, true)] {
+        v.pas(m(125), Some(raised()), None);
+        let s = v.pas(m(250), (!descent).then(r), None);
+        assert_eq!(s.mode == Mode::Descent, descent);
+        for (t, enabled) in [(2876, false), (3001, false), (3126, true)] {
             assert_eq!(
                 v.pas(m(t), Some(Request { enabled, ..r() }), None).mode,
                 Mode::Stop
@@ -473,4 +485,56 @@ fn held_sample_checks_every_bit() {
         }
         assert_eq!(v.pas(sample, Some(r()), None).mode, Mode::Stop);
     }
+}
+
+/// Rest at this roll and pitch, switch off. Then switch on for one tick.
+fn start_at<const F: u32>(gaz_descente: f32, angles: [f32; 3]) -> (Vol<F>, u64, Mode) {
+    let mut v = Vol::<F>::initialiser(Profil {
+        gaz_descente,
+        angles,
+        bande: None,
+        ..profil()
+    })
+    .unwrap();
+    let s = v.pas(m(0), Some(r()), None);
+    (v, 1_000_000 / u64::from(F), s.mode)
+}
+fn tilt_limit<const F: u32>() {
+    for descent in [0.2601675, 0.2] {
+        for axis in 0..2 {
+            for (tilt, mode) in [
+                (START_TILT, Mode::Pilot),
+                (START_TILT.next_up(), Mode::Idle),
+                (3., Mode::Idle),
+            ] {
+                for sign in [-1., 1.] {
+                    let mut angles = [0.; 3];
+                    angles[axis] = sign * tilt;
+                    let (_, _, seen) = start_at::<F>(descent, angles);
+                    assert_eq!(seen, mode, "{angles:?}");
+                }
+            }
+        }
+        // The yaw is free.
+        assert_eq!(start_at::<F>(descent, [0., 0., 3.]).2, Mode::Pilot);
+    }
+}
+#[test]
+fn start_needs_a_small_tilt() {
+    tilt_limit::<400>();
+    tilt_limit::<8000>();
+}
+#[test]
+fn a_large_tilt_in_flight_does_not_cut() {
+    let (mut v, step, _) = start_at::<8000>(0.25, [0.; 3]);
+    let mut most = 0f32;
+    for i in 1..16000 {
+        let mut x = m(i * step);
+        x.gyro = [1.5 + (i % 2) as f32 * 1e-4, 0., 0.];
+        x.rpm = None;
+        let s = v.pas(x, Some(raised()), None);
+        assert_eq!(s.mode, Mode::Pilot);
+        most = most.max(s.angles[0]);
+    }
+    assert!(most > 2.5, "{most}");
 }

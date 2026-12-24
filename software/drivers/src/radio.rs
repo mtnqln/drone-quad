@@ -111,7 +111,8 @@ pub enum Link {
     Waiting,
     /// The last correct frame was used.
     Good,
-    /// A used channel was out of range. The previous request keeps ageing.
+    /// A used channel was out of range. The previous request keeps ageing, but a valid
+    /// switch off still disarms it.
     OutOfRange,
     /// The receiver says that the link is lost.
     Failsafe,
@@ -141,6 +142,7 @@ impl Radio {
             return;
         };
         let m = &self.mapping;
+        // Open human choice: a failsafe throttle with the switch off counts as a lost link.
         if (m.failsafe.low..=m.failsafe.high).contains(&channels[m.failsafe.channel]) {
             self.last = None;
             self.link = Link::Failsafe;
@@ -148,6 +150,9 @@ impl Radio {
         }
         let in_range = |c: &usize| (RANGE[0]..=RANGE[1]).contains(&channels[*c]);
         if !m.used().iter().all(in_range) {
+            if let Some((_, request, _)) = &mut self.last {
+                request.enabled &= !in_range(&m.arm) || channels[m.arm] >= m.switch_on;
+            }
             self.link = Link::OutOfRange;
             return;
         }

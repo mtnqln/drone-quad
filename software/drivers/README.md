@@ -26,9 +26,11 @@ registers, with radio loss, failsafe frames, sensor faults and damaged bytes.
 ## Who decides what
 
 - **Arming gate:** arms only when the switch goes from off to on, with a low throttle, a good sensor,
-  1 s of good radio and an idle kernel. After a refusal or a fault, the switch must go back to off.
-  Switch off stops the motors at once, even in flight.
+  1 s of good radio, the assist switch off and an idle kernel. The kernel also refuses a large tilt. After a refusal or a fault, the switch must go back to off.
+  Switch off stops the motors at once, even in flight, and even if another used channel is out of range.
+  Open human choice: with a failsafe throttle, switch off is ignored and the link counts as lost.
 - **Flight kernel:** handles a radio loss in flight (descent, then cut after 3 s).
+  Before the throttle was raised for the first time, it cuts at once.
   The gate does not interfere, but it keeps the motors stopped after the cut.
 - **Sensor:** a bad reading repeats the last good sample for 2.5 ms at most, then becomes a fault.
   The motors stop. At 400 Hz one bad reading is enough.
