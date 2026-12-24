@@ -1,4 +1,7 @@
-# Petit drone — propositions du 24 décembre 2026
+# Petit drone — quoi acheter (24 décembre 2026)
+
+Prix relevés par agy le 24 décembre 2026, sans nouvelle vérification. Rien n’est acheté.
+[Prix par ligne](nomenclature.csv) · [relevés](../releves/) · [Carte et câblage](../README.md#carte-et-câblage)
 
 | Boutique | Panier | € |
 |---|---|---:|
@@ -10,21 +13,13 @@
 | Breizh Modélisme | [1 × VPLP014FXT 3S 1300 mAh 30C XT60](https://breizh-modelisme.com/products/batterie-lipo-3s-11-1v-1300mah-30c-connecteur-xt60-75x34x22mm-vplp014fxt) et port relais de 3,99 € | 30,29 |
 | **Sous-total** | **Hors moteurs et port FPV-Fly** | **129,46** |
 
-Port offert chez Drone-FPV-Racer. Réutiliser le [matériel commun](../grand-drone/ACHATS.md#détail-et-matériel-commun).
-Déplacer le récepteur entre drones ou ajouter un [second FS-iA6B](https://breizh-modelisme.com/products/recepteur-6-voies-flysky-fs-ia6b-afhds2a) à 23,90 € avec la batterie, hors total.
+Le port est offert chez Drone-FPV-Racer.
+Pour le reste, réutiliser le [matériel commun](../grand-drone/ACHATS.md#détail-et-matériel-commun).
+Pour le récepteur, deux choix, hors total : le déplacer d’un drone à l’autre, ou ajouter un [second FS-iA6B](https://breizh-modelisme.com/products/recepteur-6-voies-flysky-fs-ia6b-afhds2a) à 23,90 € avec la batterie.
 
-## Avant achat
-Aucun 2205 M3 16 × 19 mm trouvé en stock FR/UE dans le relevé. Vérification Chrome en cours.
-Confirmer diamètre ≤ 29 mm, passage du circlip dans 8,9 mm et filetage utile de 3,5 mm avec protections ou 4 mm sans.
-Confirmer la référence FPV-Fly (URL 5045), le moyeu et le diamètre maximal de 127 mm.
-Vérifier la poussée en 3S et le courant des quatre moteurs avec ces hélices avant de retenir la batterie (39 A continus, 78 A en pointe).
-
-## Carte et câblage
-Un kit par drone pour une seule cible Rust, [GEPRCF405](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h).
-Le relevé indique vis M3, écrous, silentblocs, condensateur et XT60 inclus.
-Alternative hors total, [Aikon F405 60A](https://www.drone-fpv-racer.com/stack-30x30-f405-60a-blhelis-aikon-14001.html) à 71,90 € port offert. Confirmer AIKONF4V2 ou V3.
-Relier le XT60 et le condensateur à l’ESC, vérifier polarité et brochage de la liaison au contrôleur.
-Récepteur sur 5 V et masse, sortie i-BUS vers un RX non inversé à identifier.
-Premier branchement sans hélices, après contrôle au multimètre, avec limiteur de courant.
-
-[Prix par ligne](nomenclature.csv) d’après les [relevés](../releves/) d’agy du 24 décembre 2026, sans nouvelle vérification.
+## À vérifier avant d’acheter
+- Aucun 2205 M3 16 × 19 mm trouvé en stock FR/UE dans le relevé. Vérification Chrome en cours.
+- Confirmer diamètre ≤ 29 mm, passage du circlip dans 8,9 mm et filetage utile de 3,5 mm avec protections ou 4 mm sans.
+- Confirmer la référence FPV-Fly (URL 5045), le moyeu et le diamètre maximal de 127 mm.
+- Vérifier la poussée en 3S et le courant des quatre moteurs avec ces hélices avant de retenir la batterie (39 A continus, 78 A en pointe).
+- Lire [Carte et câblage](../README.md#carte-et-câblage) avant le premier branchement.

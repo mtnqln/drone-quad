@@ -1,6 +1,8 @@
+# Le kit GEPRC est commun aux deux drones (un exemplaire par drone). Son relevé a été fait côté petit drone :
+# c’est pourquoi les sources de l’ESC et du contrôleur citent electronique/releves/2026-12-24-petit-drone.md.
 # Propositions d’après les relevés locaux d’agy, sans nouvelle vérification.
 partie: electronique
-version: 1.0.0
+version: 1.0.1
 maj: 2026-12-24
 resume: Grand drone, voir electronique/grand-drone/ACHATS.md. Montage et cible Rust à confirmer.
 specs:

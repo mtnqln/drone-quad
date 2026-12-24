@@ -20,3 +20,4 @@ Grand drone, [hypothèses GEPRC](../interfaces/electronique.yaml) du 24 décembr
 STM32F405RGT6, IMU ICM-42688-P sur SPI3. Choisir un RX non inversé parmi les six UART annoncés pour i-BUS.
 Les quatre sorties PA8, PA9, PA10 et PC8 visent DShot300/600. Le retour de régime nécessite Bluejay G_H_30 sur les ESC BLHeli_S.
 Tension sur PC1, courant sur PC0 (échelle annoncée 179). Numéro d’UART, calibres, version de Bluejay et fréquences restent à confirmer.
+La SpeedyBee F405 V5 et les ESC 30A cités dans le besoin sont remplacés par le kit GEPRC TAKER F405 BLS 50A. Les réponses ci-dessus portent sur ce kit. Demande toujours ouverte.
