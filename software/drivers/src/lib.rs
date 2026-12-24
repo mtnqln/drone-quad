@@ -5,4 +5,5 @@
 //! Nothing allocates, nothing waits, and every call takes a bounded time.
 pub mod dshot;
 pub mod ibus;
+pub mod icm42688;
 pub mod radio;
