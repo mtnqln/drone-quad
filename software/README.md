@@ -1,24 +1,28 @@
 # Contrôle Rust et simulation
 
-Depuis la racine du dépôt, avec Rust et Cargo déjà disponibles, lancer
+Depuis la racine, lancer **`./software/drone test`** pour tout vérifier.
+Le lanceur compile hors ligne, lance les simulations et s'arrête au premier
+échec. Aucun réglage ni périphérique requis.
 
-```sh
-./software/drone
-```
+| Commande | Utilisation |
+|---|---|
+| `./software/drone` | Démonstration rapide avec Rust et Cargo seuls |
+| `./software/drone backtest` | Comparaison du Rust au Python sur le drone virtuel |
+| `./software/drone test` | Comparaison, tests des modules, contrats et scénarios de panne |
 
-La commande compile hors ligne puis affiche le résultat de sept essais.
-Aucun réglage, périphérique ou accès réseau nécessaire. En cas d'écart
-inattendu elle indique le scénario et renvoie un code d'échec.
-`./software/drone test` ajoute les tests Rust, les contrats et les modèles
-Python (Python 3 et PyYAML requis, voir `outils/requirements.txt`).
-Le script garde les caches Cargo et la compilation dans le projet.
+Les deux dernières commandes demandent aussi Python 3 et PyYAML
+(`outils/requirements.txt`). Le lanceur conserve les caches Cargo et
+les binaires dans le projet. Un échec du rejeu indique le cas et, si
+disponible, l'instant du premier écart.
 
 ## Ce que l'on teste
 
-Le [noyau Rust](vol/src/lib.rs) contrôle les **vitesses angulaires**
-sur trois axes. Le programme hôte simule une réponse du premier ordre.
-Il ne pilote aucun moteur. Le modèle six degrés de liberté Python garde
-son propre contrôleur. Le raccordement au noyau Rust reste à faire.
+Le [banc rapide](simulation/src/main.rs) utilise un modèle de vitesse
+du premier ordre. Dans le [rejeu à six degrés de liberté](simulation/backtest.py),
+le contrôleur Rust pilote le modèle Python du grand drone. Le contrôleur
+Python reçoit les mêmes mesures et sert de témoin. Les données sont
+synthétiques. La comparaison ne démontre ni l'équivalence à une version
+de Betaflight ni l'aptitude au vol.
 
 Le choix Rust remplace la proposition 0002 (décision 0003). Le gyroscope
 et l'accéléromètre restent candidats. Aucun firmware à flasher à ce stade.

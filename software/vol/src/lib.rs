@@ -1,6 +1,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 //! Banc numérique uniquement. Aucun pilote, armement ou signal moteur.
+pub mod cascade;
+pub mod frames;
+pub mod guard;
 pub mod notch;
 pub mod rate;
 

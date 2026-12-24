@@ -39,3 +39,28 @@ Les cinq pannes débutent à 1001 ms. L'horloge irrégulière, le gyroscope
 périmé, le NaN et la disparition du régime doivent arrêter l'essai au
 premier pas fautif. La radio est renouvelée toutes les 20 ms jusqu'à
 1000 ms, le premier dépassement de 50 ms survient à 1051 ms.
+
+## Rejeu comparatif à six degrés de liberté
+
+Depuis la racine, `./software/drone backtest` compile le programme Rust
+`replay` puis lance le modèle physique Python à 400 Hz. Les positions et
+les vitesses réelles du modèle restent inconnues du régulateur. Les deux
+estimateurs sont initialisés aux mêmes angles. Chaque sortie Rust produit
+le pas physique suivant. Seules les métadonnées de pannes du journal
+proviennent du témoin Python.
+
+- 15 cas nominaux combinent les graines 201 à 203 et les vibrations 63,
+  68, 70, 77 et 80 Hz des demandes 0003 et 0007. Le roulis et le tangage
+  doivent rester sous 0,05 rad en valeur absolue sur les 500 dernières ms.
+- Les graines 210 à 216 injectent à 0,4 s une perte radio prolongée ou
+  temporaire, une radio invalide, un gyro figé, un pic, un gyro ou un
+  accéléromètre non fini. La graine 220 vérifie l'aide automatique,
+  la priorité pilote, une consigne périmée, un NaN et la désactivation.
+- À chaque pas, les états et la source de commande doivent coïncider.
+  Tolérances absolues de 0,000002 par sortie normalisée et 1e-8 rad par
+  angle. Exception documentée pour le pic persistant de 80 rad/s.
+  Le Python intègre la mesure après l'arrêt. Le Rust doit garder la dernière
+  attitude valide et les sorties doivent rester nulles.
+- Sur la configuration testée, 19 040 pas et écart maximal observé de
+  1,23e-7 par sortie. Les mêmes mesures alimentent les deux contrôleurs.
+  Deux trajectoires autonomes ou des journaux réels restent à comparer.

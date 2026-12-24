@@ -1,6 +1,6 @@
 # Contrôle des vitesses angulaires
 
-## Bibliothèque Rust de simulation
+## Démonstration rapide à 1 kHz
 
 `src/lib.rs` reçoit une trame par milliseconde synthétique. Axes avant,
 gauche et haut, règle de la main droite. Une consigne et une mesure
@@ -19,9 +19,39 @@ horodatages fournis. Il ne détecte pas un capteur figé qui réémet des
 données identiques avec un nouvel horodatage.
 
 Ces critères de test sont synthétiques. Le délai de 0,5 s et la descente
-ci-dessous concernent uniquement le modèle Python. Aucune stratégie
+ci-dessous concernent la simulation à 400 Hz. Aucune stratégie
 de panne en vol n'est validée. Les essais matériels restent réservés aux
 humains, sans hélices pour le premier essai.
+
+## Contrôle simulé à 400 Hz
+
+- `src/guard.rs` arbitre radio et assistance, surveille les mesures et
+  simule les transitions de `securite.py`. Le pas est fixe. Le délai
+  radio de 0,5 s et les trois secondes du scénario de perte sont ceux du
+  profil Python par défaut. La première trame reste sous contrôle radio.
+  Un paquet daté dans le futur est refusé. Vingt mesures gyroscopiques
+  strictement identiques déclenchent un défaut, y compris si un capteur
+  quantifié reste réellement immobile.
+- `src/cascade.rs` reprend les gains de simulation de `controleur.py`,
+  la limitation des intégrales et le mixeur de `contrats.MOTEURS_QUAD_X`.
+  La bibliothèque reste sans allocation et sans bibliothèque standard.
+- `../simulation/src/bin/replay.rs` porte sur ordinateur le filtre
+  coupe-bande fixe, le passe-bas et l'estimateur complémentaire.
+  Cet adaptateur utilise la bibliothèque standard, des calculs en double
+  précision et des flux texte. Aucun pilote matériel ni conversion PWM.
+
+## Formats hors ligne
+
+`src/frames.rs` vérifie les enregistrements synthétiques déjà délimités.
+Le lecteur i‑BUS iA6B traite les 14 voies principales. Le lecteur DShot
+contrôle un mot aller, avec inversion de la somme explicitement choisie.
+Ces lecteurs sont testés isolément, sans calibration, chronométrage
+des impulsions ni décodage de télémétrie retour.
+
+Références de format consultées dans Betaflight pour
+[i‑BUS](https://github.com/betaflight/betaflight/blob/master/src/main/rx/ibus.c),
+[sa somme de contrôle](https://github.com/betaflight/betaflight/blob/master/src/main/telemetry/ibus_shared.c)
+et [DShot](https://github.com/betaflight/betaflight/blob/master/src/main/drivers/dshot.c).
 
 ## Modèle de référence Python
 

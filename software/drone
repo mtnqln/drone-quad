@@ -4,22 +4,33 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|test]"
-    echo "  demo   simuler sept scénarios sans matériel (par défaut)"
-    echo "  test   vérifier aussi les interfaces et les modèles Python"
+    echo "Usage : ./software/drone [demo|backtest|test]"
+    echo "  demo       sept essais Rust rapides (par défaut)"
+    echo "  backtest   comparer le pilotage Rust au Python sur le drone virtuel"
+    echo "  test       tout vérifier, y compris les pannes et les interfaces"
 }
 if [ "$#" -gt 1 ]; then usage >&2; exit 2; fi
-case "${1-demo}" in
+mode=${1-demo}
+case "$mode" in
     -h|--help) usage; exit 0 ;;
-    demo|test) ;;
+    demo|backtest|test) ;;
     *) usage >&2; exit 2 ;;
 esac
 if ! command -v cargo >/dev/null; then
     echo "Cargo introuvable. Utiliser une chaîne Rust locale au projet." >&2
     exit 1
 fi
-if [ "${1-demo}" = test ]; then
-    cargo test --frozen --workspace
+if [ "$mode" != demo ]; then
+    if ! python3 -B -c 'import yaml' 2>/dev/null; then
+        echo "Python 3 et PyYAML requis. Activer le .venv du projet et vérifier outils/requirements.txt." >&2
+        exit 1
+    fi
+    echo "Simulation virtuelle · comparaison Rust et Python en cours…"
+    cargo build --quiet --frozen --release --bin replay
+    (cd .. && python3 -B -m software.simulation.backtest)
+    if [ "$mode" = backtest ]; then exit 0; fi
+    echo "Vérification des modules et des interfaces…"
+    cargo test --quiet --frozen --workspace
     (
         cd ..
         python3 -B outils/spec.py check
@@ -28,4 +39,5 @@ if [ "${1-demo}" = test ]; then
         python3 -B -m software.simulation.scenarios
     )
 fi
-exec cargo run --quiet --frozen --release -p simulation
+cargo run --quiet --frozen --release -p simulation
+if [ "$mode" = demo ]; then echo "Pour tout vérifier, lancer ./software/drone test"; fi
