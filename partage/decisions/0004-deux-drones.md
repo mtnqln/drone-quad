@@ -1,8 +1,8 @@
-# 0004 - Deux drones, grand et petit
-- Date : 2026-12-24
-- Statut : acceptée
-- Parties touchées : chassis, electronique, software
+# 0004 - Two drones, big and small
+- Date: 2026-12-24
+- Status: accepted
+- Parts affected: chassis, electronique, software
 
-**Contexte.** L'utilisateur veut un second drone, plus petit, pour l'intérieur. Ses composants sont différents.
-**Décision.** `grand-drone` (440 mm) et `petit-drone` (260 mm, un bloc). Dans `partage/interfaces/`, les fichiers du grand drone gardent leur chemin, ceux du petit vont dans `petit-drone/`.
-**Conséquences.** Les outils et tests existants continuent de marcher. `spec.py check` contrôle les deux. L'issue 6 propose la même séparation pour l'électronique et le software.
+**Context.** The user wants a second, smaller drone, for indoors. Its components are different.
+**Decision.** `grand-drone` (440 mm) and `petit-drone` (260 mm, one piece). In `partage/interfaces/`, the big drone files keep their path, the small drone files go in `petit-drone/`.
+**Consequences.** The existing tools and tests keep working. `spec.py check` checks both. Issue 6 proposes the same separation for electronics and software.

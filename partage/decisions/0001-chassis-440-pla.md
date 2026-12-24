@@ -1,10 +1,10 @@
-# 0001 - Châssis 440 mm en PLA+, tronc et bras séparés
-- Date : 2026-12-24
-- Statut : acceptée
-- Parties touchées : chassis, electronique
+# 0001 - 440 mm chassis in PLA+, body and arms separate
+- Date: 2026-12-24
+- Status: accepted
+- Parts affected: chassis, electronique
 
-**Contexte.** Le drone doit porter au moins une 3S 2200 mAh et se fabriquer sur une Elegoo Neptune 3 Pro (225x225x280 mm).
-**Décision.** Quad en X de 440 mm, 4 bras identiques vissés en M3 entre deux plaques, hélices de 10 pouces au plus.
-**Conséquences.** Deux plateaux d'environ 14 h 30. Un bras cassé se réimprime seul. Le PLA+ limite la température à l'embase des moteurs.
+**Context.** The drone must carry at least one 3S 2200 mAh and be built on an Elegoo Neptune 3 Pro (225x225x280 mm).
+**Decision.** 440 mm X quad, 4 identical arms screwed in M3 between two plates, propellers of 10 inches at most.
+**Consequences.** Two build plates of about 14 h 30. A broken arm is reprinted alone. PLA+ limits the temperature at the motor base.
 
-**Note du 2026-12-24.** Durée de la v2.0. Depuis la v2.1 : 15 h 30 par plateau (colonnes pleines autour des boulons).
+**Note of 2026-12-24.** Duration of v2.0. Since v2.1: 15 h 30 per plate (solid columns around the bolts).

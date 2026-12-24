@@ -1,8 +1,8 @@
-# NNNN - Titre
-- Date : AAAA-MM-JJ
-- Statut : proposée | acceptée | remplacée par NNNN
-- Parties touchées :
+# NNNN - Title
+- Date: YYYY-MM-DD
+- Status: proposed | accepted | replaced by NNNN
+- Parts affected:
 
-**Contexte.**
-**Décision.**
-**Conséquences.**
+**Context.**
+**Decision.**
+**Consequences.**
