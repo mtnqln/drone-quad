@@ -50,6 +50,13 @@ impl Bus for Fake {
                 }
                 cmd @ (2 | 3 | 32) => {
                     self.pos = u32::from_be_bytes([0, b[1], b[2], b[3]]) as usize;
+                    if cmd == 3 && b.len() > 4 {
+                        // A short read fits in the transfer of its command.
+                        assert!(last);
+                        let n = b.len() - 4;
+                        b[4..].copy_from_slice(&self.data[self.pos..self.pos + n]);
+                        return Ok(true);
+                    }
                     if cmd != 3 {
                         assert_eq!(self.status, 2);
                     }
@@ -290,4 +297,170 @@ fn program_busy_and_ignored_erase_are_bounded() {
     run(&mut c, &mut b, None).unwrap();
     assert!(c.request_erase(false));
     assert_eq!(run(&mut c, &mut b, None), Err(Fault::Verify));
+}
+
+// Search for the end of the log.
+const PAGES: usize = 256;
+type Small = Flash<{ PAGES * 256 }>;
+
+fn memory(pages: usize) -> Fake {
+    Fake {
+        data: vec![255; pages * 256],
+        ..Fake::default()
+    }
+}
+/// Real blocks, as written in flight.
+fn fill(b: &mut Fake, pages: core::ops::Range<usize>) {
+    let mut writer = flight_log::Writer::<1>::new(7);
+    for page in pages {
+        writer.push(&flight_log::Record::decode(&[0; 40]));
+        writer.flush();
+        b.data[page * 256..][..256].copy_from_slice(writer.ready().unwrap());
+        writer.release();
+    }
+}
+/// First page that the driver will write, or the fault. The search never writes.
+fn end<const SIZE: usize>(b: &mut Fake) -> Result<usize, Fault> {
+    let before = b.data.clone();
+    let mut c = Flash::<SIZE>::default();
+    let result = loop {
+        if let Err(fault) = c.tick(b, None, false) {
+            break Err(fault);
+        }
+        if let Some(page) = c.first_flight() {
+            break Ok(usize::from(page));
+        }
+        assert!(b.calls < 100_000);
+    };
+    assert!(b.data == before);
+    result
+}
+const SMALL: usize = PAGES * 256;
+
+#[test]
+fn end_of_empty_partly_full_and_full_memory() {
+    for used in 0..=PAGES {
+        let mut b = memory(PAGES);
+        fill(&mut b, 0..used);
+        let expected = if used == PAGES {
+            Err(Fault::Full)
+        } else {
+            Ok(used)
+        };
+        assert_eq!(end::<SMALL>(&mut b), expected, "{used} pages");
+    }
+}
+
+#[test]
+fn torn_last_page_is_kept_wherever_its_bytes_are() {
+    for used in 0..PAGES {
+        for byte in [0, 27, 28, 32, 255] {
+            let mut b = memory(PAGES);
+            fill(&mut b, 0..used);
+            b.data[used * 256 + byte] = 0x7f;
+            let expected = if used + 1 == PAGES {
+                Err(Fault::Full)
+            } else {
+                Ok(used + 1)
+            };
+            assert_eq!(end::<SMALL>(&mut b), expected, "page {used} byte {byte}");
+        }
+    }
+}
+
+#[test]
+fn damaged_pages_in_the_middle_do_not_move_the_end() {
+    for used in [40, 100, 161, 200] {
+        for (first, count) in [(0, 1), (0, 32), (5, 1), (16, 16), (17, 20), (30, 9)] {
+            for value in [0, 0x55, 255] {
+                let mut b = memory(PAGES);
+                fill(&mut b, 0..used);
+                b.data[first * 256..(first + count) * 256].fill(value);
+                assert_eq!(end::<SMALL>(&mut b), Ok(used), "{used} {first} {value}");
+            }
+        }
+    }
+}
+
+#[test]
+fn interrupted_erase_keeps_the_rest_of_the_old_flights() {
+    // Sectors are erased from the first one, so old pages follow blank ones.
+    for sectors in 0..10 {
+        let mut b = memory(PAGES);
+        fill(&mut b, sectors * 16..165);
+        assert_eq!(end::<SMALL>(&mut b), Ok(165));
+    }
+}
+
+/// Written after the end, away from the first page of a sector: the search can miss it.
+#[test]
+fn missed_page_stops_the_log_and_is_found_at_the_next_start() {
+    let mut b = memory(PAGES);
+    fill(&mut b, 0..20);
+    fill(&mut b, 53..54);
+    assert_eq!(end::<SMALL>(&mut b), Ok(20));
+    let old = b.data[53 * 256..54 * 256].to_vec();
+    let mut c = Small::default();
+    let mut written = 0;
+    let fault = (0..100_000).find_map(|_| match c.tick(&mut b, Some(&[1; 256]), true) {
+        Ok(done) => {
+            written += usize::from(done);
+            None
+        }
+        Err(fault) => Some(fault),
+    });
+    assert_eq!((written, fault), (33, Some(Fault::Verify)));
+    assert_eq!(b.data[53 * 256..54 * 256], old);
+    b.command = 0;
+    assert_eq!(end::<SMALL>(&mut b), Ok(54));
+}
+
+/// Any layout: programming never touches a page that holds something.
+#[test]
+fn random_layouts_never_lose_an_old_byte() {
+    let mut seed = 42u32;
+    let mut random = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as usize % n
+    };
+    for _ in 0..200 {
+        let mut b = memory(PAGES);
+        let used = random(PAGES);
+        fill(&mut b, 0..used);
+        for _ in 0..random(6) {
+            let page = random(PAGES);
+            b.data[page * 256..][..256].fill([0, 0x55, 255][random(3)]);
+        }
+        for _ in 0..random(6) {
+            let byte = random(SMALL);
+            b.data[byte] = 0;
+        }
+        let before = b.data.clone();
+        let mut c = Small::default();
+        while c.tick(&mut b, Some(&[1; 256]), true).is_ok() {}
+        for (old, new) in before.chunks(256).zip(b.data.chunks(256)) {
+            assert!(old == new || old.iter().all(|v| *v == 255));
+        }
+    }
+}
+
+#[test]
+fn log_is_ready_in_less_than_three_seconds() {
+    const ALL: usize = CAPACITY / 256;
+    for used in [0, 1, 1000, ALL / 2 + 3, ALL - 17, ALL - 1, ALL] {
+        let mut b = memory(ALL);
+        fill(&mut b, 0..used);
+        let expected = if used == ALL {
+            Err(Fault::Full)
+        } else {
+            Ok(used)
+        };
+        assert_eq!(end::<CAPACITY>(&mut b), expected);
+        // One slot to start a transfer and one to end it. The log may get only every other slot.
+        let slots = b.calls as u64 * 2 * 2;
+        let time = slots * firmware::PERIOD;
+        assert!(time < 3_000_000, "{used} pages: {time} us");
+    }
 }

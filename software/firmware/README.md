@@ -77,19 +77,27 @@ A fault of the memory only stops the log. A memory already full of old flights r
 
 The [flash driver](src/flash.rs) assumes W25Q128, JEDEC EF 40 18,
 16 MiB, 256-byte pages, 4 KiB sectors and three-byte addresses.
-After startup busy clears, check identity and scan every byte. Even one
-non-FF byte reserves a page. Append after the highest used page, check
-blank again, check write enable and read back before releasing the page.
+After startup busy clears, check identity and find the end of the log.
+Read 28 bytes at the start of each 4 KiB sector, then every byte from the
+last used sector until a whole sector is blank. Even one non-FF byte
+reserves a page. Append after the highest page found, check blank again,
+check write enable and read back before releasing the page.
 Full means stop. No automatic erase. A power cut can lose RAM records
 and leave a torn page. The [existing reader](../log/README.md) checks CRC.
+Found: empty, partly full and full memory, a torn last page, damaged or blank
+pages in the middle, and old flights left after an interrupted erase.
+Can be missed: a used page after a whole blank sector, when no later sector
+starts with a used page. New flights are then written before it. The blank check stops the log there
+(STATS[8] 7) and never overwrites it. The next power up starts after it.
 The first flight number is the next page index at startup. Increment on
 each new recording. Flush on disarm, stop or cut.
 
 SPI2 assumes AF5, mode 0, 10.5 MHz, DMA1 channel 0 streams 3 RX and 4 TX.
 ADC1 uses polling. DShot uses DMA2. After control, motor service and ADC,
 skip logging with less than 40 µs left. Otherwise start or poll one chunk
-of up to 32 bytes (24.4 µs on the wire), without waiting. The initial scan
-takes at least 131 s at two slots per chunk. No samples until ready.
+of up to 32 bytes (24.4 µs on the wire), without waiting. By calculation the
+log is ready 1.1 s after the first loop at two slots per chunk, or 2.2 s if it gets only
+every other slot. No samples until ready.
 A late slot can delay sampling. Log load excludes log work. STATS includes it.
 
 At 200 Hz six records fill one page in 30 ms. Blank check, program and

@@ -1,4 +1,11 @@
 //! W25Q128. Each call polls or starts at most one DMA chunk.
+//!
+//! Pages are written in order. At startup, find the end in two steps:
+//! 1. `Probe` reads the start of the first page of every sector and keeps the last used one.
+//! 2. `Read(Scan)` reads every byte from that sector on, until a whole sector is blank.
+//!    A blank first sector is not enough: the second one is read too.
+//!
+//! A used page beyond that point can be missed. The blank check before each program then stops the log.
 const PAGE: usize = 256;
 const SECTOR: usize = 4096;
 const CHUNK: usize = 32;
@@ -35,6 +42,7 @@ enum State {
     #[default]
     Boot,
     Identity,
+    Probe,
     Read(Op),
     Data(Op),
     Idle,
@@ -107,6 +115,7 @@ impl<const SIZE: usize> Flash<SIZE> {
         let (cmd, len, last) = match self.state {
             Boot | Check(_) | Busy(_) => (5, 2, true),
             Identity => (0x9f, 4, true),
+            Probe => (3, CHUNK, true),
             Read(_) => (3, 4, false),
             Idle => {
                 if self.next == SIZE {
@@ -122,7 +131,7 @@ impl<const SIZE: usize> Flash<SIZE> {
             Write(_) => (2, 4, false),
             Data(op) => {
                 let limit = match op {
-                    Op::Scan => SIZE,
+                    Op::Scan => (self.offset + 1).next_multiple_of(SECTOR),
                     Op::Blank | Op::Verify | Op::Program => PAGE,
                     Op::Erase => SECTOR,
                 };
@@ -130,9 +139,9 @@ impl<const SIZE: usize> Flash<SIZE> {
             }
             Failed(f) => return Err(f),
         };
-        if matches!(self.state, Read(_) | Write(_)) {
-            let addr = if self.state == Read(Op::Scan) {
-                0
+        if matches!(self.state, Probe | Read(_) | Write(_)) {
+            let addr = if matches!(self.state, Probe | Read(Op::Scan)) {
+                self.offset
             } else {
                 self.next
             };
@@ -172,8 +181,21 @@ impl<const SIZE: usize> Flash<SIZE> {
                 if bytes[1..4] != [0xef, 0x40, 0x18] {
                     return Err(Fault::Identity);
                 }
-                Read(Op::Scan)
+                Probe
             }
+            Probe => {
+                if bytes[4..] != [255; CHUNK - 4] {
+                    self.next = self.offset + PAGE;
+                }
+                self.offset += SECTOR;
+                if self.offset < SIZE {
+                    Probe
+                } else {
+                    self.offset = self.next / SECTOR * SECTOR;
+                    Read(Op::Scan)
+                }
+            }
+            Read(Op::Scan) => Data(Op::Scan),
             Enable(op) => Check(op),
             Check(op) => {
                 if bytes[1] & 3 != 2 {
@@ -219,6 +241,11 @@ impl<const SIZE: usize> Flash<SIZE> {
                 }
                 match op {
                     Op::Scan => {
+                        let blank = self.next + SECTOR <= end;
+                        if end < SIZE && !(blank && end > SECTOR) {
+                            self.state = Read(op);
+                            return Ok(false);
+                        }
                         if self.next == SIZE {
                             return Err(Fault::Full);
                         }
