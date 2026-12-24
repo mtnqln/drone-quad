@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use firmware::{
-    console::Console,
+    console::{Console, RESTART},
     sectors::Sectors,
     serial::{LinkState, Port, Text, DISCONNECT_POLLS, PACKET},
 };
@@ -236,6 +236,80 @@ fn hw_usb_holds_disconnect_waits_for_reset_and_resets_serial() {
     assert!(!link.after_poll(true, true));
     assert!(link.ready(true, true));
 }
+
+/// Q6a: `save` finishes and checks flash before `finish` and restart, even if the host closes the port.
+#[test]
+fn save_finishes_and_checks_flash_even_when_host_closes_port() {
+    let mut b = ReviewBench::new();
+    b.say("write max_tilt 40\nconfirm\n");
+    b.usb.push_packet(b"save\n");
+    assert!(b.step(false));
+    assert!(b.flash.used());
+    // Host closes port immediately after `save` executes.
+    b.usb.dtr = false;
+    b.usb.reading = false;
+    b.text.queue(RESTART);
+    let mut t = 0u32;
+    assert!(!b.text.finish(&mut b.usb, || {
+        t = t.wrapping_add(1000);
+        t
+    }));
+    // Flash was already written, locked and verified before restart.
+    let setup = loaded(&b.memory);
+    assert!((setup.mapping.max_tilt - 0.40).abs() < 1e-6);
+    assert!(setup.arming.is_ok());
+}
+
+/// Defect 4 (Q6b): on a damaged sector, `save` sets `used` and `main.rs` restarts the board,
+/// wiping unsaved edits and confirmation. Telling the user "Type save to try again." is false.
+#[test]
+fn damaged_sector_save_refusal_answer_matches_restart() {
+    for protected in [false, true] {
+        let memory = blank();
+        session(&memory, &["write max_tilt 20", "confirm", "save"]);
+        let mut chip = Fake::new(&memory);
+        if protected {
+            chip.protected = true;
+        } else {
+            memory.borrow_mut()[1].fill(0x5a);
+            chip.worn = Some(1);
+        }
+        let mut flash = Sectors::new(chip);
+        let mut console = Console::load(&mut flash);
+        let mut text = Text::new();
+        let mut usb = PacketUsb::new();
+        usb.push_packet(b"write max_tilt 40\n");
+        for _ in 0..50 {
+            text.step(false, true, &mut usb, &mut console, &mut flash);
+        }
+        usb.push_packet(b"confirm\n");
+        for _ in 0..50 {
+            text.step(false, true, &mut usb, &mut console, &mut flash);
+        }
+        usb.seen.clear();
+        usb.push_packet(b"save\n");
+        assert!(text.step(false, true, &mut usb, &mut console, &mut flash));
+        assert!(flash.used(), "main.rs will restart the board");
+        text.queue(RESTART);
+        assert!(text.finish(&mut usb, || 0));
+        let answer = String::from_utf8(usb.seen).unwrap();
+        // After restart, unsaved edit (40) is lost; typing `save` never saves it
+        // (fails with NotConfirmed on a worn sector, or says "Already saved." for old 20 on protected).
+        let after = session(&memory, &["save", "read max_tilt"]);
+        assert_ne!(after[0], "Saved.\n");
+        assert!(after[1].starts_with("max_tilt = 20\n"), "{after:?}");
+        if !protected {
+            assert!(after[0].contains("must be checked"), "{after:?}");
+        }
+        assert!(answer.starts_with("Error: The memory did not save"), "{answer}");
+        assert!(
+            !answer.contains("Type save to try again."),
+            "contradicts restart: {answer}"
+        );
+        assert!(answer.contains("lost") && answer.ends_with(RESTART), "{answer}");
+    }
+}
+
 
 
 

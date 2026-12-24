@@ -86,7 +86,17 @@ impl Console {
         let mut next = self.settings.clone();
         self.answer.len = 0;
         let mut result = next.run(line, state, flash, &mut self.answer);
-        if directions(&next).contains(&true) && directions(&next) != directions(&self.settings) {
+        if self
+            .answer
+            .text()
+            .starts_with("Error: The memory did not save")
+        {
+            self.answer.len = 0;
+            result = writeln!(
+                self.answer,
+                "Error: The memory did not save the settings. Unsaved changes are lost. After restart, check list, redo changes, confirm and save. If it fails again, do not fly."
+            );
+        } else if directions(&next).contains(&true) && directions(&next) != directions(&self.settings) {
             self.answer.len = 0;
             result = writeln!(
                 self.answer,
