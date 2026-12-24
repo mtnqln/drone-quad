@@ -1,6 +1,6 @@
 # Petit drone : ce que la partie chassis garantit aux autres. Seule la partie chassis modifie ce fichier.
 partie: chassis
-version: 1.0.0
+version: 1.0.1
 maj: 2026-12-24
 resume: Quad en X de 260 mm pour l'intérieur, corps en un seul bloc PLA+, hélices de 5 pouces protégées sur les côtés.
 specs:
@@ -10,7 +10,7 @@ specs:
     encombrement_avec_protections: {valeur: [323, 323], unite: mm, statut: calcule, source: "frame.py protection()", note: "passe une porte"}
     garde_au_sol: {valeur: 46, unite: mm, statut: calcule, source: "frame.py", note: "sous la plaque ; 8 sous la plus grosse batterie et sa sangle"}
   masse:
-    chassis_imprime: {valeur: 173, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "corps 129, 4 protections 44 ; sans modules ni vis"}
+    chassis_imprime: {valeur: 171, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "corps 128, 4 protections 43, hors bordure ; sans modules ni vis"}
     visserie: {valeur: 20, unite: g, statut: hypothese, source: "estimation"}
   moteur:
     entraxes_fixation: {valeur: [16, 19], unite: mm, statut: calcule, source: "frame.py MOT", note: "4 trous M3 ; un moteur en 12x12 M2 ne se monte pas"}
@@ -18,7 +18,7 @@ specs:
     diametre_trou_central: {valeur: 8.9, unite: mm, statut: calcule, source: "frame.py bras()"}
     diametre_max: {valeur: 29, unite: mm, statut: calcule, source: "frame.py pad_r=14.5"}
     poussee_max_verifiee: {valeur: 8, unite: N, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "par moteur, coefficient de sécurité 8.5"}
-    poussee_min_souhaitee: {valeur: 400, unite: g, statut: calcule, source: "poussée/poids >= 2 à 790 g", note: "par moteur, avec 270 g de modules"}
+    poussee_min_souhaitee: {valeur: 410, unite: g, statut: calcule, source: "poussée/poids >= 2 à 810 g", note: "par moteur, avec 270 g de modules"}
     temperature_max_embase: {valeur: 50, unite: "°C", statut: hypothese, source: "ramollissement PLA+ vers 55-60 °C"}
   helice:
     diametre_max: {valeur: 127, unite: mm, statut: calcule, source: "frame.py prop_r", note: "5 pouces ; 3.5 mm de jeu avec la protection"}
@@ -37,8 +37,8 @@ specs:
     trous_avant_arriere: {valeur: [[64, 20], [64, -20], [-64, 20], [-64, -20]], unite: mm, statut: calcule, source: "frame.py BORD", note: "M3, paires à 40 mm"}
     camera: {valeur: "raspberry-pi-camera-3", unite: "-", statut: calcule, source: "modules.py", note: "sous la plaque à l'avant, inclinable ; hélices hors champ"}
     masse_max_centre: {valeur: 250, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "étage compris, avec une caméra de 20 g"}
-    masse_max_avant: {valeur: 100, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "à x=80 mm, avec 150 g au plus sur l'étage"}
+    masse_max_avant: {valeur: 80, unite: g, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "support compris, centre de gravité à x=95 mm (pivot de la caméra), avec 150 g au plus sur l'étage"}
   vibrations:
     premier_mode: {valeur: 45, unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md"}
     modes_calcules: {valeur: [45, 68, 100, 101, 104, 121, 140, 175, 194, 205, 214, 230], unite: Hz, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "étage de 250 g, caméra de 20 g"}
-    rotation_stationnaire: {valeur: [180, 220], unite: Hz, statut: hypothese, source: "estimation, hélice de 5 pouces, environ 690 g", note: "plusieurs modes dans cette plage : filtre suivant le régime et carte sur amortisseurs"}
+    rotation_stationnaire: {valeur: [180, 220], unite: Hz, statut: hypothese, source: "estimation, hélice de 5 pouces, environ 700 g", note: "plusieurs modes dans cette plage : filtre suivant le régime et carte sur amortisseurs"}

@@ -6,7 +6,7 @@ Deux quadricoptères imprimés en 3D, avec caméra ou puce IA en modules.
 |---|---|---|
 | Usage | extérieur, modules lourds | intérieur |
 | Taille, hélices | 440 mm, 10 pouces | 260 mm, 5 pouces protégées |
-| Châssis | 4 bras vissés, 375 g | un seul bloc, 173 g avec protections |
+| Châssis | 4 bras vissés, 375 g | un seul bloc, 171 g avec protections |
 | Batterie | 3S 2200 mAh ou plus | 3S 1300 mAh (à confirmer) |
 | Composants | [liste proposée](electronique/ACHATS.md) | [à choisir](partage/demandes/0005-composants-petit-drone.md) |
 | | ![Grand drone](chassis/grand-drone/docs/apercu.png) | ![Petit drone](chassis/petit-drone/docs/apercu.png) |

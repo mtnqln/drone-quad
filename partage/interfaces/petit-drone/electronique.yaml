@@ -26,7 +26,7 @@ specs:
     dimensions_LxlxH: {valeur: [72, 36, 23], unite: mm, statut: hypothese, source: "https://www.buddyrc.com/products/tattu-1300mah-45c-3s1p-11-1v-lipo-battery-pack-with-xt60-plug-1"}
     masse: {valeur: 119, unite: g, statut: hypothese, source: "https://www.buddyrc.com/products/tattu-1300mah-45c-3s1p-11-1v-lipo-battery-pack-with-xt60-plug-1"}
   calcul:
-    controleur_vol: {valeur: null, unite: "-", statut: a_definir, source: "", note: "trous de 30.5 ou 20 mm"}
+    controleur_vol: {valeur: null, unite: "-", statut: a_definir, source: "", note: "trous de 30.5 mm seulement"}
     ordinateur_embarque: {valeur: null, unite: "-", statut: a_definir, source: ""}
     recepteur_radio: {valeur: null, unite: "-", statut: a_definir, source: "", note: "réutiliser celui du grand drone si possible"}
   divers:
