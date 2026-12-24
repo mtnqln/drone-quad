@@ -1,0 +1,21 @@
+---
+id: "0005"
+de: chassis
+a: electronique
+statut: ouverte
+date: 2026-12-24
+bloquant: true
+---
+## Besoin
+Choisir les composants du **petit drone** d'intérieur (260 mm, hélices de 5 pouces). Ce ne sont pas ceux du grand drone.
+
+1. Lire les contraintes : `python3 outils/spec.py get petit-drone/chassis`.
+2. Proposer moteurs, hélices, ESC, contrôleur de vol, batterie et visserie dans `electronique/petit-drone/`.
+3. Dire ce qui se réutilise du grand drone (radio, chargeur, outils) pour ne pas l'acheter deux fois.
+4. Reporter les valeurs dans `partage/interfaces/petit-drone/electronique.yaml`, puis lancer `check`.
+
+Contraintes principales : moteur en 16x19 M3 (pas 12x12 M2), contrôleur et ESC 4 en 1 en 30.5x30.5, batterie de 80x38x30 mm et 120 g au plus.
+
+Points à confirmer avant tout achat : entraxe et profondeur de filetage des moteurs, poussée réelle en 3S.
+
+## Réponse

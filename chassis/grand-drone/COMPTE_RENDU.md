@@ -36,7 +36,7 @@ Tous les modules utilisent la même attache : **deux trous M3 espacés de 70 mm*
 
 ## Limites
 - **Chute :** une chute de 0.5 m sur sol dur casse le châssis. Le calcul donne environ 5 cm absorbés sans casse. Des patins souples sont conseillés.
-- **Vibrations :** le châssis résonne vers 70 Hz, comme la rotation des moteurs en stationnaire (66 à 80 Hz). Il faut un filtre qui suit leur régime (demande 0003).
+- **Vibrations :** le châssis résonne vers 70 Hz, comme la rotation des moteurs en stationnaire (66 à 80 Hz). Il faut un filtre qui suit leur régime (demande 0003, répondue).
 - **Serrage :** 0.25 N·m au plus sur les M3x50, avec une rondelle de chaque côté ; 0.12 N·m sur les vis moteur.
 - **Chaleur :** 50 °C au plus sous les moteurs.
 - **Non vérifié :** adhérence, retrait, fatigue, vibrations et tenue des modules, trous de la Jetson (relevés sur plan, à mesurer).

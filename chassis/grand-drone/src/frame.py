@@ -96,12 +96,12 @@ if __name__=='__main__':
     for o in 'HV':
         mods.append((*armpt(o,P['R'],0),19.0,6.2))
         for x in P['bolt_r']:   # colonnes pleines: sans elles le serrage ecrase le remplissage a 15 %
-            for y in(-P['bolt_y'],P['bolt_y']): mods.append((*armpt(o,x,y),4.5,P['arm_h']+.2))
+            for y in(-P['bolt_y'],P['bolt_y']): mods.append((*armpt(o,x,y),4.5,P['arm_h']+.2,1.8))
     for q in range(4):
         for x in P['bolt_r']:
             for y in(-P['bolt_y'],P['bolt_y']):
                 th=math.radians(45+90*q); mods.append((pc+x*math.cos(th)-y*math.sin(th),pc+x*math.sin(th)+y*math.cos(th),6.0,P['plate_t']+1))
-    json.dump(mods,open('mods.json','w'))
+    json.dump({1:mods,2:mods},open('mods.json','w'))
     asm=cq.Assembly(); 
     asm.add(b,name='bottom').add(t.translate((0,0,P['plate_t']+P['arm_h'])),name='top')
     for q in range(4): asm.add(assembly_arm(a,q),name=f'arm{q}')
