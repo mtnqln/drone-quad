@@ -1,11 +1,14 @@
 """Controles de l'interface modulaire. Lancer depuis build/ : python3 ../src/test_modules.py [interf|camera|reste|pile] (sans argument: tout)"""
-import sys,math,numpy as np,cadquery as cq,trimesh
+import sys,math,pathlib,numpy as np,cadquery as cq,trimesh
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'bench'))
+from common import Report
 import frame as f
 from modules import *
 Q=sys.argv[1:] or ['interf','camera','reste','pile']
 T=P['plate_t'];ZT=T+P['arm_h'];ok=True
-def chk(n,c,v=''):
-    global ok; ok&=bool(c); print(('OK   ' if c else 'ECHEC'),n,v)
+R=Report('grand-drone');BAT=R.limit('assembly.battery_envelopes')     # limites communes: chassis/bench/limits.yaml
+def chk(n,c,v='',lim=None):
+    global ok; ok&=bool(c); print(('OK   ' if c else 'ECHEC'),n,v); R.check(n,c,v,lim,show=False)
 def bb(x0,x1,y0,y1,z0,z1): return cq.Workplane('XY').box(x1-x0,y1-y0,z1-z0,centered=False).translate((x0,y0,z0))
 def cyl(x,y,r,z0,z1): return cq.Workplane('XY',origin=(x,y,z0)).circle(r).extrude(z1-z0)
 def comp(l): return cq.Workplane(obj=cq.Compound.makeCompound([s for o in l for s in o.solids().vals()]))
@@ -19,7 +22,7 @@ def vol(a,b):
     return t
 bot,top=f.bottom(),f.top().translate((0,0,ZT))
 arms=comp([f.assembly_arm(f.arm(),q) for q in range(4)])
-batt={f'{l}x{w}x{h}':bb(-l/2,l/2,-w/2,w/2,T,T+h) for l,w,h in((106,35,25),(116,36,30),(155,48,24))}
+batt={f'{l}x{w}x{h}':bb(-l/2,l/2,-w/2,w/2,T,T+h) for l,w,h in BAT}
 # tete+rondelle ou ecrou nylstop: cylindre r3.5 h4.5 de chaque cote des 24 trous (enveloppe majorante)
 quinc=comp([cyl(x,y,3.5,z,z+4.5) for x,y in MOD_PTS for z in(-4.5,T,ZT-4.5,ZT+T)])
 bras_vis=comp([cyl(r*math.cos(t)-y*math.sin(t),r*math.sin(t)+y*math.cos(t),4.0,z,z+5) for q in range(4) for t in[math.radians(45+90*q)] for r in P['bolt_r'] for y in(-11,11) for z in(-5,ZT+T)])
@@ -48,11 +51,11 @@ if 'reste' in Q:
                 q=np.array(r); d=np.hypot(q[:,0]-x,q[:,1]-y)
                 if d.max()<MOD['d']/2+.05: continue
                 if d.min()-MOD['d']/2<best: best=d.min()-MOD['d']/2; w=(x,y)
-        chk(f'plaque {n}: matiere mini >= 3 mm',best>=2.98,f'{best:.2f} mm au trou {w}')
+        MINI=R.limit('strength.material_around_module_holes'); chk(f'plaque {n}: matiere mini >= {MINI:g} mm',best>=MINI-.02,f'{best:.2f} mm au trou {w}','strength.material_around_module_holes')
 if 'interf' in Q:
     print('--- interferences (mm3)')
     for n,o in{'quincaillerie des 24 trous':quinc,'socle camera':so,'colonnes+etage':comp([col,et,et_vis])}.items():
-        v=vol(o,struct); chk(n+' / plaques+bras',v<.01,f'{v:.3f}')
+        v=vol(o,struct); chk(n+' / plaques+bras',v<.01,f'{v:.3f}','clearance.interference_volume')
         v=vol(o,comp([bras_vis,pi,uno])); chk(n+' / vis de bras+Pi+Uno',v<.01,f'{v:.3f}')
         for k,b in batt.items():
             v=vol(o,b); chk(n+f' / batterie {k}',v<.01,f'{v:.3f}')
@@ -64,9 +67,9 @@ if 'camera' in Q:
     fixe=comp([struct,so,piv,batt['155x48x24'],quinc,pi]); 
     for t in(-10,0,10,20,30,40):
         c=monte_cam(be,t).union(cam(t)); v=vol(c,fixe); z=c.val().BoundingBox().zmin
-        chk(f'berceau+camera a {t} deg',v<.01 and z>-5,f'{v:.3f} ; point bas z={z:.1f} donc garde {20+z:.1f} mm')
+        chk(f'berceau+camera a {t} deg',v<.01 and 20+z>=R.limit('clearance.camera_ground'),f'{v:.3f} ; point bas z={z:.1f} donc garde {20+z:.1f} mm','clearance.camera_ground')
     # nappe CSI 16 mm: du connecteur vers le dessus de la plaque haute
-    for l,(w,hh) in{155:(48,24),116:(36,30)}.items():
+    for l,w,hh in BAT[:0:-1]:
         v=vol(bb(-250,l/2,-w/2,w/2,T,T+hh),comp([struct,quinc,so])); chk(f'batterie {l} glissee par l arriere, camera montee',v<.01,f'{v:.3f}')
     nap=comp([bb(82,97,-8.5,8.5,29.5,31.5),bb(82,84,-8.5,8.5,29.5,48),bb(56,84,-8.5,8.5,46,48)])
     v=vol(nap,comp([struct,quinc,batt['155x48x24'],pi,so,col,et])); chk('passage nappe CSI 17x2',v<.01,f'{v:.3f}')
@@ -104,18 +107,18 @@ if 'reste' in Q:
     print('--- surplombs (sens impression)')
     for n,o,rot in(('socle',cam_socle(),'y'),('berceau',cam_berceau(),'x'),('etage',etage(),None),('basse',f.bottom(),None),('haute',f.top(),None)):
         q=o.val().tessellate(.02,.1);t=trimesh.Trimesh([v.toTuple() for v in q[0]],q[1])
-        k=(t.face_normals[:,2]<-math.sin(math.radians(45))-1e-3)&(t.triangles_center[:,2]>.05)
-        zz=t.triangles_center[k][:,2]; chk(f'{n}: surplomb > 45 deg hors lit',t.area_faces[k].sum()<60,f'{t.area_faces[k].sum():.1f} mm2 (voutes des trous horizontaux 3.4 mm); etanche {t.is_watertight}')
+        k=(t.face_normals[:,2]<-math.sin(math.radians(R.limit('print.max_overhang_angle')))-1e-3)&(t.triangles_center[:,2]>.05)
+        zz=t.triangles_center[k][:,2]; chk(f'{n}: surplomb > 45 deg hors lit',t.area_faces[k].sum()<R.limit('print.max_overhang_area'),f'{t.area_faces[k].sum():.1f} mm2 (voutes des trous horizontaux 3.4 mm); etanche {t.is_watertight}')
 if 'pile' in Q:
     print('--- pile centrale: ESC 4 en 1 + controleur 30.5, sous l etage')
-    L,HP,LV=62,27,30; pile=bb(-L/2,L/2,-L/2,L/2,Z0,Z0+HP); etg=comp([col,et])
+    L,_,HP=R.limit('clearance.esc_stack_envelope');LV=30; pile=bb(-L/2,L/2,-L/2,L/2,Z0,Z0+HP); etg=comp([col,et])
     v4=comp([cyl(x,y,1.5,ZT,ZT+LV) for x,y in f.FC]); tetes=comp([cyl(x,y,3.5,ZT-3.5,ZT) for x,y in f.FC])   # M3x30 par le dessous
     ec=comp([cyl(x,y,3.5,z,z+3.5) for x,y in MOD_PTS[:4] for z in(ZT-3.5,)])
     def lib(n,a,b): v=vol(a,b); chk(n,v<.01,f'{v:.3f}')
     lib(f'enveloppe {L}x{L}x{HP} / plaques+bras+etage+vis de bras',pile,comp([struct,etg,bras_vis]))
     chk('marge sous l etage >= 3 mm',ZE-(Z0+HP)>=3,f'{ZE-Z0-HP} mm'); chk(f'vis M3x{LV}: bout sous l etage',ZE-(ZT+LV)>=3,f'{ZE-ZT-LV} mm')
     lib('vis M3x30 / plaque haute+etage',v4,comp([top,etg])); lib('tetes / plaque+bras+vis etage',tetes,comp([struct,ec]))
-    for l,w,h in((106,35,25),(116,36,30),(155,48,24)):
+    for l,w,h in BAT:
         lib(f'tetes / batterie {l}x{w}x{h}+sangle 2 mm',tetes,bb(-l/2,l/2,-w/2-2,w/2+2,T,T+h+2))
     # 3 fils 18 AWG par bras: nappe 8x3 sur le bras, entre les boulons, puis a cote de l entretoise
     def fils(q):
@@ -123,7 +126,7 @@ if 'pile' in Q:
         return comp([n,bb(39.5,47.5,18,46,Z0,Z0+3),bb(31,47.5,18,28,Z0,Z0+3)]).rotate((0,0,0),(0,0,1),90*q)
     F=comp([fils(q) for q in range(4)]); xt=bb(-68,-59,-8.5,8.5,T,Z0+20); cond=bb(-14,14,32,45,Z0,Z0+13)
     lib('fils moteurs / tout',F,comp([struct,etg,bras_vis,pile])); lib('condensateur 13x28 / tout',cond,comp([struct,etg,bras_vis,pile,F]))
-    for l,w,h in((106,35,25),(116,36,30)): lib(f'XT60 par la fenetre arriere / tout, batterie {l}',xt,comp([struct,etg,bras_vis,pile,F,cond,bb(-l/2,l/2,-w/2,w/2,T,T+h)]))
+    for l,w,h in BAT[:2]: lib(f'XT60 par la fenetre arriere / tout, batterie {l}',xt,comp([struct,etg,bras_vis,pile,F,cond,bb(-l/2,l/2,-w/2,w/2,T,T+h)]))
     lg=(200-60)+4+(46-18)+(47.5-31); print(f'   trajet moteur (r=200) -> bord de l enveloppe: environ {lg:.0f} mm')
 print('BILAN','TOUT OK' if ok else 'ECHEC')
-sys.exit(not ok)
+R.done(); sys.exit(not ok)
