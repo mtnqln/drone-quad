@@ -93,6 +93,9 @@ pub(crate) struct Safety {
     spiral_us: u32,
     blocked_us: u32,
     spin_us: u32,
+    rp_peak2: f32,
+    yaw_peak: f32,
+    spin_peak: f32,
     flip_us: u32,
     opp_min: [f32; 3],
     runaway_us: [u32; 3],
@@ -117,6 +120,9 @@ impl Default for Safety {
             spiral_us: 0,
             blocked_us: 0,
             spin_us: 0,
+            rp_peak2: 0.,
+            yaw_peak: 0.,
+            spin_peak: 0.,
             tumble_us: [0; 3],
             flip_us: 0,
             reason: None,
@@ -153,6 +159,23 @@ fn track_opp(
         *tumble_slot = 0;
         (0.0, 0.0)
     }
+}
+
+// A yaw knock can leave the rate high but falling. Recheck after another window
+// if it fell by more than 1% (simulation assumption).
+fn spinning(us: &mut u32, peak: &mut f32, rate: f32, dt: u32, hold: u32) -> bool {
+    if *us == 0 || rate > *peak {
+        *peak = rate;
+    }
+    *us = us.saturating_add(dt);
+    if *us < hold {
+        return false;
+    }
+    if rate < 0.99 * *peak {
+        *us = 0;
+        return false;
+    }
+    true
 }
 
 impl Safety {
@@ -194,6 +217,7 @@ impl Safety {
         self.spiral_us = 0;
         self.blocked_us = 0;
         self.spin_us = 0;
+        self.rp_peak2 = 0.;
         self.flip_us = 0;
         self.runaway_us = [0; 3];
         self.tumble_us = [0; 3];
@@ -253,6 +277,7 @@ impl Safety {
             self.spiral_us = 0;
             self.blocked_us = 0;
             self.spin_us = 0;
+            self.rp_peak2 = 0.;
             self.tumble_us = [0; 3];
             self.flip_us = 0;
             return None;
@@ -295,6 +320,22 @@ impl Safety {
 
         let max_tilt = angles[0].abs().max(angles[1].abs());
 
+        // Without one propeller the drone can stay level and spin. Only at takeoff: in flight it
+        // still lands more slowly than it falls.
+        if !self.takeoff_confirmed && throttle > TAKEOFF_THROTTLE && gyro[2].abs() >= SPIN_RATE {
+            if spinning(
+                &mut self.spin_us,
+                &mut self.spin_peak,
+                gyro[2].abs(),
+                dt_us,
+                SPIN_HOLD_US,
+            ) {
+                return self.trip(CutReason::WildTakeoff);
+            }
+        } else {
+            self.spin_us = 0;
+        }
+
         // 3. Takeoff window: sensitive runaway checks while wiring/orientation are not yet proven.
         if !self.takeoff_confirmed {
             let yaw_ok =
@@ -322,15 +363,12 @@ impl Safety {
             }
 
             if throttle > TAKEOFF_THROTTLE {
-                if gyro[2].abs() >= SPIN_RATE {
-                    self.spin_us = self.spin_us.saturating_add(dt_us);
-                    if self.spin_us >= SPIN_HOLD_US {
-                        return self.trip(CutReason::WildTakeoff);
-                    }
-                } else {
-                    self.spin_us = 0;
-                }
-                let tilted = max_tilt >= RP_TILT_MIN;
+                // Roll and pitch can trade speed after a knock. Check their combined
+                // rate, with 10 ms decay and 10% margin on squared speed (assumptions).
+                let rp_rate2 = gyro[0] * gyro[0] + gyro[1] * gyro[1];
+                self.rp_peak2 += dt * 100. * (rp_rate2 - self.rp_peak2);
+                self.rp_peak2 = self.rp_peak2.max(rp_rate2);
+                let diverging = max_tilt >= RP_TILT_MIN && rp_rate2 >= 0.9 * self.rp_peak2;
                 let e0 = angles[0] - target[0];
                 let e1 = angles[1] - target[1];
                 // 3a. Roll and pitch accelerating away from target against motor drive.
@@ -340,7 +378,7 @@ impl Safety {
                     && or0 >= 1.5 * self.opp_min[0]
                 {
                     self.runaway_us[0] = self.runaway_us[0].saturating_add(dt_us);
-                    if tilted && self.runaway_us[0] >= RP_OPP_HOLD_US {
+                    if diverging && self.runaway_us[0] >= RP_OPP_HOLD_US {
                         return self.trip(CutReason::WildTakeoff);
                     }
                 } else {
@@ -352,7 +390,7 @@ impl Safety {
                     && or1 >= 1.5 * self.opp_min[1]
                 {
                     self.runaway_us[1] = self.runaway_us[1].saturating_add(dt_us);
-                    if tilted && self.runaway_us[1] >= RP_OPP_HOLD_US {
+                    if diverging && self.runaway_us[1] >= RP_OPP_HOLD_US {
                         return self.trip(CutReason::WildTakeoff);
                     }
                 } else {
@@ -361,7 +399,6 @@ impl Safety {
 
                 // 3b. Combined 2D roll+pitch spiral runaway (90 deg board rotation / swaps).
                 let rp_power = -(dx * gyro[0] + dy * gyro[1]);
-                let rp_rate2 = gyro[0] * gyro[0] + gyro[1] * gyro[1];
                 if rp_power >= SPIRAL_POWER && e0 * gyro[0] + e1 * gyro[1] > 0.0 {
                     if !self.spiral_active {
                         self.spiral_active = true;
@@ -374,7 +411,7 @@ impl Safety {
                         && rp_rate2 >= 2.25 * self.spiral_min2
                     {
                         self.spiral_us = self.spiral_us.saturating_add(dt_us);
-                        if tilted && self.spiral_us >= SPIRAL_HOLD_US {
+                        if diverging && self.spiral_us >= SPIRAL_HOLD_US {
                             return self.trip(CutReason::WildTakeoff);
                         }
                     } else {
@@ -388,8 +425,13 @@ impl Safety {
 
                 // 3c. Yaw runaway (all-4 reversed props / motor swap).
                 if or2 >= YAW_OPP_RATE && og2 >= YAW_OPP_GAIN && or2 >= 1.5 * self.opp_min[2] {
-                    self.runaway_us[2] = self.runaway_us[2].saturating_add(dt_us);
-                    if self.runaway_us[2] >= YAW_OPP_HOLD_US {
+                    if spinning(
+                        &mut self.runaway_us[2],
+                        &mut self.yaw_peak,
+                        or2,
+                        dt_us,
+                        YAW_OPP_HOLD_US,
+                    ) {
                         return self.trip(CutReason::WildTakeoff);
                     }
                 } else {
@@ -424,8 +466,13 @@ impl Safety {
                 self.tumble_us[1] = self.tumble_us[1].saturating_sub(dt2);
             }
             if dz.abs() >= FLIGHT_YAW_DRIVE && or2 >= FLIGHT_YAW_RATE && og2 >= FLIGHT_YAW_GAIN {
-                self.tumble_us[2] = self.tumble_us[2].saturating_add(dt_us);
-                if self.tumble_us[2] >= FLIGHT_YAW_HOLD_US {
+                if spinning(
+                    &mut self.tumble_us[2],
+                    &mut self.yaw_peak,
+                    or2,
+                    dt_us,
+                    FLIGHT_YAW_HOLD_US,
+                ) {
                     return self.trip(CutReason::Crash);
                 }
             } else {

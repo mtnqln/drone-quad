@@ -64,7 +64,7 @@ pub struct Vol<const F: u32> {
     fenetre_us: u32,
     imu: Option<(u64, [f32; 3], [f32; 3])>,
     correction_us: Option<u64>,
-    radio_precedente: Option<(i64, [f32; 3])>,
+    radio_precedente: Option<Request>,
     panne: bool,
     late_idle: Option<Restart>,
     battery: Battery,
@@ -282,16 +282,20 @@ impl<const F: u32> Vol<F> {
         self.imu = Some((m.imu_us, m.gyro, m.accel));
         let mut radio = input.radio_valide();
         // Treat a frame that is too old or changed at the same timestamp as radio loss.
-        if let Some((age, axes)) = &mut self.radio_precedente {
-            *age = age.saturating_add(ecart as i64);
-            if let Some(r) = radio {
-                if r.age_us > *age || (r.age_us == *age && r.axes != *axes) {
+        if let Some(last) = &mut self.radio_precedente {
+            last.age_us = last.age_us.saturating_add(ecart as i64);
+            if let Some(r) = &mut radio {
+                if r.age_us > last.age_us || (r.age_us == last.age_us && r.axes != last.axes) {
                     radio = None;
+                } else if r.age_us == last.age_us {
+                    // A held frame can stop the motors, never start them or change the throttle.
+                    r.throttle = last.throttle;
+                    r.enabled &= last.enabled;
                 }
             }
         }
         if let Some(r) = radio {
-            self.radio_precedente = Some((r.age_us, r.axes));
+            self.radio_precedente = Some(r);
         }
         let valide = input.valid_imu();
         // Only a start looks at the tilt, upright gravity and resting battery: never cuts by tilt alone in flight.

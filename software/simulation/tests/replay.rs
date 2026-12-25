@@ -52,7 +52,9 @@ fn stale_imu() {
 fn optional_assistance() {
     let out = replay(
         "68",
-        &format!("{FIRST}0.0025 0 1 1 0.4 0 0 0 100 0.0025 1 0 0 0 0 0 9.81 1 0 1 0 0 0 0.5\n"),
+        &format!(
+            "{FIRST}0.0025 0.0025 1 1 0.4 0 0 0 100 0.0025 1 0 0 0 0 0 9.81 1 0 1 0 0 0 0.5\n"
+        ),
     );
     assert!(out.status.success());
     assert!(String::from_utf8(out.stdout)
