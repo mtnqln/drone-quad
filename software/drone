@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|backtest|test|firmware|setup] [grand-drone|petit-drone]"
+    echo "Usage : ./software/drone [demo|backtest|test|firmware|setup|ui] [grand-drone|petit-drone]"
+    echo "  ui         open the read-only local flight dashboard in a browser (demo without hardware)"
     echo "  setup      set up a board step by step: --sim without hardware, --port /dev/ttyACM0 with a board"
     echo "  firmware   run PC tests and build the images: F405 for one drone or both, and Crossfire"
     echo "  demo       sept essais Rust rapides (par défaut)"
@@ -14,6 +15,10 @@ usage() {
 if [ "${1-}" = setup ]; then
     shift
     exec cargo run --quiet --offline --locked --manifest-path boards/geprc-f405/Cargo.toml --features grand-drone --example setup -- "$@"
+fi
+if [ "${1-}" = ui ]; then
+    shift
+    exec cargo run --quiet --offline --locked --manifest-path ui/Cargo.toml -- "$@"
 fi
 if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 mode=${1-demo}
@@ -102,6 +107,7 @@ if [ "$mode" != demo ]; then
     if [ "$mode" = backtest ]; then exit 0; fi
     echo "Vérification des modules et des interfaces…"
     cargo test --quiet --frozen --workspace
+    cargo test --quiet --offline --locked --manifest-path ui/Cargo.toml
     (
         cd ..
         python3 -B outils/spec.py check
