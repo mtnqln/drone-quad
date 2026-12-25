@@ -1,7 +1,7 @@
-//! Port du modèle de simulation vol/controleur.py (GainsPID par défaut).
-//! Les sorties sont des fractions de poussée virtuelles, sans périphérique.
+//! Port of the vol/controleur.py simulation model with default GainsPID.
+//! Outputs are virtual thrust fractions. No hardware access.
 
-/// Ordre et signes de contrats.MOTEURS_QUAD_X en repère FLU.
+/// Motor order and signs from contrats.MOTEURS_QUAD_X in the FLU frame.
 pub fn mix(throttle: f32, [x, y, z]: [f32; 3]) -> Option<[f32; 4]> {
     if !(0.0..=1.0).contains(&throttle) || ![x, y, z].iter().all(|v| v.is_finite()) {
         return None;
@@ -28,8 +28,8 @@ impl Cascade {
         *self = Self::default();
     }
 
-    /// Cibles roulis, tangage (rad), vitesse de lacet (rad/s).
-    /// Attitude en rad, gyro filtré en rad/s, pas en secondes.
+    /// Roll and pitch targets (rad) and yaw rate target (rad/s).
+    /// Attitude in rad, filtered gyro in rad/s, time step in seconds.
     pub fn step(
         &mut self,
         target: [f32; 3],
@@ -83,8 +83,8 @@ impl Cascade {
             let derivative = self
                 .previous
                 .map_or(0., |prev| (gyro[axis] - prev[axis]) * hz);
-            // Limiter la contribution des pics de vibration sans ajouter de retard.
-            // Seuil de simulation vérifié par la campagne et le banc de phase.
+            // Limit the effect of vibration spikes without adding delay.
+            // Simulation threshold checked by the test campaign and phase bench.
             effort[axis] = kp * error + ki * i[axis] - (kd * derivative).clamp(-0.065, 0.065);
         }
         let result = mix(throttle, effort)?;

@@ -1,6 +1,6 @@
-//! Régulateur de vitesse angulaire pour le simulateur uniquement.
+//! Angular rate controller for simulation only.
 
-/// Trois axes indépendants (roulis, tangage, lacet). Aucun accès matériel.
+/// Three independent axes (roll, pitch, yaw). No hardware access.
 #[derive(Default)]
 pub struct RateController {
     integral: [f32; 3],
@@ -11,16 +11,16 @@ impl RateController {
         Self::default()
     }
 
-    /// Efface la mémoire des trois axes, notamment après une interruption.
+    /// Clear all three axes' state, for example after an interruption.
     pub fn reset(&mut self) {
         self.integral = [0.0; 3];
     }
 
-    /// Consignes et mesures en rad/s, pas en secondes, couples normalisés à ±1.
-    /// Hors du domaine synthétique (±32 rad/s, 0,5 à 20 ms), renvoie
-    /// `None` sans modifier la mémoire. L'appelant décide du repli.
+    /// Targets and readings in rad/s, time step in seconds, torque normalized to ±1.
+    /// Outside the synthetic range (±32 rad/s, 0.5 to 20 ms), return
+    /// `None` with state unchanged. The caller chooses the fallback.
     pub fn update(&mut self, target: [f32; 3], measured: [f32; 3], dt: f32) -> Option<[f32; 3]> {
-        // Hypothèses pour dω/dt = 10u − ω. Pôles continus en −3 et −4.
+        // Assume dω/dt = 10u − ω with continuous-time poles at −3 and −4.
         const KP: f32 = 0.6;
         const KI: f32 = 1.2;
         if !(0.0005..=0.02).contains(&dt)
@@ -35,7 +35,7 @@ impl RateController {
             let candidate = self.integral[axis] + KI * dt * error;
             let raw = KP * error + candidate;
             torque[axis] = raw.clamp(-1.0, 1.0);
-            // Bloquer l'intégration uniquement si elle aggrave la saturation.
+            // Stop integration only when it would increase saturation.
             if raw.abs() <= 1.0 || raw * error < 0.0 {
                 self.integral[axis] = candidate;
             }

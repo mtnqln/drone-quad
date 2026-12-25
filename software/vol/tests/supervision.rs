@@ -12,7 +12,7 @@ fn frame() -> Frame {
 }
 
 #[test]
-fn refus_persistant_jusqua_nouvelle_simulation() {
+fn rejection_persists_until_a_new_simulation() {
     let mut control = Loop::default();
     let mut f = frame();
     assert!(control.step(f).unwrap()[0] > 0.);
@@ -25,7 +25,7 @@ fn refus_persistant_jusqua_nouvelle_simulation() {
 }
 
 #[test]
-fn fraicheur_et_horloge() {
+fn freshness_and_clock() {
     for age in 0..=100 {
         let f = Frame {
             radio_ms: 100 - age,
@@ -87,7 +87,7 @@ fn fraicheur_et_horloge() {
 }
 
 #[test]
-fn pas_de_perte_silencieuse_de_telemetrie() {
+fn no_silent_telemetry_loss() {
     let mut c = Loop::default();
     c.step(Frame {
         rpm: Some((100, 4200.)),
@@ -103,7 +103,7 @@ fn pas_de_perte_silencieuse_de_telemetrie() {
 }
 
 #[test]
-fn trames_incoherentes_et_debordement() {
+fn inconsistent_frames_and_overflow() {
     let next = Frame {
         tick_ms: 101,
         gyro_ms: 101,
@@ -180,7 +180,7 @@ fn invalid_bands_and_change_of_drone() {
     }
     let mut c = Loop::default();
     c.step(f).unwrap();
-    // Bande synthétique distincte pour le second drone.
+    // Use a different synthetic band for the second drone.
     let band = [190., 210.];
     f.tick_ms += 1;
     f.gyro_ms += 1;
