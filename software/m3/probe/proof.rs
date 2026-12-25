@@ -122,6 +122,31 @@ fn shifted(a: u32, b: u32) -> u32 {
     o.wrapping_add(if a & !b == 0 { 3 } else { 0 }) ^ (a & !b)
 }
 
+/// Signed saturation, with both shifts.
+#[cfg(target_arch = "arm")]
+fn saturated(x: u32, y: u32) -> u32 {
+    let (a, b, c, d): (u32, u32, u32, u32);
+    unsafe {
+        core::arch::asm!(
+            "ssat {a}, #16, {x}", "ssat {b}, #9, {y}, lsl #3",
+            "ssat {c}, #5, {x}, asr #20", "ssat {d}, #32, {y}, asr #1",
+            x = in(reg) x, y = in(reg) y,
+            a = out(reg) a, b = out(reg) b, c = out(reg) c, d = out(reg) d,
+        );
+    }
+    a ^ b.rotate_left(8) ^ c.rotate_left(16) ^ d.rotate_left(24)
+}
+#[cfg(not(target_arch = "arm"))]
+fn saturated(x: u32, y: u32) -> u32 {
+    let a = (x as i32).clamp(-32768, 32767);
+    let b = ((y << 3) as i32).clamp(-256, 255);
+    let c = (x as i32 >> 20).clamp(-16, 15);
+    let d = y as i32 >> 1;
+    [(a, 0), (b, 8), (c, 16), (d, 24)]
+        .iter()
+        .fold(0, |s, &(v, n)| s ^ (v as u32).rotate_left(n))
+}
+
 /// 16-bit stores at a base plus a register.
 #[cfg(target_arch = "arm")]
 fn registers(m: &mut [u32; 2], x: u32, y: u32) -> u32 {
@@ -356,6 +381,7 @@ proofs! {
         pair(at, steps)
     }
     p_shifted(a, b, c, d) { pair(shifted(a, b), shifted(c, d)) }
+    p_saturated(a, b, c, d) { pair(saturated(a, b), saturated(c, d)) }
     p_registers(a, b, c, d) {
         let mut m = hide([a, b]);
         let last = registers(&mut m, c, d);

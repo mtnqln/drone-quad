@@ -26,6 +26,12 @@ pub struct Cpu {
 fn bits(x: u32, low: u32, count: u32) -> u32 {
     x >> low & ((1 << count) - 1)
 }
+/// To `high` + 1 signed bits.
+fn saturate(x: i32, high: u32) -> u32 {
+    let top = (1i64 << high) - 1;
+    i64::from(x).clamp(-top - 1, top) as u32
+}
+
 fn signed(x: u32, size: u32) -> u32 {
     ((x << (32 - size)) as i32 >> (32 - size)) as u32
 }
@@ -684,6 +690,9 @@ impl Cpu {
             10 => base.wrapping_sub(imm12),
             4 => imm16,
             12 => self.r[d] & 0xffff | imm16 << 16,
+            // SSAT. The sticky flag Q is not kept: its only reader, MRS, is refused. Shift 0 with ASR is not a Cortex-M3 form.
+            16 if !bad(n) => saturate((base << low) as i32, high),
+            18 if !bad(n) && low != 0 => saturate(base as i32 >> low, high),
             20 | 28 if !bad(n) && low + high < 32 => {
                 let x = base >> low;
                 if op == 20 {
