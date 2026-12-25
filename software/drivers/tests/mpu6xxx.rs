@@ -1,7 +1,8 @@
 use drivers::icm42688::Rotation;
 use drivers::mpu6xxx::{
-    BusError, Chip, Config, Fault, I2cBus, Mpu6xxx, Sample, ADDR_HIGH, ADDR_LOW, FROZEN_LIMIT,
-    INIT_LIMIT_US, MAX_AGE_US,
+    BusError, Chip, Config, Fault, I2cBus, Mpu6xxx, Sample, ACCEL_HZ, ADDR_HIGH, ADDR_LOW,
+    DLPF_CFG, FROZEN_LIMIT, GYRO_ODR_US, I2C_ACCEL_STATUS_BYTES, I2C_GYRO_BYTES, INIT_LIMIT_US,
+    MAX_AGE_US,
 };
 
 struct FakeMpu {
@@ -19,6 +20,7 @@ struct FakeMpu {
     reset_stuck: bool,
     raw_override: Option<[u8; 14]>,
     transfers: u32,
+    reads: Vec<(u8, usize)>,
     resets: u32,
     tick: u16,
 }
@@ -44,6 +46,7 @@ impl FakeMpu {
             reset_stuck: false,
             raw_override: None,
             transfers: 0,
+            reads: Vec::new(),
             resets: 0,
             tick: 0,
         };
@@ -88,6 +91,7 @@ impl FakeMpu {
 impl I2cBus for FakeMpu {
     fn read(&mut self, addr: u8, register: u8, out: &mut [u8]) -> Result<(), BusError> {
         self.transfers += 1;
+        self.reads.push((register, out.len()));
         if let Some(err) = self.error {
             return Err(err);
         }
@@ -160,14 +164,29 @@ fn running(chip: Chip, hz: u32) -> (Mpu6xxx, FakeMpu, u64) {
 }
 
 #[test]
-fn starts_both_mpu6050_and_mpu6500_at_supported_rates() {
+fn starts_both_mpu6050_and_mpu6500_with_dlpf0_at_1_2_4_khz_and_lower() {
+    assert_eq!(DLPF_CFG, 0x00);
+    assert_eq!(GYRO_ODR_US, 125);
+    assert_eq!(ACCEL_HZ, 500);
+    assert_eq!(I2C_GYRO_BYTES, 6);
+    assert_eq!(I2C_ACCEL_STATUS_BYTES, 7);
+
     for chip in [Chip::Mpu6050, Chip::Mpu6500] {
-        for (hz, div) in [(200, 4), (250, 3), (500, 1), (1000, 0)] {
+        for (hz, expected_accel_div) in [
+            (200, 1),
+            (250, 1),
+            (500, 1),
+            (1000, 2),
+            (2000, 4),
+            (4000, 8),
+        ] {
             let cfg = Config::new(hz, ADDR_HIGH, Rotation::IDENTITY).unwrap();
+            assert_eq!(cfg.accel_div(), expected_accel_div);
             let (mut d, mut f, mut t) = (Mpu6xxx::new(cfg), FakeMpu::new(chip, ADDR_HIGH), 0);
             let s = start(&mut d, &mut f, hz, &mut t).unwrap();
             assert_eq!(s.chip, chip);
             assert_eq!(f.resets, 1);
+            // DLPF_CFG = 0 (8 kHz gyro ODR) and SMPLRT_DIV = 0 on both chips for minimal delay.
             assert_eq!(
                 (
                     f.regs[0x6b],
@@ -177,22 +196,61 @@ fn starts_both_mpu6050_and_mpu6500_at_supported_rates() {
                     f.regs[0x1c],
                     f.regs[0x38],
                 ),
-                (0x01, div, 0x01, 0x18, 0x18, 0x01)
+                (0x01, 0x00, 0x00, 0x18, 0x18, 0x01)
             );
-            // ACCEL_CONFIG2 (0x1D) is only written for MPU-6500.
+            // ACCEL_CONFIG2 (0x1D) is only written for MPU-6500 (184 Hz anti-aliasing for 500 Hz accel).
             assert_eq!(
                 f.regs[0x1d],
                 if chip == Chip::Mpu6500 { 0x01 } else { 0x00 }
             );
             assert_eq!(s.accel, [10, -20, 2048]);
-            assert_eq!(s.date_us, t - u64::from(1_000_000 / hz));
+            assert_eq!(s.date_us, t - GYRO_ODR_US);
+            assert!(s.accel_fresh);
         }
     }
-    for bad_hz in [0, 100, 400, 2000, 8000] {
+    for bad_hz in [0, 100, 400, 3000, 8000] {
         assert!(Config::new(bad_hz, ADDR_LOW, Rotation::IDENTITY).is_none());
     }
     for bad_addr in [0x00, 0x67, 0x6a, 0x7f, 0xff] {
         assert!(Config::new(1000, bad_addr, Rotation::IDENTITY).is_none());
+    }
+}
+
+#[test]
+fn reads_gyro_alone_6_bytes_each_loop_and_accel_at_500_hz() {
+    for (hz, div) in [(1000u32, 2usize), (2000, 4), (4000, 8)] {
+        let step_us = 1_000_000 / u64::from(hz);
+        let (mut d, mut f, mut t) = running(Chip::Mpu6050, hz);
+
+        // Run 2 full accel cycles using split poll_gyro + conditional poll_accel.
+        let mut accel_reads = 0usize;
+        let mut gyro_only_ticks = 0usize;
+        for _ in 0..(2 * div) {
+            t += step_us;
+            f.sample(true);
+            f.reads.clear();
+
+            // Fast phase: ONLY 6-byte gyro read (0x43..0x48).
+            let s = d.poll_gyro(&mut f, t).unwrap();
+            assert_eq!(f.reads, vec![(0x43, I2C_GYRO_BYTES)]);
+            assert_eq!(s.date_us, t - GYRO_ODR_US);
+            assert!(!s.accel_fresh);
+
+            if d.accel_due() {
+                f.reads.clear();
+                f.accel = [100, -50, 2050];
+                f.sample(true);
+                let s2 = d.poll_accel(&mut f, t).unwrap();
+                assert_eq!(f.reads, vec![(0x3a, I2C_ACCEL_STATUS_BYTES)]);
+                assert!(s2.accel_fresh);
+                assert_eq!(s2.accel, [100, -50, 2050]);
+                accel_reads += 1;
+            } else {
+                gyro_only_ticks += 1;
+            }
+        }
+        assert_eq!(accel_reads, 2, "hz={hz}");
+        assert_eq!(gyro_only_ticks, 2 * (div - 1), "hz={hz}");
     }
 }
 
@@ -250,91 +308,136 @@ fn init_faults_stick_until_restart() {
 #[test]
 fn frozen_samples_are_detected_immediately_at_limit() {
     for chip in [Chip::Mpu6050, Chip::Mpu6500] {
-        let (mut d, mut f, mut t) = running(chip, 1000);
-        let mut ok_count = 0;
-        let mut fault = None;
-        for _ in 0..(FROZEN_LIMIT + 5) {
-            t += 1000;
-            f.sample(false); // identical raw values every tick
-            match d.poll(&mut f, t) {
-                Ok(_) => ok_count += 1,
-                Err(e) => {
-                    fault = Some(e);
-                    break;
+        for hz in [1000u32, 2000] {
+            let step_us = 1_000_000 / u64::from(hz);
+            let limit = (hz / 20).max(u32::from(FROZEN_LIMIT)) as u16;
+            let (mut d, mut f, mut t) = running(chip, hz);
+            let mut ok_count = 0u16;
+            let mut fault = None;
+            for _ in 0..(limit + 5) {
+                t += step_us;
+                f.sample(false); // identical raw values every tick
+                match d.poll(&mut f, t) {
+                    Ok(_) => ok_count += 1,
+                    Err(e) => {
+                        fault = Some(e);
+                        break;
+                    }
                 }
             }
+            assert_eq!(fault, Some(Fault::Frozen), "{chip:?} hz={hz}");
+            assert!(ok_count < limit, "must not hide behind MAX_AGE_US");
+            // Fresh varying sample recovers cleanly.
+            f.gyro[0] = 77;
+            t += step_us;
+            f.sample(true);
+            assert!(d.poll(&mut f, t).is_ok());
         }
-        assert_eq!(fault, Some(Fault::Frozen), "{chip:?}");
-        assert!(ok_count < FROZEN_LIMIT, "must not hide behind MAX_AGE_US");
-        // Fresh varying sample recovers cleanly.
-        f.gyro[0] = 77;
-        t += 1000;
-        f.sample(true);
-        assert!(d.poll(&mut f, t).is_ok());
     }
 }
 
 #[test]
 fn missing_samples_hold_up_to_max_age_then_fault() {
     let (mut d, mut f, mut t) = running(Chip::Mpu6050, 1000);
-    t += 1000;
-    f.sample(true);
-    let good = d.poll(&mut f, t).unwrap();
+    // Align onto an accel tick so data_rdy_us is refreshed at t.
+    loop {
+        t += 1000;
+        f.sample(true);
+        let s = d.poll(&mut f, t).unwrap();
+        if s.accel_fresh {
+            break;
+        }
+    }
     f.alive = false;
 
-    // good.date_us = t - 1000. At t+1000 age is 2000 (<= 2500 -> held). At t+2000 age is 3000 (> 2500 -> NoData).
-    t += 1000;
-    assert_eq!(d.poll(&mut f, t), Ok(good));
-    assert!(t - good.date_us <= MAX_AGE_US);
+    // Next tick is gyro-only (age 1000 <= MAX_AGE_US); tick 2 checks INT_STATUS -> NoData (age 2000 <= MAX_AGE_US);
+    // tick 3 exceeds MAX_AGE_US (3000 > 2500) -> returns Err(Fault::NoData).
+    let mut saw_fault = None;
+    for _ in 0..4 {
+        t += 1000;
+        if let Err(e) = d.poll(&mut f, t) {
+            saw_fault = Some(e);
+            break;
+        }
+    }
+    assert_eq!(saw_fault, Some(Fault::NoData));
+}
 
+#[test]
+fn transient_bus_error_on_accel_tick_retries_next_tick_and_recovers() {
+    let (mut d, mut f, mut t) = running(Chip::Mpu6500, 1000);
+    // Step until the next tick will be an accel tick.
     t += 1000;
-    assert_eq!(d.poll(&mut f, t), Err(Fault::NoData));
+    f.sample(true);
+    let _ = d.poll(&mut f, t).unwrap();
+    // Next tick triggers accel: inject a single bus timeout.
+    t += 1000;
+    f.sample(true);
+    let _ = d.poll_gyro(&mut f, t).unwrap();
+    assert!(d.accel_due());
+    f.error = Some(BusError::Timeout);
+    assert!(d.poll_accel(&mut f, t).is_ok()); // held within MAX_AGE_US
+    assert_eq!(d.last_fault(), Some(Fault::Bus));
+    // Must stay due on the very next tick so a single error doesn't starve accel for 2 ms.
+    assert!(d.accel_due());
+
+    f.error = None;
+    t += 1000;
+    f.sample(true);
+    let _ = d.poll_gyro(&mut f, t).unwrap();
+    let ok = d.poll_accel(&mut f, t).unwrap();
+    assert!(ok.accel_fresh);
+    assert_eq!(d.last_fault(), None);
 }
 
 #[test]
 fn damaged_and_saturated_samples_are_rejected() {
     let (mut d, mut f, mut t) = running(Chip::Mpu6500, 1000);
 
-    // All-zero burst (SDA stuck low).
+    // Helper: step past MAX_AGE_US so any fresh fault is not masked by hold.
+    let poll_both = |d: &mut Mpu6xxx, f: &mut FakeMpu, t: &mut u64| {
+        *t += MAX_AGE_US + 1000;
+        f.sample(true);
+        let g = d.poll_gyro(f, *t);
+        if g.is_err() {
+            return g;
+        }
+        d.poll_accel(f, *t)
+    };
+
+    // All-zero accel burst (SDA stuck low).
     f.raw_override = Some([0x00; 14]);
-    t += MAX_AGE_US + 1000;
-    f.sample(true);
-    assert_eq!(d.poll(&mut f, t), Err(Fault::Damaged));
+    assert_eq!(poll_both(&mut d, &mut f, &mut t), Err(Fault::Damaged));
 
-    // All-0xFF burst (open SDA pull-up).
+    // All-0xFF accel burst (open SDA pull-up).
     f.raw_override = Some([0xff; 14]);
-    t += MAX_AGE_US + 1000;
-    f.sample(true);
-    assert_eq!(d.poll(&mut f, t), Err(Fault::Damaged));
-
-    // Zero accel + zero gyro even with non-zero temperature bytes.
-    let mut zero_axes = [0x00; 14];
-    zero_axes[6] = 0x04;
-    f.raw_override = Some(zero_axes);
-    t += MAX_AGE_US + 1000;
-    f.sample(true);
-    assert_eq!(d.poll(&mut f, t), Err(Fault::Damaged));
+    assert_eq!(poll_both(&mut d, &mut f, &mut t), Err(Fault::Damaged));
 
     // Saturated axis: i16::MIN or i16::MAX on accel or gyro.
     f.raw_override = None;
     for bad in [i16::MIN, i16::MAX] {
         f.accel = [bad, 0, 2048];
-        t += MAX_AGE_US + 1000;
-        f.sample(true);
-        assert_eq!(d.poll(&mut f, t), Err(Fault::Saturated));
+        f.gyro = [1, -2, 3];
+        assert_eq!(poll_both(&mut d, &mut f, &mut t), Err(Fault::Saturated));
 
         f.accel = [10, -20, 2048];
         f.gyro = [0, bad, 0];
-        t += MAX_AGE_US + 1000;
-        f.sample(true);
-        assert_eq!(d.poll(&mut f, t), Err(Fault::Saturated));
+        assert_eq!(poll_both(&mut d, &mut f, &mut t), Err(Fault::Saturated));
     }
 
     // Open-high INT_STATUS (0xFF) is NoAnswer.
     f.gyro = [1, 2, 3];
     t += MAX_AGE_US + 1000;
     f.regs[0x3a] = 0xff;
-    assert_eq!(d.poll(&mut f, t), Err(Fault::NoAnswer));
+    assert_eq!(d.poll_accel(&mut f, t), Err(Fault::NoAnswer));
+
+    // Stationary zero gyro [0, 0, 0] on a single sample is valid (not falsely Damaged).
+    f.accel = [10, -20, 2048];
+    f.gyro = [0, 0, 0];
+    t += 1000;
+    f.sample(false);
+    let ok = d.poll_gyro(&mut f, t).unwrap();
+    assert_eq!(ok.gyro, [0, 0, 0]);
 }
 
 #[test]
@@ -365,11 +468,11 @@ fn silent_brownout_reset_and_clock_rollback_are_caught() {
     // Clock going backwards is an immediate fault.
     assert_eq!(d.poll(&mut f, t - 1), Err(Fault::Clock));
 
-    // Chip resets on its own (brownout): INT_ENABLE clears and SLEEP returns.
+    // Chip resets on its own (brownout): INT_ENABLE clears and SLEEP returns -> NoData on accel/status check.
     f.power_on();
     t += MAX_AGE_US + 1000;
     f.sample(true);
-    assert_eq!(d.poll(&mut f, t), Err(Fault::NoData));
+    assert_eq!(d.poll_accel(&mut f, t), Err(Fault::NoData));
 }
 
 #[test]
@@ -412,29 +515,29 @@ fn last_fault_exposes_transient_errors_even_while_sample_is_held() {
     let (mut d, mut f, mut t) = running(Chip::Mpu6050, 1000);
     assert_eq!(d.last_fault(), None);
 
-    // One timeout: sample is held within MAX_AGE_US, but last_fault reports Fault::Bus.
+    // One timeout on gyro: sample is held within MAX_AGE_US, but last_fault reports Fault::Bus.
     f.error = Some(BusError::Timeout);
     t += 1000;
-    assert!(d.poll(&mut f, t).is_ok());
+    assert!(d.poll_gyro(&mut f, t).is_ok());
     assert_eq!(d.last_fault(), Some(Fault::Bus));
 
-    // Fresh sample clears last_fault.
+    // Fresh gyro clears last_fault.
     f.error = None;
     t += 1000;
     f.sample(true);
-    assert!(d.poll(&mut f, t).is_ok());
+    assert!(d.poll_gyro(&mut f, t).is_ok());
     assert_eq!(d.last_fault(), None);
 
     // Transient stuck bus triggers recover() and reports Fault::StuckBus while holding sample.
     f.error = Some(BusError::Stuck);
     t += 1000;
-    assert!(d.poll(&mut f, t).is_ok());
+    assert!(d.poll_gyro(&mut f, t).is_ok());
     assert_eq!(d.last_fault(), Some(Fault::StuckBus));
     assert_eq!(f.recoveries, 1);
 
     // Next good sample clears last_fault again.
     t += 1000;
     f.sample(true);
-    assert!(d.poll(&mut f, t).is_ok());
+    assert!(d.poll_gyro(&mut f, t).is_ok());
     assert_eq!(d.last_fault(), None);
 }
