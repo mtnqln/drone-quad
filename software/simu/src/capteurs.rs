@@ -82,11 +82,21 @@ impl Injecteur {
             .copied()
     }
     pub fn radio(&self, mut r: Radio, t_us: u64) -> Radio {
-        if self.active(TypePanne::PerteRadio, t_us).is_some() {
+        let (mut perte, mut invalide) = (false, false);
+        for p in self.pannes.iter().flatten() {
+            if p.est_active(t_us) {
+                match p.genre {
+                    TypePanne::PerteRadio => perte = true,
+                    TypePanne::RadioInvalide => invalide = true,
+                    _ => {}
+                }
+            }
+        }
+        if perte {
             r.lien_ok = false;
             r.rssi_pct = 0.0;
         }
-        if self.active(TypePanne::RadioInvalide, t_us).is_some() {
+        if invalide {
             r.gaz = f64::NAN;
             r.axes = [f64::NAN; 3];
             r.rssi_pct = -1.0;
@@ -94,7 +104,21 @@ impl Injecteur {
         r
     }
     pub fn imu(&mut self, mut m: Imu, t_us: u64) -> Imu {
-        if self.active(TypePanne::GyroFige, t_us).is_some() {
+        let (mut fige, mut pic, mut gyro_inv, mut accel_inv) = (false, None, false, false);
+        for p in self.pannes.iter().flatten() {
+            if p.est_active(t_us) {
+                match p.genre {
+                    TypePanne::GyroFige => fige = true,
+                    TypePanne::GyroPic => {
+                        pic.get_or_insert(*p);
+                    }
+                    TypePanne::GyroInvalide => gyro_inv = true,
+                    TypePanne::AccelInvalide => accel_inv = true,
+                    _ => {}
+                }
+            }
+        }
+        if fige {
             let v = self.fige.or(self.dernier_sain).unwrap_or(m.gyro);
             self.fige = Some(v);
             m.gyro = v;
@@ -104,18 +128,18 @@ impl Injecteur {
                 self.dernier_sain = Some(m.gyro);
             }
         }
-        if let Some(p) = self.active(TypePanne::GyroPic, t_us) {
+        if let Some(p) = pic {
             for (i, v) in m.gyro.iter_mut().enumerate() {
                 if p.axe.is_none_or(|a| a == i) {
                     *v += p.amplitude;
                 }
             }
         }
-        if self.active(TypePanne::GyroInvalide, t_us).is_some() {
+        if gyro_inv {
             m.gyro = [f64::NAN; 3];
             m.valide = false;
         }
-        if self.active(TypePanne::AccelInvalide, t_us).is_some() {
+        if accel_inv {
             m.accel = [f64::NAN; 3];
             m.valide = false;
         }

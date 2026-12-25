@@ -77,8 +77,13 @@ pub fn observer(
     let mut altitude_perte = None;
     let milliseconde = u64::from(hz / 1000).max(1);
     let mut k = 0u64;
+    let mut next_angle_k = 0u64;
     b.fin = simuler(essai, hz, c, pilote, aide, |t| {
         let s = t.sortie;
+        let check_angle = k == next_angle_k;
+        if check_angle {
+            next_angle_k += milliseconde;
+        }
         b.mode = s.mode;
         b.aide_suivie |= s.aide_suivie;
         b.commande_invalide |= !s.moteurs.iter().all(|m| (0.0..=1.0).contains(m));
@@ -106,7 +111,7 @@ pub fn observer(
         if s.mode == Mode::Pilote && !t.avant.au_sol {
             cos_min = cos_min.min(t.avant.cos_inclinaison());
             // True angles are expensive: once per millisecond is enough.
-            if k.is_multiple_of(milliseconde) {
+            if check_angle {
                 let vrais = t.avant.angles();
                 for (vrai, estime) in vrais.iter().zip(s.angles).take(2) {
                     b.erreur_angle_max = b.erreur_angle_max.max((vrai - estime).abs());

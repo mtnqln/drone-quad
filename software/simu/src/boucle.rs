@@ -107,6 +107,21 @@ pub fn simuler(
     let phases = Capteurs::phases(&mut alea);
     let capteurs = Capteurs::new(essai.drone, essai.capteurs, phases);
     let mut injecteur = essai.injecteur;
+    let has_radio_panne = injecteur.pannes.iter().flatten().any(|p| {
+        matches!(
+            p.genre,
+            crate::capteurs::TypePanne::PerteRadio | crate::capteurs::TypePanne::RadioInvalide
+        )
+    });
+    let has_imu_panne = injecteur.pannes.iter().flatten().any(|p| {
+        matches!(
+            p.genre,
+            crate::capteurs::TypePanne::GyroFige
+                | crate::capteurs::TypePanne::GyroPic
+                | crate::capteurs::TypePanne::GyroInvalide
+                | crate::capteurs::TypePanne::AccelInvalide
+        )
+    });
     let mut wind = essai
         .gusts
         .map(|g| Wind::new(g, essai.graine))
@@ -118,6 +133,8 @@ pub fn simuler(
         * physique
             .poussee_max_moteur
             .min(physique.poussee_max_chassis);
+    let radio_periode = essai.periode_us.max(periode);
+    let radio_exact = radio_periode.is_multiple_of(periode);
 
     let mut attente = [[0.0; 4]; RETARD_MAX + 1];
     let mut trame = pilote.trame(0, &essai.depart);
@@ -127,12 +144,23 @@ pub fn simuler(
     let mut precedente = None;
     let mut mode = Mode::Repos;
     let mut rotor = 0.0;
+    let mut next_radio_us = 0u64;
+    let mut next_imu_k = 0u64;
 
     for k in 0..essai.duree_us / periode {
         let t_us = k * periode;
         let avant = *dynamique.etat();
 
-        if t_us.is_multiple_of(essai.periode_us.max(periode)) {
+        let radio_tick = if radio_exact {
+            let hit = t_us == next_radio_us;
+            if hit {
+                next_radio_us += radio_periode;
+            }
+            hit
+        } else {
+            t_us.is_multiple_of(radio_periode)
+        };
+        if radio_tick {
             if !dans(essai.radio_muette, t_us) {
                 trame = pilote.trame(t_us, &avant);
             }
@@ -149,7 +177,11 @@ pub fn simuler(
                 });
             }
         }
-        let radio = injecteur.radio(trame, t_us);
+        let radio = if has_radio_panne {
+            injecteur.radio(trame, t_us)
+        } else {
+            trame
+        };
         let consigne = radio.lien_ok.then(|| Consigne {
             age_us: t_us as i64 - radio.date_us as i64,
             active: radio.armement,
@@ -157,8 +189,12 @@ pub fn simuler(
             gaz: radio.gaz,
         });
 
+        let imu_tick = k == next_imu_k;
+        if imu_tick {
+            next_imu_k += diviseur_imu;
+        }
         let lue = match brute {
-            Some(m) if !k.is_multiple_of(diviseur_imu) => m,
+            Some(m) if !imu_tick => m,
             _ => capteurs.mesurer(
                 t_us as f64 * 1e-6,
                 &avant,
@@ -169,15 +205,26 @@ pub fn simuler(
         };
         brute = Some(lue);
         // An injected failure can modify the output between two acquisitions.
-        let imu = injecteur.imu(lue, t_us);
-        if k.is_multiple_of(diviseur_imu) || precedente != Some(imu) {
+        let imu = if has_imu_panne {
+            injecteur.imu(lue, t_us)
+        } else {
+            lue
+        };
+        if imu_tick || precedente != Some(imu) {
             date_imu = t_us;
         }
         precedente = Some(imu);
 
-        let tours_hz =
-            essai.rotor_hz * (avant.poussees.iter().sum::<f64>().max(0.0) / poids).sqrt();
-        rotor = (rotor + TAU * tours_hz * dt) % TAU;
+        let thrust_sum = avant.poussees[0] + avant.poussees[1] + avant.poussees[2] + avant.poussees[3];
+        let tours_hz = essai.rotor_hz * (thrust_sum.max(0.0) / poids).sqrt();
+        let next_rotor = rotor + TAU * tours_hz * dt;
+        rotor = if next_rotor < TAU {
+            next_rotor
+        } else if next_rotor < 2.0 * TAU {
+            next_rotor - TAU
+        } else {
+            next_rotor % TAU
+        };
 
         let mesures = Mesures {
             temps_us: t_us,
@@ -201,10 +248,10 @@ pub fn simuler(
             dynamique.set_wind(std::array::from_fn(|i| mean[i] + gust[i]))?;
         }
         if let Some(b) = &mut battery {
-            let load = avant.poussees.iter().sum::<f64>() / full_thrust;
+            let load = thrust_sum / full_thrust;
             effet = b.step(effet, load, dt);
         }
-        dynamique.pas(effet)?;
+        dynamique.pas_avec_force(effet, k + 1 == next_imu_k)?;
         observer(&Tour {
             t_us,
             avant: &avant,

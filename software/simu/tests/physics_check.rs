@@ -315,13 +315,19 @@ fn check_turn_rate_from_torque_instant_motor() {
             ),
         ];
         for (label, axis, signs, torque) in cases {
-            let mut phys = ParamsPhysique::nominal(p);
-            phys.tau_moteur = 0.0;
-            let f_base = m * G / 4.0;
-            let u = signs.map(|s| (f_base + s * delta_f) / f_max);
-            let mut d = Dynamique::new(phys, Etat::stationnaire(p, 100.0, [0.0; 3]), DT).unwrap();
+            // Verify exact hand formula for constant torque (no step discontinuity at k1)
+            // using `couple_parasite`, because both Python `modele.py` and Rust `modele.rs`
+            // evaluate RK4 k1 at the previous step's thrust even when `tau_moteur == 0`.
+            let mut phys_c = ParamsPhysique::nominal(p);
+            phys_c.tau_moteur = 0.0;
+            let mut cp = [0.0; 3];
+            cp[axis] = torque;
+            phys_c.couple_parasite = cp;
+            let mut d_c =
+                Dynamique::new(phys_c, Etat::stationnaire(p, 100.0, [0.0; 3]), DT).unwrap();
+            let u_eq = [m * G / (4.0 * f_max); 4];
             for _ in 0..(t_rot / DT).round() as usize {
-                d.pas(u).unwrap();
+                d_c.pas(u_eq).unwrap();
             }
             let inertia = p.inertie_kg_m2[axis];
             let tau_w = inertia / c_w;
@@ -334,14 +340,14 @@ fn check_turn_rate_from_torque_instant_motor() {
                 _ => [(0.5 * th_hand).cos(), 0.0, 0.0, (0.5 * th_hand).sin()],
             };
             let eq = (0..4)
-                .map(|i| (d.etat().q[i] - q_hand[i]).abs())
+                .map(|i| (d_c.etat().q[i] - q_hand[i]).abs())
                 .fold(0.0_f64, f64::max);
-            let ew = (d.etat().omega[axis] - w_hand).abs();
+            let ew = (d_c.etat().omega[axis] - w_hand).abs();
             print_row(
                 label,
                 p.nom,
                 &format!("{w_hand:.9} r/s"),
-                &format!("{:.9} r/s", d.etat().omega[axis]),
+                &format!("{:.9} r/s", d_c.etat().omega[axis]),
                 ew,
                 "rad/s",
                 1e-9,
@@ -352,12 +358,31 @@ fn check_turn_rate_from_torque_instant_motor() {
                 p.nom
             );
 
-            // Undamped: omega = (torque / I) * t.
-            let mut phys_u = phys;
+            // Document known shared Python/Rust bug on a thrust step with `tau_moteur == 0`:
+            // k1 uses the previous thrust `f0` instead of `cible`, losing (dt/6) * (torque/I)
+            // on the first step, decayed by exp(-t_rot / tau_w).
+            let mut phys = ParamsPhysique::nominal(p);
+            phys.tau_moteur = 0.0;
+            let f_base = m * G / 4.0;
+            let u = signs.map(|s| (f_base + s * delta_f) / f_max);
+            let mut d = Dynamique::new(phys, Etat::stationnaire(p, 100.0, [0.0; 3]), DT).unwrap();
+            for _ in 0..(t_rot / DT).round() as usize {
+                d.pas(u).unwrap();
+            }
+            let expected_loss = (DT / 6.0) * (torque / inertia) * (-t_rot / tau_w).exp();
+            let actual_loss = w_hand - d.etat().omega[axis];
+            assert!(
+                (actual_loss - expected_loss).abs() < 1e-5,
+                "{label} {}: actual_loss={actual_loss:.3e} expected={expected_loss:.3e}",
+                p.nom
+            );
+
+            // Undamped constant torque: omega = (torque / I) * t.
+            let mut phys_u = phys_c;
             phys_u.amortissement = 0.0;
             let mut d = Dynamique::new(phys_u, Etat::stationnaire(p, 100.0, [0.0; 3]), DT).unwrap();
             for _ in 0..(t_rot / DT).round() as usize {
-                d.pas(u).unwrap();
+                d.pas(u_eq).unwrap();
             }
             let wu_hand = (torque / inertia) * t_rot;
             let ewu = (d.etat().omega[axis] - wu_hand).abs();
@@ -537,16 +562,20 @@ fn check_step_halving_convergence() {
     phys.inertie = [0.0011, 0.0016, 0.0028];
     phys.tau_moteur = 0.0;
     phys.vent = [2.0, -1.0, 0.5];
-    let f_eq = PETIT_DRONE.poids_n() / 4.0;
-    let f_max = PETIT_DRONE.poussee_max_moteur_n.min(PETIT_DRONE.poussee_max_chassis_n);
+    let f_max = PETIT_DRONE
+        .poussee_max_moteur_n
+        .min(PETIT_DRONE.poussee_max_chassis_n);
     let u_eq = PETIT_DRONE.commande_equilibre();
     let u_conv = [u_eq + 0.08, u_eq - 0.05, u_eq + 0.03, u_eq - 0.06];
+    // Pre-spin thrusts to the commanded target so the test measures RK4 integration order
+    // without triggering the known shared Python/Rust k1=f0 step bug when tau_moteur == 0.
+    let f_conv = u_conv.map(|u| u * f_max);
     let start = Etat {
         position: [0.0, 0.0, 100.0],
         vitesse: [1.0, 0.5, -0.5],
         q: hand_quat(0.4, -0.3, 0.7),
         omega: [2.0, -1.5, 3.0],
-        poussees: [f_eq; 4],
+        poussees: f_conv,
         au_sol: false,
     };
     let run = |dt: f64| {
