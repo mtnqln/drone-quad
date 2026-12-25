@@ -2,7 +2,7 @@
 
 Deux drones quadricoptères imprimés en 3D, avec un logiciel de vol en Rust.
 
-**Rien n'a volé, aucune carte n'a jamais été branchée et les moteurs ne sont pas achetés.** La résistance mécanique est en cours de recalcul : rien n'est encore mesuré.
+**Rien n'a volé, aucune carte n'a jamais été branchée et les moteurs ne sont pas achetés.** La résistance mécanique n'est que calculée : rien n'est encore mesuré.
 
 | | Grand drone | Petit drone |
 |---|---|---|
@@ -16,7 +16,7 @@ Deux drones quadricoptères imprimés en 3D, avec un logiciel de vol en Rust.
 Moteurs non achetés, prix à revérifier. Le budget du grand inclut la radio, le chargeur et les accessoires de sécurité, communs aux deux.
 
 ## Où en est-on
-- **[Châssis](chassis/README.md)** : modèles prêts à imprimer (variantes moteurs, et pièce de test de 25 min pour le petit), banc de test et guides de montage prêts. Rien n'est imprimé ni pesé. **Attendez la fin du recalcul de résistance avant d'imprimer les grosses pièces.**
+- **[Châssis](chassis/README.md)** : modèles prêts à imprimer (variantes moteurs, et pièce de test de 25 min pour le petit), banc de test et guides de montage prêts. Rien n'est imprimé ni pesé. Résistance calculée et revérifiée. **Grand drone : imprimez d'abord un seul bras et testez-le.**
 - **[Électronique](electronique/README.md)** : listes d'achat proposées (batterie 3S, carte GEPRC F405) et [guide de câblage](electronique/WIRING.md) prêts. Rien n'est acheté (moteurs compris) et les prix restent à revérifier.
 - **[Software](software/README.md)** : simulation, pilotes et firmware Rust (F405) compilent et passent les tests sur PC ; guides pour [flasher](software/firmware/FLASHING.md) et [tester sur banc](software/firmware/BENCH.md) prêts. Aucune carte n'a été branchée et l'armement est bloqué tant que les réglages ne sont pas enregistrés par USB.
 
