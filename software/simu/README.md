@@ -85,6 +85,24 @@ The kernel now gives control back to the pilot after 0.2 s, and `gusts 2000` has
 without a battery monitor, a climbing flight collapses and hits the ground at `-2.96` to `-3.15 m/s` (grand) and `-1.94` to `-2.56 m/s` (petit).
 With per-drone warning and gradual throttle limiting (`vol/src/battery.rs`), both drones warn first, land at `-0.51` to `-0.64 m/s` with `< 4.2°` tilt, can still hold hover while limited, ignore short full-throttle sag, and refuse arming when weak at rest.
 
+**Wild takeoff and crash simulation (`src/faults.rs`, `tests/wild_takeoff.rs`).** Uses an 8-corner compliant ground/wall contact model (assumption) so impacts stay within the ±16 g IMU range and test `vol/src/safety.rs` directly rather than sensor saturation. All faults cut (`Mode::Arret`) and require switch off then on to restart (400 and 8000 Hz, both drones):
+
+| Simulated fault | Grand: cut time / tilt at cut | Petit: cut time / tilt at cut |
+|---|---|---|
+| Swapped motor (all 6 pairs) | 237–532 ms / 12.7–25.5° | 130–303 ms / 12.2–38.7° |
+| Wrong, reversed or missing propeller | 762–1310 ms / 20.1–40.3° | 215–443 ms / 26.2–33.5° |
+| All 4 yaw reversed (3 % imbalance) | 1607–1735 ms / 0.4° | 473–490 ms / 0.4° |
+| Board turned ±90° / 180° | 215–557 ms / 12.7–24.2° | 125–222 ms / 20.1–35.9° |
+| Blocked arm / pinned tilted (`14.3°`) | 632–985 ms / up to 67.7° | 120–662 ms / 13.3–14.1° |
+| Upside down on ground (known / unaware) | refused / 120 ms | refused / 122 ms |
+| Wall | 67 ms / 47° | 65 ms / 53° |
+
+A tilted fall to the ground, a mid-air knock and a lost propeller in flight are not always cut: the drone may end upright and under control. The test then checks that it does.
+
+**Knocks in flight:** 400 random knocks per drone at 400 Hz and 100 at 8000 Hz, up to 4 m/s and 22 rad/s per axis: never cut. A first version cut about 60 % of the flights that the kernel saves alone.
+
+False-cut campaigns (both drones, 400 and 8000 Hz, simulation only): **0 false cuts** across `campagne 2000` (8 000 flights), `gusts 2000` (8 000 flights), and `stress_campaign_zero_false_cuts` (2 000 random hard-landing and fast-manoeuvre flights in gusts with battery sag and motor curve).
+
 Weak point not locked by a test: no rest, half the expected drag, gusts and long held sticks. With a bias of 0.01 rad/s
 the error reaches 15° (grand) and 12° (petit).
 

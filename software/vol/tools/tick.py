@@ -232,7 +232,9 @@ def main():
         print(f"{cost:5}", counts(code, [pc for pc, _ in path if owners[pc] == fn]), names[fn])
     print(f"{cycles:5}", counts(code, [pc for pc, _ in path]), "total")
     (observer,) = [fn for fn, name in names.items() if "Observer>::update" in name]
-    light, _ = longest(code, start, skip | {observer})
+    # The crash checks run only in the same tick as the observer (`safety_window` in vol.rs).
+    checks = {fn for fn, name in names.items() if name.endswith("Safety>::step")}
+    light, light_path = longest(code, start, skip | {observer} | checks)
     if light < 0 or observer not in dict(path):
         sys.exit("Review observer cadence")
     print("Between updates", light, "mean over 20 ticks", (19 * light + cycles) / 20)

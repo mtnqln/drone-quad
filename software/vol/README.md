@@ -94,6 +94,18 @@ Once `Limited`, the throttle ceiling lowers slowly (`0.04 / s`) from `1.0` to a 
 States are one-way while armed (`Normal -> Warning -> Limited`) to prevent voltage-rebound flip-flop, and reset on disarm once voltage is healthy.
 Missing, frozen, or absurd readings (`< 5 V`, `> 14 V`, `NaN`) are reported in `BatteryStatus`, never change a flight, and do not block arming while the board ADC scale is unverified.
 
+## Wild takeoff and crash protection
+
+`safety.rs` runs at the 400 Hz attitude window (zero cost on 19 of 20 ticks at 8 kHz) with pure `f32`/`u32` and zero divisions. All thresholds are simulation assumptions, never verified on hardware. Any cut latches `Mode::Stop` in `guard.rs` and zeros the motors immediately; the pilot must switch off then on (with low throttle and upright attitude) to restart. The last reason is exposed via `Vol::cut_reason()`.
+
+- **Upside down:** refuses arming when filtered `accel_z < -2.0 m/s²` (even if initial angles are `[0, 0, 0]`), and cuts while armed after `80 ms` below `-3.5 m/s²`.
+- **Wild takeoff (`!takeoff_confirmed`):** during the start window (disarmed after `1.5 s` of upright, non-diverging flight), cuts if roll or pitch accelerates away from the target angle against motor drive (`>= 1.8 rad/s`, gain `>= 1.2 rad/s` and `>= 1.5×` start rate, tilt `>= 0.16 rad`, for `55 ms`), if 2D roll+pitch spiral opposing power grows (`90°` board), or if yaw accelerates against yaw drive (`>= 1.2 rad/s`, gain `>= 0.8 rad/s` for `60 ms`). Requiring opposing velocity gain and divergence away from target avoids cutting normal stick reversals and around-level oscillations.
+- **Blocked / wedged:** cuts after `580 ms` of high roll/pitch drive and rate error while gyro stays `<= 0.35 rad/s` (at takeoff throttle `> 0.35`, or in flight with near-saturated drive `>= 0.24` and error `>= 2.2 rad/s`).
+- **Yaw spin at takeoff:** cuts after `100 ms` over `7 rad/s`; a pilot can ask for `4.5` at most. Without one propeller the small drone stays level and spins.
+- **Tumble in flight:** cuts when the drone turns over and the turn gets faster against the motors for `100 ms` (`>= 1.0 rad` at `>= 5.0 rad/s`, or `>= 1.25 rad` at `>= 2.5 rad/s`), or when yaw passes `6.0 rad/s` against the motors.
+- **A shock alone never cuts.** The kernel recovers from most knocks, even past `90°`, and a cut in the air makes the drone fall. After a crash that leaves the drone upright, the pilot must switch off.
+- **Not covered:** a drone clamped flat at exact `0°` with zero stick input and all four propellers pushing down (physically indistinguishable from calm hover without an altitude or RPM check).
+
 ## Independent bench at 1 kHz
 
 Axes forward, left, up. The first step fixes the drone, the band and the
@@ -136,6 +148,8 @@ probe at the start of this work (`301d48f`) gives **2879**. Use the current
 | Before, 301d48f | 1240 | 2879 | 1321.95 | 6249 | 8555 |
 | Exact turn remainder in attitude.rs | 1240 | 2543 | 1305.15 | 3620 | 5926 |
 | Stop at first invalid gyro state in gyro.rs | 1235 | 2538 | 1300.15 | 3615 | 5876 |
+| Balance at motor limits (issue 180) | 1383 | 2686 | 1448.15 | 3763 | 6024 |
+| Wild takeoff checks (issue 181) | 1528 | 3629 | 1633.05 | 4706 | 6974 |
 
 The mean uses 19 ticks between updates and one 400 Hz observer update
 per 20 on-time ticks at 8 kHz. Both costs are longest paths below one

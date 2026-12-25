@@ -13,6 +13,7 @@ pub mod capteurs;
 pub mod controleur;
 pub mod diagnostic;
 pub mod effects;
+pub mod faults;
 pub mod modele;
 pub mod outside;
 pub mod params;

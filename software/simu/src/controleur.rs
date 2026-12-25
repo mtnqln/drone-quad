@@ -103,6 +103,9 @@ impl<const F: u32> Noyau<F> {
     pub fn battery(&self) -> BatteryStatus {
         self.vol.battery()
     }
+    pub fn cut_reason(&self) -> Option<controle::safety::CutReason> {
+        self.vol.cut_reason()
+    }
     pub fn avec_descente(p: &ParamsDrone, angles: V3, fraction: f64) -> Option<Self> {
         Vol::initialiser(Profil {
             gaz_descente: (p.commande_equilibre() * fraction) as f32,
