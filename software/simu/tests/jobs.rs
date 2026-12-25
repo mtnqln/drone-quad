@@ -17,13 +17,26 @@ fn hash_results(rs: &[Resultat]) -> u64 {
     for r in rs {
         mix(&mut h, r.graine);
         mix(&mut h, r.incident as u64);
-        mix(&mut h, r.echec.map_or(u64::MAX, |e| format!("{e:?}").len() as u64));
+        mix(
+            &mut h,
+            r.echec.map_or(u64::MAX, |e| format!("{e:?}").len() as u64),
+        );
         if let Ok(b) = r.bilan {
-            for x in b.fin.position { mix(&mut h, x.to_bits()); }
-            for x in b.fin.vitesse { mix(&mut h, x.to_bits()); }
-            for x in b.fin.q { mix(&mut h, x.to_bits()); }
-            for x in b.fin.omega { mix(&mut h, x.to_bits()); }
-            for x in b.fin.poussees { mix(&mut h, x.to_bits()); }
+            for x in b.fin.position {
+                mix(&mut h, x.to_bits());
+            }
+            for x in b.fin.vitesse {
+                mix(&mut h, x.to_bits());
+            }
+            for x in b.fin.q {
+                mix(&mut h, x.to_bits());
+            }
+            for x in b.fin.omega {
+                mix(&mut h, x.to_bits());
+            }
+            for x in b.fin.poussees {
+                mix(&mut h, x.to_bits());
+            }
             mix(&mut h, b.fin.au_sol as u64);
             mix(&mut h, b.mode as u64);
             mix(&mut h, b.descente_us.unwrap_or(u64::MAX));
@@ -50,10 +63,30 @@ fn hash_results(rs: &[Resultat]) -> u64 {
 #[test]
 fn baseline_bit_exact_hashes() {
     let expected = [
-        (&GRAND_DRONE, 400, 0x9f36_3158_0b25_aeb6u64, 0xb523_f61a_9abf_47e3u64),
-        (&GRAND_DRONE, 8000, 0x5461_8dd1_2c04_c3a1u64, 0xfe1d_a7ad_15da_3f08u64),
-        (&PETIT_DRONE, 400, 0x474c_60e7_cc75_39e9u64, 0xf118_92ea_e6ef_3748u64),
-        (&PETIT_DRONE, 8000, 0xf45f_12df_37ff_2056u64, 0xfc50_1ebe_1a5a_dd68u64),
+        (
+            &GRAND_DRONE,
+            400,
+            0x9f36_3158_0b25_aeb6u64,
+            0xb523_f61a_9abf_47e3u64,
+        ),
+        (
+            &GRAND_DRONE,
+            8000,
+            0x5461_8dd1_2c04_c3a1u64,
+            0xfe1d_a7ad_15da_3f08u64,
+        ),
+        (
+            &PETIT_DRONE,
+            400,
+            0x474c_60e7_cc75_39e9u64,
+            0xf118_92ea_e6ef_3748u64,
+        ),
+        (
+            &PETIT_DRONE,
+            8000,
+            0xf45f_12df_37ff_2056u64,
+            0xfc50_1ebe_1a5a_dd68u64,
+        ),
     ];
     for (drone, hz, h_camp, h_gusts) in expected {
         let rc = campaign(drone, hz, 1, 64, 1, jouer);

@@ -215,7 +215,8 @@ pub fn simuler(
         }
         precedente = Some(imu);
 
-        let thrust_sum = avant.poussees[0] + avant.poussees[1] + avant.poussees[2] + avant.poussees[3];
+        let thrust_sum =
+            avant.poussees[0] + avant.poussees[1] + avant.poussees[2] + avant.poussees[3];
         let tours_hz = essai.rotor_hz * (thrust_sum.max(0.0) / poids).sqrt();
         let next_rotor = rotor + TAU * tours_hz * dt;
         rotor = if next_rotor < TAU {

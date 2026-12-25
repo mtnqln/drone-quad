@@ -586,7 +586,9 @@ fn check_step_halving_convergence() {
         *d.etat()
     };
     let ref_st = run(0.0005);
-    println!("\nConvergence when halving dt (coupled 6-DOF asymmetric body, 1 s, ref dt = 0.0005 s):");
+    println!(
+        "\nConvergence when halving dt (coupled 6-DOF asymmetric body, 1 s, ref dt = 0.0005 s):"
+    );
     println!("| dt (s) | pos err (m) | ratio | q err       | ratio | omega err (rad/s) | ratio |");
     println!("|--------|-------------|-------|-------------|-------|-------------------|-------|");
     let mut prev: Option<(f64, f64, f64)> = None;
@@ -600,7 +602,10 @@ fn check_step_halving_convergence() {
         let (rp, rq, ro) = prev.map_or((0.0, 0.0, 0.0), |(pp, pq, po)| (pp / ep, pq / eq, po / eo));
         println!("| {dt:<6} | {ep:.3e}   | {rp:>5.1} | {eq:.3e}   | {rq:>5.1} | {eo:.3e}         | {ro:>5.1} |");
         if prev.is_some() {
-            assert!(rp >= 12.0, "pos ratio too low: {rp} (first-step thrust bug when tau=0?)");
+            assert!(
+                rp >= 12.0,
+                "pos ratio too low: {rp} (first-step thrust bug when tau=0?)"
+            );
             assert!(rq >= 12.0, "q ratio too low: {rq}");
             assert!(ro >= 12.0, "omega ratio too low: {ro}");
         }
@@ -689,7 +694,9 @@ fn check_step_halving_convergence_with_motor_lag() {
         *d.etat()
     };
     let ref_st = run(0.0005);
-    println!("\nConvergence when halving dt (tau_m = 25 ms, coupled 6-DOF, 1 s, ref dt = 0.0005 s):");
+    println!(
+        "\nConvergence when halving dt (tau_m = 25 ms, coupled 6-DOF, 1 s, ref dt = 0.0005 s):"
+    );
     let mut prev: Option<(f64, f64, f64)> = None;
     for dt in [0.04, 0.02, 0.01, 0.005] {
         let st = run(dt);
