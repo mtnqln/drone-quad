@@ -1,6 +1,20 @@
 # Software status
 
-**Crossfire backup (issue 214)** — [`backup`](backup/README.md) saves the firmware and the settings of the old board, and can only read. Tests on a fake board only. Next, a human confirms the BOOT pads and runs it, before anyone writes to the board.
+**Product folders move (issue 230, part of #220)** — `software/firmware/` moved to [`boards/geprc-f405/`](boards/geprc-f405/README.md) and `software/backup/` moved to [`boards/ares-crossfire/backup/`](boards/ares-crossfire/backup/README.md) with `git mv` staged and paths updated. Added [`test_generic_code.py`](test_generic_code.py) to catch new board names in generic crates. `partage/interfaces/software.yaml` lines 13–14 still cite `software/firmware/` (not edited). Product facts left in generic crates (not changed):
+
+| Crate | File:line | Fact |
+|---|---|---|
+| `vol` | `src/frames.rs:6,21`, `src/guard.rs:4`, `tests/night_review.rs:2,383,387` | `ibus_ia6b`, `dshot`, 16 g rail comment (`icm42688.rs`), ICM-42688-P noise test |
+| `fixed` | none | no board, chip, or product names found |
+| `drivers` | `src/oneshot125.rs:3,81`, `tests/oneshot125.rs:5` | STM32F103 / STM32 One-Pulse Mode comments and 72 MHz timer test |
+| `drivers` | `src/dshot.rs:4`, `src/ibus.rs:1,3`, `src/icm42688.rs:5,29`, `src/radio.rs:6,17`, `src/sbus.rs:1` | Betaflight citations, FlySky / FS-iA6B, 115200 / 100000 baud |
+| `drivers` | `examples/time.rs:53,73` | 168 MHz clock, ICM-42688-P `WHO_AM_I` `0x47` |
+| `settings` | `src/table.rs:5,84,110,120`, `src/values.rs:5,9`, `tests/values.rs:6` | `icm42688::Rotation`, `0x892` CW180 default, FlySky/RadioLink help, imports `boards/geprc-f405/src/board.rs` |
+| `simu` | `tests/crossfire.rs:1` | Crossfire file name and comment |
+| `setup` | `Cargo.toml:12`, `src/serial.rs:2`, `src/sim.rs:40,325,356` | depends on `boards/geprc-f405`, STM32F405 comment, comments citing `boards/geprc-f405/src/` |
+| `setup` | `src/engine.rs:23,260,304,319,321,371,483,1541,1555`, `tests/live.rs:67`, `tests/setup.rs:741,745,753` | FlySky FS-i6X/FS-iA6B, RadioLink, `PA3`, 115200 baud, `firmware-DRONE-motor-test`, `boards/geprc-f405/` docs |
+
+**Crossfire backup (issue 214)** — [`backup`](boards/ares-crossfire/backup/README.md) saves the firmware and the settings of the old board, and can only read. Tests on a fake board only. Next, a human confirms the BOOT pads and runs it, before anyone writes to the board.
 
 **Crossfire, issue 210** — [Integer kernel](fixed/README.md) and 75 PC flights with petit-drone dynamics. Worst traced 1 kHz step estimated at 38,000 cycles on the assumed 72 MHz Cortex-M3. Hardware unverified. Next, confirm IMU scale, acquisition time and loop timing in the separate board layer.
 
@@ -29,18 +43,18 @@ Next check on the bench without propellers, measure reception delays and cycles.
 
 **Drivers without a board (issue 27, part 1)** — i-BUS, ICM-42688-P, DShot and arming are in [drivers](drivers/README.md).
 Both simulated drones fly through them at 400 and 8000 Hz. All settings are assumptions.
-**Issue 27 part 2** — [F405 firmware](firmware/README.md) builds for grand-drone with motor output disabled by default.
+**Issue 27 part 2** — [F405 firmware](boards/geprc-f405/README.md) builds for grand-drone with motor output disabled by default.
 Board checks are pending. Next, check reset levels, timing, sensors and failsafe without propellers.
 
 **Issue 60** — The shared kernel for both drones recovers from late ticks at idle. The grand-drone
 bench firmware retries safe ground faults and bounds flight faults as described
-in [firmware](firmware/README.md). PC tests and both F405 builds pass.
+in [firmware](boards/geprc-f405/README.md). PC tests and both F405 builds pass.
 Next, verify timing, watchdog, SPI recovery, ADC and motor shutdown without propellers.
 
 **Issue 61** — The motors images sample bidirectional DShot300
 with DMA and supply bounded RPM to the kernel. Tracking stays disabled in
 the current profile. Next, verify the 4 kHz command cadence, pin turnaround,
-pole count and timing on a bench without propellers. See [firmware](firmware/README.md).
+pole count and timing on a bench without propellers. See [firmware](boards/geprc-f405/README.md).
 
 **Issue 67, both drones** — The 8 kHz radio-only Cortex-M4F probe
 estimates 2455 cycles for a full on-time update, down from 2751.
@@ -50,10 +64,10 @@ See [reproduction steps](vol/README.md#estimate-one-8-khz-tick-on-cortex-m4f).
 Large-angle reduction can still reach software division. Next, check
 that path and measure full firmware timing on a board without propellers.
 
-**Issues 122 and 62, both drones** — PC tests cover DShot FIFO handling, late flight ticks and the 200 Hz [firmware log](firmware/README.md). The SPI2 pins come from the public pin map. Next, check watchdog timing, DMA and flash recovery without propellers.
+**Issues 122 and 62, both drones** — PC tests cover DShot FIFO handling, late flight ticks and the 200 Hz [firmware log](boards/geprc-f405/README.md). The SPI2 pins come from the public pin map. Next, check watchdog timing, DMA and flash recovery without propellers.
 **Issue 129, both drones** — The log finds its end with few reads and is ready in 1.1 to 2.2 s by calculation, instead of 131 s.
 Tests with a fake memory cover empty, full, torn and damaged layouts. Next, measure it on the board.
-**Issue 76, both drones** — A separate [motor test image](firmware/README.md#motor-test-by-a-human-only) turns one motor at a time and cannot fly.
+**Issue 76, both drones** — A separate [motor test image](boards/geprc-f405/README.md#motor-test-by-a-human-only) turns one motor at a time and cannot fly.
 PC tests cover each stop. Next, a human runs it without propellers and confirms the order, the directions and the 6 % power.
 
 **Issue 121, both drones** — The motors stay off or low on the ground: radio loss before the first
@@ -65,7 +79,7 @@ also wins over a failsafe throttle, and confirms the tilt limit on the bench.
 flies if the stick is higher ([rule](vol/README.md#frozen-ai)). `simu gusts 2000` went from 46 failures to 0.
 Next, an AI that keeps changing a low throttle still needs an altitude sensor or the pilot.
 
-**Issue 91, both drones** — The firmware reads its [settings](firmware/README.md#settings) from two sectors of the internal flash, serves them over USB OTG FS (PA11/PA12) while disarmed, and refuses arming until they are confirmed and saved.
+**Issue 91, both drones** — The firmware reads its [settings](boards/geprc-f405/README.md#settings) from two sectors of the internal flash, serves them over USB OTG FS (PA11/PA12) while disarmed, and refuses arming until they are confirmed and saved.
 PC tests (fake flash and fake USB) and all six F405 builds pass. Next, verify USB enumeration, PA8/PA9/PA10 levels, erase time and restart on the board.
 
 **Issue 87, both drones** — The tilt error in gusts is smaller: 6 deg instead of 9 to 10 with a gyro bias of 0.01 rad/s, and

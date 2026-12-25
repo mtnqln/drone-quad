@@ -42,7 +42,7 @@ The guide checks for at least 10° of tilt or 20 percentage points of stick trav
 in the expected direction. Turning off the transmitter must produce an explicit failsafe.
 
 Repeat after saving and restarting to test the active settings. For older boards,
-follow [bench sections 2–4](../firmware/BENCH.md) and use `keep` to continue.
+follow [bench sections 2–4](../boards/geprc-f405/BENCH.md) and use `keep` to continue.
 Switches, radio silence and recovery, motor order and spin direction still need manual checks.
 
 ## Tests

@@ -24,7 +24,7 @@ From [electronique/grand-drone/ACHATS.md](../../electronique/grand-drone/ACHATS.
 
 - Connect the receiver's **`i-BUS/SERVO`** port (not `CH1–CH6` PWM) to the flight controller's UART RX pad. Check the printed label on the FS-iA6B for `+`, `-`, and signal (`S`).
 - In FS-i6X menus, check `Menu → System Setup → RX Setup → Output Mode` / `i-BUS Setup` (*not verified* on physical radio).
-- The firmware assumes **USART2 RX (`PA3`)**, non-inverted, **115200 baud** ([README.md](../firmware/README.md), [config.h](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h)).
+- The firmware assumes **USART2 RX (`PA3`)**, non-inverted, **115200 baud** ([README.md](../boards/geprc-f405/README.md), [config.h](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h)).
 - Decoder ([src/ibus.rs](src/ibus.rs)): 32-byte frames, header `0x20 0x40`, 14 channels (little-endian), checksum `0xFFFF - sum(bytes 0..30)`. A partial frame is dropped after `5000 µs` of silence.
 
 ## 3. Channel order in `software/drivers/src/radio.rs`

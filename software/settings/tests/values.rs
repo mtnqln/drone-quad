@@ -3,7 +3,7 @@ use common::Rng;
 use drivers::radio::{Feel, Mapping, Protocol, Radio};
 use settings::{Error, Kind, Shown, Values, COUNT, TABLE};
 
-#[path = "../../firmware/src/board.rs"]
+#[path = "../../boards/geprc-f405/src/board.rs"]
 #[allow(dead_code)]
 mod board;
 

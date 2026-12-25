@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 out=${1:?pass an absolute output directory}
 mkdir -p "$out"
-# Match firmware/Cargo.toml, with a named entry for disassembly.
+# Match boards/geprc-f405/Cargo.toml, with a named entry for disassembly.
 compile() {
     rustup run 1.98.1 rustc --edition 2021 --target thumbv7em-none-eabihf \
         -C opt-level=3 -C codegen-units=1 -C panic=abort "$@"

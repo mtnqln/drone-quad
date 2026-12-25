@@ -23,8 +23,8 @@ These lines are for `bash` or `zsh`. In `fish`, type `bash` first. The last line
 2. **Enter BOOT mode.** Unplug the cable. Join the two pads marked `Boot` with tweezers. **Never touch the 5V pad next to them.** Plug the cable in, then remove the tweezers. This is the [Naze32 method](https://github.com/cleanflight/cleanflight/blob/v1.14.1/docs/Board%20-%20Naze32.md#recovery), *not verified* on this board. No `Boot` pads, or a doubt? Stop and ask.
 3. **Look.** `backup identify /dev/ttyUSB0`. Expected: chip `0x410`, flash 128 KB, protection off.
 4. **Save.** `backup save /dev/ttyUSB0`. It reads everything twice, about one minute by calculation. Do not move the cable.
-5. **Check.** `backup check /dev/ttyUSB0 backup/saved/original.bin`. Expected: `SAME`.
-6. **Keep a second copy.** Copy the folder `software/backup/saved/` to another disk. Git ignores it on purpose, so nothing else saves it. Never publish it.
+5. **Check.** `backup check /dev/ttyUSB0 boards/ares-crossfire/backup/saved/original.bin`. Expected: `SAME`.
+6. **Keep a second copy.** Copy the folder `software/boards/ares-crossfire/backup/saved/` to another disk. Git ignores it on purpose, so nothing else saves it. Never publish it.
 7. Unplug the cable. At the next start the board is back in normal mode.
 
 A file is never replaced. For another copy, add a name: `backup save /dev/ttyUSB0 second`.
@@ -46,7 +46,7 @@ A file is never replaced. For another copy, add a name: `backup save /dev/ttyUSB
 
 ## Put the firmware back later
 Use the official [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) of ST. **This writes to the board**, so a human decides. *Not tried yet.*
-1. Check the file: `cd backup/saved && sha256sum -c original.bin.sha256`.
+1. Check the file: `cd boards/ares-crossfire/backup/saved && sha256sum -c original.bin.sha256`.
 2. Battery unplugged, propellers off, BOOT mode as in step 2.
 3. Choose `UART`, the port, 115200 baud, parity `Even`, then connect.
 4. Open `original.bin`, address `0x08000000`, verification on, then program.

@@ -12,7 +12,7 @@ From the root, with Rust, Cargo, Python 3 and PyYAML, run offline
 python3 -B -m software.simulation.scenarios petit-drone
 ```
 
-The [F405 firmware](firmware/README.md) needs the thumbv7em-none-eabihf target. Both `test` and `firmware` run its PC tests and build both images offline. Only the default image keeps all motor pins low.
+The [F405 firmware](boards/geprc-f405/README.md) needs the thumbv7em-none-eabihf target. Both `test` and `firmware` run its PC tests and build both images offline. Only the default image keeps all motor pins low.
 
 Without a name, the demo uses `grand-drone`. The Rust replay covers both drones. The `test` command checks both drones. In Python, use `charger_specs(drone="petit-drone")`.
 
