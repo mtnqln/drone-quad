@@ -1,6 +1,6 @@
 # Cycles of the integer kernel on the Cortex-M3
 
-Counted on the PC by [`m3`](README.md), not measured on a board. Each count is a low and a high bound.
+Counted on the PC by [`m3`](README.md), not measured on a board. Kernel of PR 215, before the fast and slow split of issue 210: count again after it. Each count is a low and a high bound.
 `Kernel::step` of `software/fixed`, on simulated flights of the small drone (IMU at 500 Hz) and on 8000 random inputs
 with new data in each loop. One loop has 72,000 cycles at 1 kHz and 36,000 at 2 kHz. Stack: 880 bytes.
 
