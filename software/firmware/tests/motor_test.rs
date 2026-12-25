@@ -270,7 +270,10 @@ fn motor_test_checks_tilt_on_every_arming() {
     assert_eq!(b.test.tick(b.now, Some(tilted), false).motors, None);
     assert!(!b.test.running());
     assert_eq!(b.test.state(), State::Blocked(Reason::Tilt));
-    assert!(b.test.reasons(b.now, Some(tilted), false).contains(Reason::Tilt));
+    assert!(b
+        .test
+        .reasons(b.now, Some(tilted), false)
+        .contains(Reason::Tilt));
 
     // Return to level, cycle switch OFF then ON: arms cleanly again.
     assert_eq!(b.tick(Some(OFF)), None);

@@ -211,7 +211,8 @@ fn radio_loss_in_flight_is_left_to_the_kernel() {
 fn bad_motor_values_are_a_fault() {
     for bad in [f32::NAN, f32::INFINITY, -0.01, 1.01] {
         let mut b = Bench::armed();
-        b.gate.update(b.t + STEP, radio(true, 0.5), true, true, false);
+        b.gate
+            .update(b.t + STEP, radio(true, 0.5), true, true, false);
         assert_eq!(b.gate.motors(Mode::Pilot, [0.3, 0.3, bad, 0.3]), None);
         assert_eq!(b.gate.state(), State::Blocked(Reason::Motors));
     }
@@ -221,7 +222,9 @@ fn bad_motor_values_are_a_fault() {
 fn the_kernel_never_sees_an_enabled_request_before_arming() {
     let mut g = Gate::default();
     for i in 0..2000 {
-        let r = g.update(i * STEP, radio(true, 0.), true, true, false).unwrap();
+        let r = g
+            .update(i * STEP, radio(true, 0.), true, true, false)
+            .unwrap();
         assert!(!r.enabled);
         g.motors(Mode::Idle, [0.; 4]);
     }
@@ -259,7 +262,11 @@ fn every_reason_has_unique_code_sentence_and_action() {
             "bad code format: {}",
             info.code
         );
-        assert!(seen_codes.insert(info.code), "duplicate code: {}", info.code);
+        assert!(
+            seen_codes.insert(info.code),
+            "duplicate code: {}",
+            info.code
+        );
         assert!(
             seen_reasons.insert(info.reason as u8),
             "duplicate reason: {:?}",
@@ -347,9 +354,7 @@ fn tilt_is_checked_on_second_arming_but_not_in_flight() {
 fn gate_reports_all_active_reasons_most_important_first() {
     let mut b = Bench::new();
     // Before radio is steady, tilted, throttle high, assist on, switch not seen off.
-    let set = b
-        .gate
-        .reasons(STEP, radio(true, 0.5), false, false, true);
+    let set = b.gate.reasons(STEP, radio(true, 0.5), false, false, true);
     let list: Vec<Reason> = set.iter().collect();
     assert_eq!(
         list,

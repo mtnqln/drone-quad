@@ -76,13 +76,17 @@ impl MotorTest {
         let age = sample.and_then(|s| now.checked_sub(s.date_us));
         let imu_ok = !failed && age.is_some_and(|a| a <= MAX_AGE_US);
         let tilt_ok = sample.is_some_and(|s| accel_level(s.accel));
-        for r in self.gate.reasons(
-            now,
-            self.radio.request(now),
-            imu_ok,
-            tilt_ok,
-            self.radio.assist_requested(),
-        ).iter() {
+        for r in self
+            .gate
+            .reasons(
+                now,
+                self.radio.request(now),
+                imu_ok,
+                tilt_ok,
+                self.radio.assist_requested(),
+            )
+            .iter()
+        {
             set.add(r);
         }
         set
@@ -113,13 +117,8 @@ impl MotorTest {
         let radio = self.radio.request(now);
         let tilt_ok = sample.is_some_and(|s| accel_level(s.accel));
         self.setup.hold(&mut self.gate);
-        self.gate.update(
-            now,
-            radio,
-            healthy,
-            tilt_ok,
-            self.radio.assist_requested(),
-        );
+        self.gate
+            .update(now, radio, healthy, tilt_ok, self.radio.assist_requested());
         Output {
             motors: self.motors(now),
             feed: healthy && age == Some(PERIOD),

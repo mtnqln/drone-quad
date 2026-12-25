@@ -887,7 +887,10 @@ fn live_reports_all_active_reasons_most_important_first() {
         .find_map(|w| w.strip_prefix("block="))
         .unwrap();
     let codes: Vec<&str> = block.split(',').collect();
-    assert!(codes.contains(&Reason::SettingsNotConfirmed.code()), "{block}");
+    assert!(
+        codes.contains(&Reason::SettingsNotConfirmed.code()),
+        "{block}"
+    );
     assert!(codes.contains(&Reason::Tilt.code()), "{block}");
     assert!(codes.contains(&Reason::Throttle.code()), "{block}");
     assert!(codes.contains(&Reason::Assist.code()), "{block}");
