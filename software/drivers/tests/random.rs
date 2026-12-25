@@ -164,8 +164,17 @@ fn radio_requests_stay_bounded_with_random_frames_and_dates() {
     let mappings = [
         Mapping::ASSUMED,
         Mapping {
+            feel: drivers::radio::Feel::Normal,
+            ..Mapping::ASSUMED
+        },
+        Mapping {
+            feel: drivers::radio::Feel::Lively,
+            ..Mapping::ASSUMED
+        },
+        Mapping {
             max_tilt: 0.65,
             max_yaw_rate: 4.5,
+            feel: drivers::radio::Feel::Lively,
             deadband: 0,
             switch_on: 1501,
             ..Mapping::ASSUMED

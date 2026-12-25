@@ -1,4 +1,4 @@
-use drivers::radio::{Axis, Link, Mapping, Radio, Signature};
+use drivers::radio::{Axis, Feel, Link, Mapping, Radio, Signature};
 mod common;
 use common::ibus_frame;
 
@@ -17,6 +17,78 @@ fn with(changes: &[(usize, u16)]) -> [u16; 14] {
         c[*i] = *v;
     }
     c
+}
+fn radio_with(feel: Feel) -> Radio {
+    Radio::new(Mapping {
+        feel,
+        ..Mapping::ASSUMED
+    })
+    .unwrap()
+}
+
+#[test]
+fn all_feels_reach_the_same_limits_and_keep_the_order() {
+    let full = with(&[
+        (0, 2000),
+        (1, 2000),
+        (2, 2000),
+        (3, 2000),
+        (4, 2000),
+        (5, 2000),
+    ]);
+    let centre = with(&[(2, 1000)]);
+    let half = with(&[(0, 1750), (1, 1750), (2, 1250), (3, 1750)]);
+    let mut half_axes = Vec::new();
+    for feel in Feel::ALL {
+        let mut r = radio_with(feel);
+        send(&mut r, full, 100);
+        let q = r.request(100).unwrap();
+        assert_eq!(q.axes, [0.5, 0.5, -2.0], "{feel:?}");
+        assert_eq!(
+            (q.throttle, q.enabled, r.assist_requested()),
+            (1.0, true, true),
+            "{feel:?}"
+        );
+        send(&mut r, centre, 200);
+        let q = r.request(200).unwrap();
+        assert_eq!(q.axes, [0.0; 3], "{feel:?}");
+        assert_eq!((q.throttle, q.enabled), (0.0, false), "{feel:?}");
+        send(&mut r, half, 300);
+        let q = r.request(300).unwrap();
+        assert_eq!(q.throttle, 0.25, "{feel:?}");
+        assert!(!q.enabled, "{feel:?}");
+        assert!(q.axes[0] > 0.0 && q.axes[1] > 0.0, "{feel:?}: {:?}", q.axes);
+        assert!(q.axes[2] < 0.0, "{feel:?}: {:?}", q.axes);
+        assert!(q.axes[0] <= 0.5 && q.axes[1] <= 0.5 && q.axes[2].abs() <= 2.0);
+        half_axes.push(q.axes);
+    }
+    // Same physical stick: calm is gentler, lively is quicker on every axis.
+    let [calm, normal, lively] = [half_axes[0], half_axes[1], half_axes[2]];
+    for ((a, b), c) in calm.into_iter().zip(normal).zip(lively) {
+        assert!(a.abs() < b.abs() && b.abs() < c.abs());
+    }
+    // A small stick move still turns the drone in every feel.
+    assert!(Feel::ALL
+        .iter()
+        .all(|f| f.shape(0.1) >= 0.04 && f.shape(1.0) == 1.0));
+    assert_eq!(Feel::from_raw(0), Some(Feel::Calm));
+    assert_eq!(Feel::from_raw(3), None);
+}
+
+#[test]
+fn every_feel_is_bounded_monotonic_and_centred() {
+    for feel in Feel::ALL {
+        let mut r = radio_with(feel);
+        let mut last = [-1.0f32; 2];
+        for v in 950..=2050 {
+            send(&mut r, with(&[(0, v), (3, v)]), 0);
+            let q = r.request(0).unwrap();
+            assert!(q.axes[0].abs() <= 0.5 && (0.0..=1.0).contains(&q.throttle));
+            assert!(q.axes[0] >= last[0] && q.throttle >= last[1]);
+            assert_eq!(q.axes[0] == 0.0, (1492..=1508).contains(&v), "{feel:?} {v}");
+            last = [q.axes[0], q.throttle];
+        }
+    }
 }
 
 #[test]

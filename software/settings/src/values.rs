@@ -3,7 +3,7 @@ use crate::table::*;
 use core::fmt;
 use drivers::{
     icm42688::Rotation,
-    radio::{Axis, Mapping, Signature},
+    radio::{Axis, Feel, Mapping, Signature},
 };
 
 /// Normal channel values in µs: the private `RANGE` of `drivers::radio`. A test compares them.
@@ -110,6 +110,7 @@ impl Values {
             assist: index(ASSIST),
             max_tilt: hundredths(MAX_TILT),
             max_yaw_rate: hundredths(MAX_YAW_RATE),
+            feel: Feel::from_raw(self.0[FEEL]).unwrap_or(Feel::Calm),
             failsafe: Signature {
                 channel: index(FAILSAFE_CHANNEL),
                 low: self.0[FAILSAFE_LOW],

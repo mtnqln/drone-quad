@@ -1,6 +1,6 @@
 # Drone setup tool
 
-A step-by-step guide to check and save the 14 flight-controller settings over USB, in plain English, without needing a forum.
+A step-by-step guide to check and save the 15 flight-controller settings over USB, in plain English, without needing a forum.
 
 **Safety first:** remove all propellers and unplug the battery before connecting USB. This tool never arms the drone, never spins a motor, and never types `confirm` for you.
 
@@ -23,6 +23,10 @@ The simulated board runs the real `firmware::console::Console` and `firmware::se
 
 - Practice a failed flash save: add `--sim-fail-save`.
 - Connect to a real board over USB serial (*not verified* on hardware): `--port /dev/ttyACM0` (Linux) or `--port /dev/cu.usbmodem...` (macOS). On Linux you may need to be in the `dialout` or `uucp` group.
+
+At the radio step, choose `feel` to set the stick feel to `calm`, `normal` or `lively`.
+`calm` is the default; all three use the same tilt, yaw rate, throttle, arming and failsafe limits.
+Like any other setting, a changed feel needs `confirm` and `save`.
 
 ## Live checks
 

@@ -1,8 +1,10 @@
 mod common;
 use common::*;
-use settings::{Error, Settings, Start, Values, RECORD, VERSION};
+use settings::{Error, Settings, Start, Values, COUNT, RECORD, VERSION};
 
-fn defaults() -> [u16; 14] {
+const LENGTH: u16 = (2 * COUNT) as u16;
+
+fn defaults() -> [u16; COUNT] {
     Values::default().raw()
 }
 
@@ -28,17 +30,52 @@ fn a_save_is_found_after_a_restart() {
 /// If this fails, the table or the record changed: give it a new `VERSION`.
 /// The CRC was computed with Python zlib.
 #[test]
-fn the_format_of_version_1_is_frozen() {
+fn the_format_of_version_2_is_frozen() {
     let mut flash = SimFlash::default();
     let mut s = Settings::load(&mut flash);
     send(&mut s, &mut flash, "confirm").unwrap();
     send(&mut s, &mut flash, "save").unwrap();
-    assert_eq!(VERSION, 1);
-    assert_eq!(flash.slots[0][..RECORD], record(1, 28, 0, &defaults()));
+    assert_eq!((VERSION, LENGTH, RECORD), (2, 30, 44));
+    assert!(RECORD.is_multiple_of(4));
+    assert_eq!(flash.slots[0][..RECORD], record(2, 30, 0, &defaults()));
     assert_eq!(
         flash.slots[0][RECORD - 4..RECORD],
-        0x45b8_7665u32.to_le_bytes()
+        0xbdb6_106du32.to_le_bytes()
     );
+}
+
+#[test]
+fn older_version_1_settings_are_refused_safely() {
+    let old = [1, 2, 0x104, 3, 5, 6, 3, 0, 940, 40, 200, 0x892, 0x1234, 0];
+    assert_eq!(old_record(0, &old)[36..40], 0x7534_6744u32.to_le_bytes());
+    let mut flash = SimFlash::default();
+    put(&mut flash, 0, old_record(0, &old));
+    put(&mut flash, 1, old_record(1, &old));
+    let mut s = Settings::load(&mut flash);
+    assert_eq!(s.start(), Start::Damaged);
+    assert_eq!(*s.values(), Values::default());
+    assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
+    let mut out = String::new();
+    s.run(
+        b"list",
+        drivers::arming::State::Disarmed,
+        &mut flash,
+        &mut out,
+    )
+    .unwrap();
+    assert!(out.contains("damaged, from an older version"));
+    assert!(out.contains("must be checked"));
+
+    // One current record and one older record keeps the current values, with a new check.
+    let mut flash = SimFlash::default();
+    put(&mut flash, 0, record(VERSION, LENGTH, 1, &defaults()));
+    put(&mut flash, 1, old_record(0, &old));
+    let mut s = Settings::load(&mut flash);
+    assert_eq!((s.start(), *s.values()), (Start::Older, Values::default()));
+    assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
+    send(&mut s, &mut flash, "confirm").unwrap();
+    send(&mut s, &mut flash, "save").unwrap();
+    assert_eq!(Settings::load(&mut flash).start(), Start::Saved);
 }
 
 #[test]
@@ -143,10 +180,10 @@ fn unknown_version_length_or_values_are_refused() {
     let mut bad = defaults();
     bad[9] = 66;
     for bytes in [
-        record(VERSION + 1, 28, 0, &defaults()),
-        record(0, 28, 0, &defaults()),
-        record(VERSION, 26, 0, &defaults()),
-        record(VERSION, 28, 0, &bad),
+        record(VERSION + 1, LENGTH, 0, &defaults()),
+        record(0, LENGTH, 0, &defaults()),
+        record(VERSION, LENGTH - 2, 0, &defaults()),
+        record(VERSION, LENGTH, 0, &bad),
     ] {
         let mut flash = SimFlash::default();
         put(&mut flash, 0, bytes);
@@ -161,7 +198,7 @@ fn the_counter_wraps() {
     let mut flash = SimFlash::default();
     let mut old = defaults();
     old[9] = 20;
-    put(&mut flash, 0, record(VERSION, 28, u32::MAX - 1, &old));
+    put(&mut flash, 0, record(VERSION, LENGTH, u32::MAX - 1, &old));
     for (t, slot, counter) in [(30, 1, u32::MAX), (40, 0, 0), (45, 1, 1)] {
         save_tilt(&mut flash, t);
         assert_eq!(flash.slots[slot][4..8], counter.to_le_bytes());
@@ -174,8 +211,8 @@ fn the_counter_wraps() {
 fn counters_that_do_not_follow_are_not_trusted() {
     for (a, b) in [(5, 5), (5, 7), (0, u32::MAX - 1)] {
         let mut flash = SimFlash::default();
-        put(&mut flash, 0, record(VERSION, 28, a, &defaults()));
-        put(&mut flash, 1, record(VERSION, 28, b, &defaults()));
+        put(&mut flash, 0, record(VERSION, LENGTH, a, &defaults()));
+        put(&mut flash, 1, record(VERSION, LENGTH, b, &defaults()));
         assert_eq!(Settings::load(&mut flash).start(), Start::Damaged);
         save_tilt(&mut flash, 44);
         let s = Settings::load(&mut flash);

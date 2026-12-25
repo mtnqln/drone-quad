@@ -1,8 +1,8 @@
 //! The table of all settings, and the text form of each kind of value.
 use core::fmt;
-use drivers::{ibus::CHANNELS, icm42688::Rotation};
+use drivers::{ibus::CHANNELS, icm42688::Rotation, radio::Feel as StickFeel};
 
-pub const COUNT: usize = 14;
+pub const COUNT: usize = 15;
 pub(crate) const ROLL: usize = 0;
 pub(crate) const PITCH: usize = 1;
 pub(crate) const YAW: usize = 2;
@@ -17,6 +17,7 @@ pub(crate) const MAX_YAW_RATE: usize = 10;
 pub(crate) const SENSOR: usize = 11;
 pub(crate) const MOTOR_OUTPUTS: usize = 12;
 pub(crate) const MOTOR_DIRECTIONS: usize = 13;
+pub(crate) const FEEL: usize = 14;
 
 /// Added to the channel of a reversed stick.
 const REVERSED: u16 = 0x100;
@@ -40,6 +41,8 @@ pub enum Kind {
     Outputs,
     /// One bit per motor, M1 in bit 0.
     Directions,
+    /// Calm, normal or lively.
+    Feel,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -104,6 +107,8 @@ pub static TABLE: [Setting; COUNT] = [
         "Outputs wired to the rear right, front right, rear left and front left motors."),
     row("motor_directions", "direction", Kind::Directions, 0,
         "In the same order, reversed makes a motor turn the other way."),
+    row("feel", "stick response", Kind::Feel, StickFeel::Calm as u16,
+        "Stick response near the centre; all three reach the same limits."),
 ];
 
 fn nibbles<const N: usize>(raw: u16) -> [u16; N] {
@@ -156,6 +161,7 @@ impl Kind {
             Self::Rotation => rotation(raw).is_some(),
             Self::Outputs => (1..=4).all(|n| outputs(raw).contains(&n)),
             Self::Directions => raw < 16,
+            Self::Feel => StickFeel::from_raw(raw).is_some(),
         }
     }
 
@@ -186,6 +192,12 @@ impl Kind {
             Self::Directions => (0..4).try_fold(0, |raw, i| {
                 Some(raw | u16::from(direction(words.next()?)?) << i)
             })?,
+            Self::Feel => match words.next()? {
+                "calm" => StickFeel::Calm as u16,
+                "normal" => StickFeel::Normal as u16,
+                "lively" => StickFeel::Lively as u16,
+                _ => return None,
+            },
         };
         (words.next().is_none() && self.accepts(raw)).then_some(raw)
     }
@@ -201,6 +213,7 @@ impl fmt::Display for Kind {
             Self::Rotation => f.write_str("a real chip position, such as +x +y +z or -x -y +z"),
             Self::Outputs => f.write_str("1 2 3 4 in any order, each one once"),
             Self::Directions => f.write_str("normal or reversed, four times"),
+            Self::Feel => f.write_str("calm, normal or lively"),
         }
     }
 }
@@ -238,6 +251,7 @@ impl fmt::Display for Shown {
                 let [a, b, c, d] = [0, 1, 2, 3].map(|i| word(raw >> i & 1 != 0));
                 write!(f, "{a} {b} {c} {d}")
             }
+            Kind::Feel => f.write_str(StickFeel::from_raw(raw).map_or("?", StickFeel::name)),
         }
     }
 }

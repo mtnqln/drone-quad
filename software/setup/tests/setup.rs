@@ -113,6 +113,79 @@ fn full_session_with_changes_confirm_save_and_restart_check() {
 }
 
 #[test]
+fn setup_offers_each_feel_and_needs_confirm_and_save() {
+    let mut session = Session::new(SimBoard::with_saved_defaults());
+    for answer in ["yes", "next", "keep"] {
+        session.submit(answer);
+    }
+    assert_eq!(session.view().step, Step::Radio);
+    assert!(session
+        .view()
+        .body
+        .iter()
+        .any(|l| l.contains("feel = calm")));
+
+    // All three words are offered, and an unknown word is refused before contacting the board.
+    session.submit("change");
+    session.submit("feel");
+    let screen = session.view();
+    assert_eq!(screen.step, Step::Radio);
+    for word in ["calm", "normal", "lively", "cancel", "quit"] {
+        assert!(screen.choices.iter().any(|c| c == word), "{word}");
+    }
+    assert!(screen.question.unwrap().contains("calm, normal or lively"));
+    let sent = session.board().sent_commands().len();
+    session.submit("fast");
+    assert!(session
+        .view()
+        .warning
+        .as_deref()
+        .unwrap_or("")
+        .contains("calm, normal, or lively"));
+    assert_eq!(session.board().sent_commands().len(), sent);
+    session.submit("cancel");
+
+    for (word, expected) in [
+        ("normal", "normal"),
+        ("lively", "lively"),
+        ("calm", "calm"),
+        ("lively", "lively"),
+    ] {
+        session.submit("change");
+        session.submit("feel");
+        assert!(session.view().choices.iter().any(|c| c == word));
+        session.submit(word);
+        assert_eq!(session.view().step, Step::Radio);
+        let body = session.view().body.join("\n");
+        assert!(body.contains(&format!("feel = {expected}")), "{body}");
+        assert!(!session.board().arming_allowed());
+    }
+    assert!(!session.board().arming_allowed());
+    let list = session.board_mut().send("list").unwrap();
+    assert!(list.contains("feel = lively"), "{list}");
+    assert!(list.contains("must be checked"), "{list}");
+
+    // A changed feel needs the same confirm and save as any other setting.
+    for answer in ["keep", "keep", "keep"] {
+        session.submit(answer);
+    }
+    assert_eq!(session.view().step, Step::Confirm);
+    assert!(session.view().body.join("\n").contains("feel = lively"));
+    assert!(!session.board().arming_allowed());
+    session.submit("confirm");
+    assert_eq!(session.view().step, Step::Save);
+    assert!(!session.board().arming_allowed());
+    session.submit("save");
+    assert!(session.is_done());
+    assert!(session.is_ok());
+    assert!(session.board().arming_allowed());
+    let list = session.board_mut().send("list").unwrap();
+    assert!(list.contains("feel = lively"), "{list}");
+    assert!(list.contains("Confirmed and saved."), "{list}");
+    assert_only_real_commands(session.board());
+}
+
+#[test]
 fn full_session_via_terminal_cli_for_beginner() {
     let mut session = Session::new(SimBoard::new());
     let script = "\

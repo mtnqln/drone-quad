@@ -1,13 +1,15 @@
 //! Two slots in flash. A save erases and writes the older slot, never the one in use.
-//! Record, low byte first: version (2), length of the values (2), counter (4), values, CRC (4).
+//! Record, low byte first: version (2), length of the values (2), counter (4), values,
+//! zero padding to a multiple of 4, CRC (4).
 use crate::{table::COUNT, values::Values};
 
 /// Change it with every change of `TABLE` or of the record.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 const HEAD: usize = 8;
 const LENGTH: usize = 2 * COUNT;
-/// Bytes used in each slot, a multiple of 4.
-pub const RECORD: usize = HEAD + LENGTH + 4;
+/// Bytes used in each slot, a multiple of 4. Padding before the CRC keeps it aligned.
+const CRC_AT: usize = (HEAD + LENGTH + 3) & !3;
+pub const RECORD: usize = CRC_AT + 4;
 
 /// Slots 0 and 1 are two separate flash sectors. `None` means that the operation failed.
 pub trait Flash {
@@ -51,18 +53,23 @@ fn encode(counter: u32, values: &Values) -> [u8; RECORD] {
     out[..2].copy_from_slice(&VERSION.to_le_bytes());
     out[2..4].copy_from_slice(&(LENGTH as u16).to_le_bytes());
     out[4..HEAD].copy_from_slice(&counter.to_le_bytes());
-    for (pair, v) in out[HEAD..].as_chunks_mut().0.iter_mut().zip(values.raw()) {
+    for (pair, v) in out[HEAD..HEAD + LENGTH]
+        .as_chunks_mut()
+        .0
+        .iter_mut()
+        .zip(values.raw())
+    {
         *pair = v.to_le_bytes();
     }
-    let crc = crc32(&out[..HEAD + LENGTH]);
-    out[HEAD + LENGTH..].copy_from_slice(&crc.to_le_bytes());
+    let crc = crc32(&out[..CRC_AT]);
+    out[CRC_AT..].copy_from_slice(&crc.to_le_bytes());
     out
 }
 
 fn decode(bytes: &[u8; RECORD]) -> Option<(u32, Values)> {
     let pair = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
     let word = |i: usize| u32::from(pair(i)) | u32::from(pair(i + 2)) << 16;
-    if word(HEAD + LENGTH) != crc32(&bytes[..HEAD + LENGTH])
+    if word(CRC_AT) != crc32(&bytes[..CRC_AT])
         || pair(0) != VERSION
         || usize::from(pair(2)) != LENGTH
     {
