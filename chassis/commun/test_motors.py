@@ -59,37 +59,26 @@ class TestAresCrossfireMotor(unittest.TestCase):
         fam = motors.family("petit-drone", "22xx")
         self.ares = next(m for m in fam["motors"] if m["name"] == ARES_NAME)
 
-    def test_unmeasured_values_marked_and_no_fabricated_thrust(self):
-        st = self.ares.get("status", {})
-        for field in ("diameter", "pattern", "prop"):
-            self.assertEqual(st.get(field), "hypothese", f"{field} must be hypothese")
-        for field in ("mass", "thrust", "thread_depth", "shaft", "bearings"):
-            self.assertEqual(st.get(field), "a_definir", f"{field} must be a_definir")
-        self.assertIsNone(self.ares.get("mass"))
-        self.assertNotIn("bench", self.ares)
-        self.assertNotIn("full", self.ares)
-        self.assertNotIn("mesure", st.values())
-
-    def test_unknown_values_stay_unknown(self):
+    def test_nothing_is_called_measured(self):
+        self.assertNotIn("mesure", self.ares["status"].values())
         res = motors.motor("petit-drone", spec, self.ares)
-        self.assertIsNone(res["mass"])
-        self.assertIsNone(res["thrust"])
+        self.assertEqual(res["mass"], (28.5, "hypothese"))
+        self.assertEqual(res["thrust"], (273, "hypothese"))
 
     def test_active_unmeasured_motor_rejected_by_motor_fn(self):
-        fake_table = {"petit-drone": {"22xx": {"mount": motors.mount("petit-drone"), "motors": [self.ares]}}}
+        fake_table = {"petit-drone": {"22xx": {"mount": motors.mount("petit-drone"), "motors": [{**self.ares, "mass": None}]}}}
         with mock.patch.object(motors, "table", return_value=fake_table):
             with self.assertRaisesRegex(ValueError, "not verified|cannot accept|a_definir"):
                 motors.motor("petit-drone", spec)
 
-    def test_cli_reports_not_verified(self):
+    def test_cli_shows_the_worst_values(self):
         p = subprocess.run(
             [sys.executable, "-B", str(COMMUN / "motors.py")],
             capture_output=True, text=True, check=True,
         )
         self.assertIn(ARES_NAME, p.stdout)
         ares_line = next(l for l in p.stdout.splitlines() if ARES_NAME in l)
-        self.assertIn("not verified", ares_line)
-        self.assertIn("cannot accept", ares_line)
+        self.assertIn("| 28.5 | 273 g", ares_line)
 
 
 class TestValidationErrors(unittest.TestCase):

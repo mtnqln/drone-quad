@@ -2,21 +2,25 @@ name: Ares Crossfire 280 2204 2300 KV
 drone: petit-drone
 family: 22xx
 order: 3
+# No data sheet of the Ares motor was found: its manual gives no mass and no thrust.
+# These are the worst values of similar 2204 2300 KV motors: the heaviest, and the weakest thrust on 3S.
 diameter: 27.9
 pattern: [16, 19]
 prop: 16.7
-mass: null
+mass: 28.5
+bench: [11.1, 1.0, 310, 5x3]
+full: [11.1, 537]           # the strongest one, for the strength of the arm
 thread_depth: null
-shaft: null
+shaft: 3
 bearings: null
 status:
   diameter: hypothese
   pattern: hypothese
   prop: hypothese
-  mass: a_definir
-  thrust: a_definir
+  mass: hypothese
+  thrust: hypothese
   thread_depth: a_definir
-  shaft: a_definir
+  shaft: hypothese
   bearings: a_definir
-source: "electronique/releves/2026-12-25-crossfire-reuse.md (photos with ruler and similar EMAX MT2204II drawing; nothing measured on the real motor)"
-note: "Photo estimates: bell ~27 mm (27.9 mm on similar EMAX MT2204II drawing), holes ~15.5x17.5 mm (likely 16x19 M3). Thrust from similar motors only (Cobra 2204: 404-544 g at 12.4 V; EMAX MT2204 with 5030: 310 g), not measured on the Ares. Cannot accept a design until measured."
+source: "similar 2204 2300 KV motors, table in chassis/motors/ares-crossfire-280.md"
+note: "Nothing measured on the real motor. Weigh one, measure the screw depth and the thrust before the first flight."
