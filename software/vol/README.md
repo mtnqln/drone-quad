@@ -90,7 +90,7 @@ Results in gusts are in the [simulator README](../simu/README.md).
 
 `battery.rs` refuses arming at rest under a per-drone threshold (`11.1 V` large, `10.8 V` small; all thresholds are assumptions).
 In flight it filters voltage (`tau = 1 s`), waits `2 s` below `warn_v` (`10.65 / 10.50 V`) for `Warning`, then `2 s` below `limit_v` (`10.20 / 9.90 V`) for `Limited`, so a short full-throttle sag never triggers the limit.
-Once `Limited`, the throttle ceiling lowers slowly (`0.04 / s`) from `1.0` to a per-drone floor (`0.75` large, `0.65` small) that still lets the pilot hold hover in gusts and land; it never cuts motors or forces descent.
+Once `Limited`, the throttle ceiling lowers slowly (`0.04 / s`) from `1.0` to a floor (`0.85` for both drones) that still lets the pilot hold hover in gusts at chassis weight limits and land; it never cuts motors or forces descent.
 States are one-way while armed (`Normal -> Warning -> Limited`) to prevent voltage-rebound flip-flop, and reset on disarm once voltage is healthy.
 Missing, frozen, or absurd readings (`< 5 V`, `> 14 V`, `NaN`) are reported in `BatteryStatus`, never change a flight, and do not block arming while the board ADC scale is unverified.
 

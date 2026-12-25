@@ -154,11 +154,9 @@ fn other_drone_settings_in_flash_refuse_arming() {
         assert!(rig.live(Some(ON)).motors.is_none(), "{label}");
         assert!(!rig.fc.armed());
 
-        // Saving for this drone recovers cleanly (two saves when both slots held the other drone).
-        for _ in 0..saves {
-            let ans = session(&memory, &["write max_tilt 40", "confirm", "save"]);
-            assert_eq!(ans.last().unwrap(), "Saved.\n", "{label}: {ans:?}");
-        }
+        // Saving for this drone recovers cleanly in one save, even when both slots held the other drone.
+        let ans = session(&memory, &["write max_tilt 40", "confirm", "save"]);
+        assert_eq!(ans.last().unwrap(), "Saved.\n", "{label}: {ans:?}");
         let after = loaded(&memory);
         assert_eq!(after.arming, Ok(()), "{label}");
         assert!((after.mapping.max_tilt - 0.40).abs() < 1e-6);

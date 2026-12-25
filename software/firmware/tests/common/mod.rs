@@ -20,6 +20,7 @@ pub struct Fake {
     pub stuck: bool,
     pub dead_watchdog: bool,
     pub prepared: u32,
+    erases: u32,
     pub keys: usize,
     pub cr: u32,
     pub sr: u32,
@@ -40,6 +41,7 @@ impl Fake {
             stuck: false,
             dead_watchdog: false,
             prepared: 0,
+            erases: 0,
             keys: 0,
             cr: LOCK,
             // An old error, from a debugger for example.
@@ -132,7 +134,8 @@ impl Chip for Fake {
                     let number = value >> 3 & 15;
                     let slot = SETTINGS_SECTORS.iter().position(|(n, _)| *n == number);
                     let slot = slot.expect("erase of a program sector");
-                    assert_eq!(self.prepared, 1, "motors and watchdog first");
+                    self.erases += 1;
+                    assert_eq!(self.prepared, self.erases, "motors and watchdog first");
                     if self.protected {
                         self.sr |= 0x10;
                     } else {

@@ -93,10 +93,10 @@ impl Guard {
             assisted: false,
         }
     }
-    /// Motors off, but the frozen gyro check goes on: a sensor frozen on the ground blocks the start.
-    fn waiting(&mut self) -> Decision {
+    /// Motors off, but the frozen gyro check goes on: a sensor frozen on the ground or in Stop blocks a restart.
+    fn keep_gyro(&mut self, mode: Mode) -> Decision {
         let (previous, repeats) = (self.previous, self.repeats);
-        let decision = self.inactive(Mode::Idle);
+        let decision = self.inactive(mode);
         (self.previous, self.repeats) = (previous, repeats);
         decision
     }
@@ -131,32 +131,28 @@ impl Guard {
         };
         self.previous = Some(input.gyro);
         if radio.is_some_and(|r| !r.enabled) {
-            return self.waiting();
+            return self.keep_gyro(Idle);
         }
         if matches!(self.mode, Cut | Stop) {
-            return self.inactive(self.mode);
+            return self.keep_gyro(self.mode);
         }
         let starting = self.mode == Idle;
         if starting && !(level && radio.is_some_and(|r| r.throttle <= LOW_THROTTLE)) {
-            return self.waiting();
+            return self.keep_gyro(Idle);
         }
         // 50 ms of identical readings, or 20 steps at 400 Hz as in vol/securite.py.
         if self.repeats >= 50_000 {
-            return if starting {
-                self.waiting()
-            } else {
-                self.inactive(Stop)
-            };
+            return self.keep_gyro(if starting { Idle } else { Stop });
         }
         let Some(pilot) = radio else {
             if !self.flown {
-                return self.inactive(Cut);
+                return self.keep_gyro(Cut);
             }
             if self.mode == Descent {
                 self.perte_us += dt_us;
             }
             if self.perte_us >= 3_000_000 {
-                return self.inactive(Cut);
+                return self.keep_gyro(Cut);
             }
 
             self.mode = Descent;
