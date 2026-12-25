@@ -47,6 +47,7 @@ fn indexed(m: &mut [u32; 4], x: u32) -> (u32, u32) {
             "strh {x}, [{p}, #-2]!", "ldr {y}, [{p}, #2]!", "str {y}, [{p}], #4",
             "ldr {y}, [{p}], #-8", "ldr {z}, [{p}, #-4]!", "eor {y}, {y}, {z}, ror #3",
             "ldrb {z}, [{p}], #3", "add {y}, {y}, {z}", "ldrsh {z}, [{p}, #-1]!", "eor {y}, {y}, {z}",
+            "ldrsh {z}, [{p}], #6", "add {y}, {y}, {z}", "ldrsh {z}, [{p}, #-2]", "eor {y}, {y}, {z}",
             p = inout(reg) end, x = in(reg) x, y = out(reg) last, z = out(reg) _,
         );
     }
@@ -64,11 +65,13 @@ fn indexed(m: &mut [u32; 4], x: u32) -> (u32, u32) {
     b[5..7].copy_from_slice(&(x as u16).to_le_bytes());
     b[6..8].copy_from_slice(&(x as u16).to_le_bytes());
     let last = (word(&b, 12) ^ word(&b, 0).rotate_right(3)).wrapping_add(b[0].into());
-    let last = last ^ i16::from_le_bytes([b[2], b[3]]) as i32 as u32;
+    // Halfword 2 twice, then 6 seen from 8.
+    let half = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as i32 as u32;
+    let last = (last ^ half(2)).wrapping_add(half(2)) ^ half(6);
     for (to, from) in m.iter_mut().zip(b.as_chunks::<4>().0) {
         *to = u32::from_le_bytes(*from);
     }
-    (last, 2)
+    (last, 8)
 }
 
 /// Operands shifted by a constant, with the carry in and out.
