@@ -398,10 +398,7 @@ fn damaged_and_saturated_samples_are_rejected() {
     let poll_both = |d: &mut Mpu6xxx, f: &mut FakeMpu, t: &mut u64| {
         *t += MAX_AGE_US + 1000;
         f.sample(true);
-        let g = d.poll_gyro(f, *t);
-        if g.is_err() {
-            return g;
-        }
+        d.poll_gyro(f, *t)?;
         d.poll_accel(f, *t)
     };
 

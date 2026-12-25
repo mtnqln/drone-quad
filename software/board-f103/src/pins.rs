@@ -123,6 +123,7 @@ pub const MOTOR_OUTPUTS: [MotorOutput; 6] = [
 /// in kernel `M1..M4` order:
 /// - Standard Naze32 quad: `[0, 1, 2, 3]` -> `PA8, PA11, PB6, PB7` (`TIM1_CH1/4`, `TIM4_CH1/2`).
 /// - With `SERVO_TILT` on original board: `[2, 3, 4, 5]` -> `PB6, PB7, PB8, PB9` (`TIM4_CH1..4`).
+///
 /// Not verified on the Crossfire board.
 pub const ACTIVE_MOTORS: [usize; 4] = [0, 1, 2, 3];
 
