@@ -371,17 +371,20 @@ impl Plan {
         let entre = |d: Option<u64>, min: u64, max: u64| {
             d.is_some_and(|d| (min..=max + 2 * tour).contains(&d))
         };
+        // The soft descent stops the motors once on the ground, after 10 s at most.
+        let landed = b.fin.au_sol && b.impact.is_some();
+        let stop = |loss: u64| loss + if landed { 10_000_000 } else { 3_000_000 };
         use Incident::*;
         let reaction = match self.incident {
             GyroFige => entre(b.arret_us, t, t + 50_000),
             PicFort | GyroInvalide | AccelInvalide => entre(b.arret_us, t, t),
             RadioLongue => {
-                entre(b.descente_us, t, t) && entre(b.coupure_us, t + 3_000_000, t + 3_000_000)
+                entre(b.descente_us, t, t) && entre(b.coupure_us, t + 3_000_000, stop(t))
             }
             // The last frame has up to 20 ms at the start of the window, then 500 ms of grace.
             RadioMuette => {
                 entre(b.descente_us, t + 480_000, t + 500_000)
-                    && entre(b.coupure_us, t + 3_480_000, t + 3_500_000)
+                    && entre(b.coupure_us, t + 3_480_000, stop(t + 500_000))
             }
             RadioCourte | RadioInvalide => entre(b.descente_us, t, t) && b.mode == Mode::Pilote,
             _ => b.mode == Mode::Pilote && b.descente_us.is_none(),

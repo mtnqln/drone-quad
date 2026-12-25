@@ -8,6 +8,8 @@ const LONGEST: u32 = 10_000_000;
 pub(crate) struct Descent {
     elapsed: u32,
     sum: [f32; 3],
+    first_z: f32,
+    changed_z: bool,
     throttle: f32,
     supported: u32,
     pub full_stick: bool,
@@ -18,6 +20,11 @@ impl Descent {
         if age == 0 {
             self.throttle = if self.full_stick { base * 0.15 } else { base };
         }
+        if self.elapsed == 0 {
+            self.first_z = accel[2];
+            self.changed_z = false;
+        }
+        self.changed_z |= accel[2] != self.first_z;
         for (sum, a) in self.sum.iter_mut().zip(accel) {
             *sum += a * dt as f32;
         }
@@ -34,6 +41,9 @@ impl Descent {
             // Strong thrust at entry can leave substantial upward momentum.
             if self.full_stick && age < 700_000 {
                 self.throttle = base * 0.15;
+            } else if !self.changed_z {
+                // A frozen thrust-axis reading cannot justify increasing thrust.
+                self.throttle = base;
             } else if age >= 250_000 {
                 let change = ((8.35 - force) * 0.018).clamp(-0.09, 0.06);
                 self.throttle = (self.throttle + change).clamp(base, 0.65_f32.max(base));
