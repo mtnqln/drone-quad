@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 25 December 2026, 11:50
+**Last update:** 25 December 2026, 13:30
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -17,10 +17,10 @@ Each agent commits (codex does not) in its own worktree. The orchestrator tests,
 
 If it exists, `build/orchestration/STATE.md` (local) is newer than this table. Each worktree has its own `build/PROGRESS.md`.
 
-Nothing is running and no open issue is `ready` (25 December, after #101): every open one waits for the user or for hardware. Do not invent work: ask.
+Nothing is running and no open issue is `ready` (25 December, after the software wave #180 to #188): every open one waits for the user or for hardware. Do not invent work: ask.
 
 Firmware crates for offline builds, USB included: `software/build/cargo` of the worktree `armcheck`, keep it. The caches of `flog` and `loop` lack the USB crates.
-Local scripts in `build/orchestration/`: `launch.sh` (Gemini), `launchx.sh` (codex), `pr.sh` (push, wait for GitHub, merge), `union.sh` (rebase).
+Local scripts in `build/orchestration/`: `launch.sh` (Gemini), `launchx.sh` (codex), `launchd.sh` (DeepSeek), `lint.sh` (the checks of GitHub), `ship.sh` (rebase, all tests, merge: one at a time), `pr.sh` (push and merge only).
 The worktrees `chassis-0008` and `chassis-moteurs` belong to another session: do not touch them.
 
 ## Next wave
@@ -32,7 +32,6 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - Approve the removal of the old Python code, #31. #23 is merged, so nothing blocks it.
 - Measure the air drag once the drones are built, #43. The attitude estimate depends on it.
 - Mistral Flash works in `vibe` (the user paid 10 EUR). Vibe trains on the content by default: no project file until the user says that it is turned off (Admin panel, Vibe, Privacy).
-- Choose among the 10 ideas of `software/BETAFLIGHT.md`, #90.
 - Choose the lowest safety factor of the frame. Advice given: 2. Checked values: large 2.86, small 1.98 (upper deck screws). With a softer infill than assumed, one foot landing: large 1.4 to 1.8.
 - Buy a battery alarm for the balance plug: the board cannot warn the pilot in flight (#64).
 - Give the other missing chassis limits: drop height, vibration margin, motor thread depth (`chassis/bench/limits.yaml`).
@@ -43,7 +42,7 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - When the Claude quota is nearly used, Gemini becomes the orchestrator, with the same limits (`build/orchestration/handoff.txt` and `relay.sh`, local).
 - Everything stays inside the project folder, no global installation.
 - Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
-- The software aims to replace Betaflight: safe, fast, simple to use (decision 0006).
+- The software aims to replace Betaflight: safe, fast, simple to use (decision 0006). All 10 ideas of `software/BETAFLIGHT.md` are accepted (#90); 7 are done, 3 wait for hardware: motor curve, CRSF, second board.
 - The software tests run on GitHub (#32). `AGENTS.md` and the tools are in English (#72).
 - 40 mm module holes on the small drone, and motor mounts in several versions, all tested by the bench (decision 0008).
 - The next chassis versions go through an automatic test bench (decision 0007).
@@ -66,7 +65,8 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - SSH has no key loaded: fetch and push through HTTPS with the `gh` login, as `build/orchestration/pr.sh` does (local script).
 - DeepSeek stopped at 20:52 on 24 December after about 10 heavy tasks: "Free usage limit reached". Try it again later, never pay and never take another `opencode` model.
 - An independent review with proof tests found 6 real defects that all other tests missed (#66). Do it again after each big step.
-- Read the code, not only the report. Review found three cases where the new kernel stopped the motors in flight, although all tests passed.
+- Read the code, not only the report, then fly random cases with the old and the new kernel side by side. On 25 December this found a serious defect in three changes that passed all tests: worse recovery after a knock (#180), motors cut after a knock the drone survives (#181), motors never stopped when landed tilted (#186).
+- Lock the results of the simulator alone, never of the flight kernel: a kernel change must be allowed to change flights.
 - agy stops when its quota runs out and loses the current step. Give it short tasks and check its files.
 - Read the Claude Code quota with `claude -p "/usage"`. The user wants everything saved and stopped when 15 to 20 % is left: run a background check that ends at 80 % used.
 - To translate code comments with DeepSeek: a few files per call, then `python3 -B build/orchestration/code_identique.py` proves that only comments changed (local script, not in Git).
