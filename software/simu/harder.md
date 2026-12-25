@@ -96,3 +96,50 @@ Every impact stayed below the speed limits. Two distinct outcomes failed the rad
 The historical test checks only `cut_reason`, which was empty for all 67.
 For example, grand seed 3 at 400 Hz stopped 2.5 ms after the knock at 181 m/s².
 Real sensor clipping and the actual contact response remain unverified.
+
+## Kernel changes, issue 205
+
+Same draws and commands as above, before (`a753c82`) → after. Counts are failures
+summed across drones and rates. The judge now also checks ground contact at
+cutoff and actual motor commands during descent and knocks.
+
+| Effects | Campaign / 8,000 | Gusts / 8,000 | Radio / 16 | Knocks / 1,000 | Takeoff / 116 |
+|---|---:|---:|---:|---:|---:|
+| Off | 0 → 0 | 0 → 0 | 0 → 0 | 67 → 0 | 0 → 0 |
+| Ground | 0 → 0 | 0 → 0 | 0 → 0 | 67 → 0 | 0 → 0 |
+| Wash | 0 → 0 | 0 → 0 | 0 → 0 | 67 → 0 | 0 → 0 |
+| Brake | 6 → 6 | 0 → 0 | 0 → 0 | 67 → 0 | 8 → 0 |
+| Landing | 926 → 6 | 662 → 0 | 15 → 0 | 67 → 0 | 10 → 0 |
+| All | 928 → 110 | 543 → 6 | 15 → 0 | 67 → 0 | 0 → 0 |
+
+- **Knocks.** Both kernels also passed all 6,000 draws clipped at ±157 m/s².
+  The new [guard](../vol/src/guard.rs) bounds finite shocks in flight. A stuck
+  rail stops the motors at 50 ms. Non-finite readings still stop immediately.
+  On grand, losing a propeller (seed 604) caused a sustained spin against
+  high drive before a clipped impact. The crash monitor cut on contact at
+  1.067–1.068 s after failure. The level spin on petit did not trigger it.
+- **Radio.** [Unloading after impact](descent.md) left first-contact speeds
+  unchanged in all 96 cases. The latest ground cut took 2.358 s after contact.
+  The 20 emergency stops became normal cuts, up to 2.348 s later. No other cut
+  was later in those cases. All 340 historical descent rows matched exactly.
+- **Remaining failures.** All 128 also failed before. Of them, 120 were still
+  descending at 7 s. Replaying these to 15 s reduced airborne cuts from 78 to
+  zero and 10 s timeouts from 113 to one (petit, 400 Hz, all, `725159701`).
+  Use `replay SEED gusts` for gusts. The timeout and frozen-sensor risks remain.
+- **Slow braking on petit.** In the four oscillation seeds above, yaw alone
+  reached 0.67–1.18 rad/s RMS. At 0.10 throttle a motor hit zero every tick
+  of the last second, leaving little yaw authority. Removing gyro vibration
+  in diagnostic runs gave ≤0.014 rad/s yaw RMS. With slower thrust decay,
+  alternating commands also raise mean lift. In `725159701` at 400 Hz, hover
+  needed 0.190 but descent demanded at least 0.196. An earlier reduction
+  increased the effects-off impact from 1.57 to 1.88 m/s. Kept the floor
+  and tilt priority. Both rises over 1 m and all eight RMS failures remain.
+- **Takeoff.** Slow motion against both roll and pitch commands now catches
+  reversed motors and snags in 0.333–0.368 s in the late cases. Requiring
+  quieter yaw before confirming takeoff catches reversed yaw in ≤1.908 s.
+  Of 696 trials, 162 cut earlier, none later. 136 changed from WildTakeoff
+  to Blocked and two from Crash to WildTakeoff.
+- **Cost.** The [8 kHz probe](../vol/README.md#estimate-one-8-khz-tick-on-cortex-m4f)
+  estimates 1,951 cycles between updates and 4,223 on a full update, up from
+  1,718 and 3,933. Mean 1,828.75 → 2,064.60 (+235.85), worst on time 5,010 → 5,300,
+  with 20 missed slots 7,280 → 7,566. One tick has 21,000. Static model only. No board measurements.

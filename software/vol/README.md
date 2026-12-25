@@ -30,10 +30,14 @@ With the motors stopped, this failure does not lock the kernel.
   triggers a descent. The fixed reference cuts after 3 s. The firmware and the simulator
   select [`with_soft_descent`](../simu/descent.md): slower, motors off once on the ground, after 10 s at most.
   If the pilot throttle never passed 0.05 since arming, the motors are cut at once.
-- While running, an invalid IMU, an overrun of 35 rad/s or 160 m/s²
-  per axis or 50 ms of identical gyro cause an immediate stop.
-  A still sensor with rounded values can also trigger it. After a stop
-  or a cut, the pilot must disarm with a healthy IMU.
+- Non-finite IMU readings, a gyro axis over 35 rad/s or 50 ms of identical
+  gyro readings stop the motors. The accelerometer limit is 160 m/s² per axis.
+  Once throttle has risen, the kernel clips finite shocks at ±157 m/s² before
+  validation. It uses the bounded sample for attitude and keeps a clipped Z
+  out of the inversion filter. An axis at or beyond 156.9 m/s² in magnitude
+  for 50 ms stops the motors, even if the saturated axis changes. These are
+  [simulation assumptions](../simu/harder.md#kernel-changes-issue-205).
+  After a stop or a cut, the pilot must disarm with a healthy IMU.
 
 The allowed delay of 2.5 ms matches one loop at 400 Hz and the
 smallest extra delay tested as stable in simulation. It is an
@@ -101,8 +105,9 @@ Missing, frozen, or absurd readings (`< 5 V`, `> 14 V`, `NaN`) are reported in `
 
 - **Upside down:** refuses arming when filtered `accel_z < -2.0 m/s²` (even if initial angles are `[0, 0, 0]`), and cuts while armed after `80 ms` below `-3.5 m/s²`.
 - **Wild takeoff (`!takeoff_confirmed`):** during the start window (disarmed after `1.5 s` of upright, non-diverging flight), cuts if roll or pitch accelerates away from the target angle against motor drive (`>= 1.8 rad/s`, gain `>= 1.2 rad/s` and `>= 1.5×` start rate, tilt `>= 0.16 rad`, for `55 ms`), if 2D roll+pitch spiral opposing power grows (`90°` board), or if yaw accelerates against yaw drive (`>= 1.2 rad/s`, gain `>= 0.8 rad/s` for `60 ms`). Requiring opposing velocity gain and divergence away from target avoids cutting normal stick reversals and around-level oscillations.
+- At takeoff, a snagged arm or reversed motor can push against both roll and pitch commands slowly. The kernel cuts after 200 ms with throttle above 0.35, tilt at least 0.16 rad on either axis and both opposing drive magnitudes at least 0.20. With a yaw request no larger than 0.25 rad/s, healthy takeoff requires yaw below 0.10 rad/s.
 - **Blocked / wedged:** cuts after `580 ms` of high roll/pitch drive and rate error while gyro stays `<= 0.35 rad/s` (at takeoff throttle `> 0.35`, or in flight with near-saturated drive `>= 0.24` and error `>= 2.2 rad/s`).
-- **Yaw spin at takeoff:** cuts after `100 ms` over `7 rad/s`; a pilot can ask for `4.5` at most. Without one propeller the small drone stays level and spins. In flight this is not cut: it lands more slowly than it falls.
+- **Yaw spin at takeoff:** cuts after `100 ms` over `7 rad/s`; a pilot can ask for `4.5` at most. Without one propeller the small drone stays level and spins. In flight it lands more slowly than it falls. A crash cut on a positive Z impact at the rail requires at least 100 ms of recent spin at 6 rad/s or more with combined absolute roll and pitch drive of at least 0.35.
 - **Braking after a knock:** both yaw checks start a new window if the rate has fallen more than 1% from its peak. Takeoff roll and pitch checks defer a cut while their combined squared rate is more than 10% below a peak that decays toward the current value with a 10 ms time constant. These are simulation assumptions. Without them, 133 of 320 early knocks and 298 of 320 yaw knocks were cut although the drone recovers.
 - **Tumble in flight:** cuts when the drone turns over and the turn gets faster against the motors for `100 ms` (`>= 1.0 rad` at `>= 5.0 rad/s`, or `>= 1.25 rad` at `>= 2.5 rad/s`), or when yaw passes `6.0 rad/s` against the motors.
 - **A shock alone never cuts.** The kernel recovers from most knocks, even past `90°`, and a cut in the air makes the drone fall. After a crash that leaves the drone upright, the pilot must switch off.

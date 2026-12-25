@@ -23,6 +23,8 @@ pub struct Bilan {
     /// First date of descent, cutoff and stop.
     pub descente_us: Option<u64>,
     pub coupure_us: Option<u64>,
+    /// A radio loss stopped all motors while airborne.
+    pub air_cut: bool,
     pub arret_us: Option<u64>,
     /// Angle between propeller axis and vertical (rad), in pilot mode.
     pub inclinaison_max: f64,
@@ -59,6 +61,7 @@ pub fn observer(
         mode: Mode::Repos,
         descente_us: None,
         coupure_us: None,
+        air_cut: false,
         arret_us: None,
         inclinaison_max: 0.0,
         erreur_angle_max: 0.0,
@@ -90,6 +93,10 @@ pub fn observer(
         b.altitude_max = b.altitude_max.max(t.apres.position[2]);
         if !t.avant.au_sol && t.apres.au_sol && b.altitude_max > 0.2 {
             b.impact.get_or_insert(t.avant.vitesse[2]);
+        }
+        if !t.avant.au_sol && b.coupure_us.is_none() {
+            b.air_cut |=
+                s.mode == Mode::Coupure || (s.mode == Mode::Descente && s.moteurs == [0.; 4]);
         }
         let date = match s.mode {
             Mode::Descente => Some(&mut b.descente_us),
@@ -389,7 +396,7 @@ impl Plan {
             RadioCourte | RadioInvalide => entre(b.descente_us, t, t) && b.mode == Mode::Pilote,
             _ => b.mode == Mode::Pilote && b.descente_us.is_none(),
         };
-        if !reaction || (b.mode == Mode::Pilote && b.arret_us.is_some()) {
+        if b.air_cut || !reaction || (b.mode == Mode::Pilote && b.arret_us.is_some()) {
             return Some(Echec::MauvaiseReaction);
         }
         if b.inclinaison_max > PI / 3.0 {

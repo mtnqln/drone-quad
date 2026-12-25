@@ -5,7 +5,7 @@
 use simu::{
     alea::Alea,
     controleur::Mode,
-    effects::{Gusts, Power},
+    effects::{Effects, Gusts, Power},
     faults::{run_fault, tilted_ground, FaultReport, FaultTrial, PlantFault, StickProgram},
     modele::Etat,
     params::ParamsDrone,
@@ -87,12 +87,21 @@ fn a_knock_in_flight_is_never_cut() {
                 let mut t = FaultTrial::in_flight(drone, fault, i);
                 t.start = Etat::stationnaire(drone, 20.0, [0.0; 3]);
                 t.duration_us = 3_500_000;
-                let r = run_fault(&t, hz).unwrap();
-                assert!(
-                    r.cut_reason.is_none(),
-                    "{} {hz} Hz flight {i}: {r:?}",
-                    drone.nom
-                );
+                for effects in [Effects::default(), Effects::ALL] {
+                    t.physique.effects = effects;
+                    for clipped in [false, true] {
+                        t.clip_accel = clipped;
+                        let r = run_fault(&t, hz).unwrap();
+                        assert!(
+                            !r.zero_output
+                                && r.cut_reason.is_none()
+                                && r.cut_us.is_none()
+                                && r.final_mode == Mode::Pilote,
+                            "{} {hz} Hz flight {i} {effects:?} clipped={clipped}: {r:?}",
+                            drone.nom
+                        );
+                    }
+                }
             }
         }
     }
@@ -544,5 +553,60 @@ fn stress_campaign_zero_false_cuts() {
                 drone.nom, hz
             );
         }
+    }
+}
+
+#[test]
+fn late_takeoff_faults() {
+    let drone = TOUS[0];
+    for hz in [400, 8000] {
+        let landing = Effects {
+            landing: true,
+            ..Effects::default()
+        };
+        let brake = Effects {
+            slow_brake: true,
+            ..Effects::default()
+        };
+        for arm in 0..4 {
+            for (fault, seed, effects, limit) in [
+                (PlantFault::ReversedMotor(arm), 202, brake, 1500.),
+                (
+                    PlantFault::BlockedGround { arm: Some(arm) },
+                    501,
+                    landing,
+                    1000.,
+                ),
+            ] {
+                let mut t = FaultTrial::takeoff(drone, fault, seed + arm as u64);
+                t.physique.effects = effects;
+                let r = run_fault(&t, hz).unwrap();
+                assert_cut("arm", drone, hz, &r);
+                assert!(r.time_to_cut_ms.unwrap() < limit, "{r:?}");
+            }
+        }
+        let mut t = FaultTrial::takeoff(drone, PlantFault::AllYawReversed, 250);
+        t.physique.effects = landing;
+        t.physique.facteurs = [1., 0.97, 1., 0.97];
+        let r = run_fault(&t, hz).unwrap();
+        assert_cut("yaw", drone, hz, &r);
+        assert!(r.time_to_cut_ms.unwrap() < 2200. && r.max_tilt_before_cut_deg < 20.);
+    }
+}
+
+#[test]
+fn prop_loss_followed_by_a_clipped_ground_impact() {
+    for hz in [400, 8000] {
+        let drone = TOUS[0];
+        let loss = PlantFault::MidAirPropLoss {
+            motor: 0,
+            at_us: 2_000_000,
+        };
+        let mut t = FaultTrial::in_flight(drone, loss, 604);
+        t.duration_us = 3_500_000;
+        t.clip_accel = true;
+        let r = run_fault(&t, hz).unwrap();
+        assert_cut("prop loss", drone, hz, &r);
+        assert!(r.zero_output && r.hardest_landing_m_s < -4.);
     }
 }

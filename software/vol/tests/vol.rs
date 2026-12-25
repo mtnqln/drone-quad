@@ -613,3 +613,68 @@ fn one_hour_keeps_the_filter_sane() {
     let gyro = s.unwrap().gyro;
     assert!(gyro[1].abs() < 5e-4, "{gyro:?}");
 }
+
+fn shock<const F: u32>() {
+    let dt = 1_000_000 / u64::from(F);
+    for peak in [157., -157., 181., -181., f32::MAX] {
+        let mut v = Vol::<F>::initialiser(profil()).unwrap().with_soft_descent();
+        v.pas(m(0), Some(r()), None);
+        v.pas(m(dt), Some(raised()), None);
+        for t in (2 * dt..150_000).step_by(dt as usize) {
+            let mut sample = m(t);
+            if !(30_000..100_000).contains(&t) {
+                sample.accel[2] = peak;
+            }
+            let s = v.pas(sample, Some(raised()), None);
+            if t < 150_000 - dt {
+                assert_eq!(s.mode, Mode::Pilot, "{F} {t} {peak}");
+                assert_ne!(s.moteurs, [0.; 4]);
+            } else {
+                assert_eq!(s.mode, Mode::Stop);
+                assert_eq!(s.moteurs, [0.; 4]);
+            }
+        }
+        assert_eq!(v.pas(m(150_000), Some(raised()), None).mode, Mode::Stop);
+    }
+}
+
+#[test]
+fn brief_accel_saturation_recovers_but_a_stuck_rail_stops() {
+    shock::<400>();
+    shock::<8000>();
+}
+
+#[test]
+fn shock_does_not_mask_other_imu_faults() {
+    for (gyro, accel) in [
+        (35.01, 181.),
+        (f32::NAN, 157.),
+        (0., f32::INFINITY),
+        (0., f32::NAN),
+    ] {
+        let mut v = Vol::<400>::initialiser(profil()).unwrap();
+        v.pas(m(0), Some(r()), None);
+        v.pas(m(2500), Some(raised()), None);
+        let mut sample = m(5000);
+        sample.gyro[1] = gyro;
+        sample.accel = [181., accel, 9.81];
+        let out = v.pas(sample, None, None);
+        assert_eq!(out.mode, Mode::Stop);
+        assert_eq!(out.moteurs, [0.; 4]);
+    }
+}
+
+#[test]
+fn a_stuck_rail_also_stops_at_arming_throttle() {
+    let mut v = Vol::<400>::initialiser(profil()).unwrap();
+    v.pas(m(0), Some(r()), None);
+    for i in 1..=20 {
+        let mut sample = m(i * 2500);
+        sample.accel[2] = -157.;
+        let out = v.pas(sample, Some(r()), None);
+        if i == 20 {
+            assert_eq!(out.mode, Mode::Stop);
+            assert_eq!(out.moteurs, [0.; 4]);
+        }
+    }
+}

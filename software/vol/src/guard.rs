@@ -1,6 +1,8 @@
 //! State machine for the 400 Hz virtual bench. Default profile from vol/securite.py.
 //! The simulated delays and descent do not define a flight procedure.
 pub const HZ: u32 = 400;
+/// Just inside both 16 g rails (drivers/src/icm42688.rs), in m/s².
+pub(crate) const ACCEL_RAIL: f32 = 156.9;
 /// Throttle needed at or below this to start, and above this for a flight or the assist.
 pub const LOW_THROTTLE: f32 = 0.05;
 /// An assist throttle that stays the same for longer than this cannot stay below the pilot's.
@@ -51,8 +53,11 @@ impl Input {
         self.radio
             .filter(|r| r.fresh(500_000) && (0.0..=1.0).contains(&r.throttle))
     }
+    fn valid_gyro(&self) -> bool {
+        self.gyro.iter().all(|x| x.abs() <= 35.)
+    }
     pub fn valid_imu(&self) -> bool {
-        self.gyro.iter().all(|x| x.abs() <= 35.) && self.accel.iter().all(|x| x.abs() <= 160.)
+        self.valid_gyro() && self.accel.iter().all(|x| x.abs() <= 160.)
     }
 }
 
@@ -67,6 +72,7 @@ pub struct Guard {
     mode: Mode,
     previous: Option<[f32; 3]>,
     repeats: u32,
+    saturated_us: u16,
     perte_us: u32,
     pub(crate) descent: Option<crate::descent::Descent>,
     /// The pilot raised the throttle since arming: the drone may be in the air.
@@ -109,16 +115,28 @@ impl Guard {
         (self.previous, self.repeats) = (previous, repeats);
         decision
     }
+    /// Only after throttle has risen, tolerate a short, finite impact at the 16 g rail.
+    pub(crate) fn check_imu(&mut self, input: &mut Input, dt: u32) -> bool {
+        if input.accel.iter().all(|x| x.abs() < ACCEL_RAIL) {
+            self.saturated_us = 0;
+            return input.valid_gyro();
+        }
+        core::hint::cold_path();
+        // The longest accepted tick is 5 ms.
+        self.saturated_us = self.saturated_us.saturating_add(dt as u16);
+        if self.saturated_us >= 50_000 || !input.accel.iter().all(|x| x.is_finite()) {
+            return false;
+        }
+        if self.flown {
+            input.accel = input.accel.map(|x| x.clamp(-157., 157.));
+        }
+        input.valid_imu()
+    }
+
     /// Each call represents exactly one simulation step.
-    pub fn step(&mut self, input: Input) -> Decision {
-        self.at(
-            input,
-            input.radio_valide(),
-            input.valid_imu(),
-            true,
-            0.25,
-            [2500; 2],
-        )
+    pub fn step(&mut self, mut input: Input) -> Decision {
+        let valid = self.check_imu(&mut input, 2500);
+        self.at(input, input.radio_valide(), valid, true, 0.25, [2500; 2])
     }
     #[inline(always)]
     pub(crate) fn at(

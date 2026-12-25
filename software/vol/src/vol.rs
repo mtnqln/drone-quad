@@ -243,7 +243,7 @@ impl<const F: u32> Vol<F> {
             self.fenetre_us = 0;
             self.radio_precedente = None;
         }
-        let input = Input {
+        let mut input = Input {
             radio,
             assist,
             assist_requested: m.aide_demandee,
@@ -297,7 +297,7 @@ impl<const F: u32> Vol<F> {
         if let Some(r) = radio {
             self.radio_precedente = Some(r);
         }
-        let valide = input.valid_imu();
+        let valide = self.garde.check_imu(&mut input, dt_us);
         // Only a start looks at the tilt, upright gravity and resting battery: never cuts by tilt alone in flight.
         let was_idle = self.garde.idle();
         let level = !was_idle
@@ -346,11 +346,11 @@ impl<const F: u32> Vol<F> {
                 let rest = d.mode == Mode::Idle;
                 let updated = self
                     .attitude
-                    .update(rates, fresh.then_some(m.accel), dt, rest);
+                    .update(rates, fresh.then_some(input.accel), dt, rest);
                 if d.request.is_none() {
                     // The update fails when vertical. In the hand this must not lock the stop.
                     self.tilted |= updated.is_none();
-                    self.at_rest(rates, m.accel)?;
+                    self.at_rest(rates, input.accel)?;
                 } else {
                     updated?;
                 }
@@ -377,7 +377,7 @@ impl<const F: u32> Vol<F> {
             if let Some((w_us, w_dt)) = safety_window {
                 if self
                     .safety
-                    .step(r.axes, angles, g, m.accel, out, throttle, w_us, w_dt)
+                    .step(r.axes, angles, g, input.accel, out, throttle, w_us, w_dt)
                     .is_some()
                 {
                     d = self.garde.trip();
@@ -397,7 +397,7 @@ impl<const F: u32> Vol<F> {
             };
             self.battery
                 .step(voltage_v, dt_us, dt, d.mode == Mode::Idle, 0.);
-            self.safety.idle(m.accel, valide, dt);
+            self.safety.idle(input.accel, valide, dt);
             self.pid.reset();
             [0.; 4]
         };
