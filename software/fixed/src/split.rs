@@ -2,7 +2,8 @@
 //! Only publish needs exclusive access to Fast from the lower priority.
 use super::*;
 
-const MAX_AGE: u64 = 2500;
+/// Oldest gyro, acceleration and answer of the slow part that still fly.
+pub const MAX_AGE: u64 = 2500;
 
 #[derive(Default)]
 pub(super) struct Setpoint {
@@ -181,7 +182,7 @@ impl Fast {
                     && (s.gyro != old.gyro || s.gyro_valid != old.gyro_valid))
                 || accel_us < self.accel_us
                 || (accel_us == self.accel_us
-                    && (s.accel != old.accel || s.accel_valid != old.accel_valid));
+                    && (s.accel != old.accel || (s.accel_valid && !old.accel_valid)));
             dt = gap.min(5000) as u32;
         }
         self.previous = Some(s);

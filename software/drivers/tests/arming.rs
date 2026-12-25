@@ -1,7 +1,7 @@
 use controle::guard::{Mode, Request};
 use drivers::arming::{
-    accel_level, angles_level, Gate, Reason, ReasonSet, State, MAX_ARM_TILT, RADIO_AGE_US,
-    RADIO_US, REASONS,
+    accel_level, accel_level_raw, angles_level, Gate, Reason, ReasonSet, State, MAX_ARM_TILT,
+    RADIO_AGE_US, RADIO_US, REASONS,
 };
 
 const STEP: u64 = 2500;
@@ -374,4 +374,20 @@ fn gate_reports_all_active_reasons_most_important_first() {
         .gate
         .reasons(b.t + STEP, radio(false, 0.), true, true, false);
     assert!(clear.is_empty());
+}
+
+#[test]
+fn the_raw_level_rule_is_the_same_as_in_si_units() {
+    for angle in -180i32..=180 {
+        let (s, c) = (angle as f32).to_radians().sin_cos();
+        for g in [2048., 8192., 32000.] {
+            for v in [[g * s, 0., g * c], [0., g * s, g * c]] {
+                let raw = v.map(|x| x.round() as i16);
+                assert_eq!(accel_level_raw(raw), accel_level(v), "{angle}");
+                assert_eq!(accel_level_raw(raw), angle.abs() <= 22, "{angle}");
+            }
+        }
+    }
+    assert!(!accel_level_raw([i16::MIN; 3]) && !accel_level_raw([0; 3]));
+    assert!(accel_level_raw([0, 0, 1]));
 }

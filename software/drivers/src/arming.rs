@@ -5,8 +5,11 @@
 //! that this gate covers: it starts as soon as the switch is on, even at power up, and it knows
 //! nothing about the drivers. The gate only decides if the kernel may see the switch, and if its
 //! motor values may leave. It never flies: a radio loss in flight stays with the kernel.
+//!
+//! [`Lock`] holds the rules in integers, for a board without FPU. [`Gate`] is the same in SI units.
+pub use controle::guard::Mode;
 use controle::{
-    guard::{Mode, Request, LOW_THROTTLE},
+    guard::{Request, LOW_THROTTLE},
     START_TILT,
 };
 
@@ -16,8 +19,10 @@ pub const RADIO_US: u64 = 1_000_000;
 pub const RADIO_AGE_US: i64 = 100_000;
 /// Largest roll or pitch angle to allow arming, in rad. Same constant as `controle::START_TILT`.
 pub const MAX_ARM_TILT: f32 = START_TILT;
-/// `tan(0.4 rad)^2`, used to check tilt from a resting accelerometer sample without trig or sqrt.
-const TAN_MAX_ARM_TILT_SQ: f32 = 0.178_754_1;
+/// `tan(0.4 rad)^2` in 1e-7, used to check tilt from a resting accelerometer sample without trig or sqrt.
+const TAN_MAX_ARM_TILT_SQ_E7: i64 = 1_787_541;
+const TAN_MAX_ARM_TILT_SQ: f32 = TAN_MAX_ARM_TILT_SQ_E7 as f32 / 1e7;
+const _: () = assert!(TAN_MAX_ARM_TILT_SQ == 0.178_754_1);
 
 /// True when estimated `[roll, pitch, yaw]` (rad) is within `MAX_ARM_TILT`.
 pub fn angles_level([roll, pitch, _]: [f32; 3]) -> bool {
@@ -34,6 +39,12 @@ pub fn accel_level([x, y, z]: [f32; 3]) -> bool {
         && z.is_finite()
         && z > 0.0
         && (x * x + y * y) <= z * z * TAN_MAX_ARM_TILT_SQ
+}
+
+/// Same rule on raw counts, in any unit.
+pub fn accel_level_raw(accel: [i16; 3]) -> bool {
+    let [x, y, z] = accel.map(i64::from);
+    z > 0 && (x * x + y * y) * 10_000_000 <= z * z * TAN_MAX_ARM_TILT_SQ_E7
 }
 
 /// Every reason that can refuse arming across all firmware images (`default`, `motors`, `motor-test`),
@@ -277,14 +288,40 @@ pub enum State {
     Blocked(Reason),
 }
 
-pub struct Gate {
+/// What the rules need from a radio request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub age_us: i64,
+    pub enabled: bool,
+    /// The throttle is valid and not above `LOW_THROTTLE`.
+    pub low_throttle: bool,
+}
+
+impl Switch {
+    fn fresh(self) -> Option<Self> {
+        (0..=RADIO_AGE_US).contains(&self.age_us).then_some(self)
+    }
+}
+
+impl From<Request> for Switch {
+    fn from(r: Request) -> Self {
+        Self {
+            age_us: r.age_us,
+            enabled: r.enabled,
+            low_throttle: (0.0..=LOW_THROTTLE).contains(&r.throttle),
+        }
+    }
+}
+
+/// The arming rules, the only place that decides them.
+pub struct Lock {
     state: State,
     /// Start of the current period of good radio.
     radio_since: Option<u64>,
     kernel_idle: bool,
 }
 
-impl Default for Gate {
+impl Default for Lock {
     fn default() -> Self {
         Self {
             state: State::Blocked(Reason::SwitchNotOff),
@@ -294,27 +331,30 @@ impl Default for Gate {
     }
 }
 
-impl Gate {
+impl Lock {
     pub fn state(&self) -> State {
         self.state
     }
 
-    /// Call before the kernel. Gives the request that the kernel may see.
+    fn radio_ok(&self, now_us: u64) -> bool {
+        self.radio_since
+            .is_some_and(|t| now_us.saturating_sub(t) >= RADIO_US)
+    }
+
+    /// Call before the kernel. True: the kernel may see the switch on.
     /// `tilt_ok` is checked on every arming attempt, never while already armed.
     /// `assist_on` is the assist switch: it may turn on only after the start.
     pub fn update(
         &mut self,
         now_us: u64,
-        radio: Option<Request>,
+        radio: Option<Switch>,
         imu_ok: bool,
         tilt_ok: bool,
         assist_on: bool,
-    ) -> Option<Request> {
-        let fresh = radio.filter(|r| (0..=RADIO_AGE_US).contains(&r.age_us));
+    ) -> bool {
+        let fresh = radio.and_then(Switch::fresh);
         self.radio_since = fresh.map(|_| self.radio_since.unwrap_or(now_us));
-        let radio_ok = self
-            .radio_since
-            .is_some_and(|t| now_us.saturating_sub(t) >= RADIO_US);
+        let radio_ok = self.radio_ok(now_us);
         match (self.state, fresh) {
             (State::Armed, _) if radio.is_some_and(|r| !r.enabled) => self.state = State::Disarmed,
             (State::Armed, _) if !imu_ok => self.state = State::Blocked(Reason::Imu),
@@ -326,7 +366,7 @@ impl Gate {
                     State::Blocked(Reason::Tilt)
                 } else if !radio_ok {
                     State::Blocked(Reason::Radio)
-                } else if !(0.0..=LOW_THROTTLE).contains(&r.throttle) {
+                } else if !r.low_throttle {
                     State::Blocked(Reason::Throttle)
                 } else if assist_on {
                     State::Blocked(Reason::Assist)
@@ -338,8 +378,51 @@ impl Gate {
             }
             _ => {}
         }
+        self.state == State::Armed
+    }
+
+    /// Call with every mode of the kernel. `in_range`: every motor value is valid.
+    /// False: the motors must be stopped.
+    pub fn motors(&mut self, mode: Mode, in_range: bool) -> bool {
+        self.kernel_idle = mode == Mode::Idle;
+        if self.state != State::Armed {
+            return false;
+        }
+        let fault = match mode {
+            Mode::Stop | Mode::Idle => Reason::KernelStop,
+            Mode::Cut => Reason::RadioLost,
+            Mode::Pilot | Mode::Descent if in_range => return true,
+            Mode::Pilot | Mode::Descent => Reason::Motors,
+        };
+        self.state = State::Blocked(fault);
+        false
+    }
+}
+
+/// [`Lock`] with the requests and the motor values of the kernel in SI units.
+#[derive(Default)]
+pub struct Gate(Lock);
+
+impl Gate {
+    pub fn state(&self) -> State {
+        self.0.state()
+    }
+
+    /// Call before the kernel. Gives the request that the kernel may see.
+    /// See [`Lock::update`].
+    pub fn update(
+        &mut self,
+        now_us: u64,
+        radio: Option<Request>,
+        imu_ok: bool,
+        tilt_ok: bool,
+        assist_on: bool,
+    ) -> Option<Request> {
+        let armed = self
+            .0
+            .update(now_us, radio.map(Switch::from), imu_ok, tilt_ok, assist_on);
         radio.map(|r| Request {
-            enabled: r.enabled && self.state == State::Armed,
+            enabled: r.enabled && armed,
             ..r
         })
     }
@@ -354,10 +437,10 @@ impl Gate {
         assist_on: bool,
     ) -> ReasonSet {
         let mut set = ReasonSet::EMPTY;
-        if self.state == State::Armed {
+        if self.state() == State::Armed {
             return set;
         }
-        if let State::Blocked(reason) = self.state {
+        if let State::Blocked(reason) = self.state() {
             set.add(reason);
         }
         if !imu_ok {
@@ -366,23 +449,19 @@ impl Gate {
         if !tilt_ok {
             set.add(Reason::Tilt);
         }
-        let fresh = radio.filter(|r| (0..=RADIO_AGE_US).contains(&r.age_us));
-        let radio_ok = fresh.is_some()
-            && self
-                .radio_since
-                .is_some_and(|t| now_us.saturating_sub(t) >= RADIO_US);
-        if !radio_ok {
+        let fresh = radio.map(Switch::from).and_then(Switch::fresh);
+        if fresh.is_none() || !self.0.radio_ok(now_us) {
             set.add(Reason::Radio);
         }
         if let Some(r) = fresh {
-            if !(0.0..=LOW_THROTTLE).contains(&r.throttle) {
+            if !r.low_throttle {
                 set.add(Reason::Throttle);
             }
             if assist_on {
                 set.add(Reason::Assist);
             }
         }
-        if !self.kernel_idle {
+        if !self.0.kernel_idle {
             set.add(Reason::Kernel);
         }
         set
@@ -390,21 +469,7 @@ impl Gate {
 
     /// Call after the kernel. Gives the motor values from 0 to 1, or `None` for stopped motors.
     pub fn motors(&mut self, mode: Mode, motors: [f32; 4]) -> Option<[f32; 4]> {
-        self.kernel_idle = mode == Mode::Idle;
-        if self.state != State::Armed {
-            return None;
-        }
-        let fault = match mode {
-            Mode::Stop | Mode::Idle => Reason::KernelStop,
-            Mode::Cut => Reason::RadioLost,
-            Mode::Pilot | Mode::Descent => {
-                if motors.iter().all(|m| (0.0..=1.0).contains(m)) {
-                    return Some(motors);
-                }
-                Reason::Motors
-            }
-        };
-        self.state = State::Blocked(fault);
-        None
+        let in_range = motors.iter().all(|m| (0.0..=1.0).contains(m));
+        self.0.motors(mode, in_range).then_some(motors)
     }
 }

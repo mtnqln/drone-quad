@@ -251,8 +251,8 @@ pub struct Radio {
     mapping: Mapping,
     /// Date of the last good frame, its request and its assist switch.
     last: Option<(u64, Sticks, bool)>,
-    /// Valid switch-off seen in an out-of-range frame (e.g. after failsafe cleared `last`).
-    switch_off: bool,
+    /// Date of the last frame, if it was out of range with a valid switch-off.
+    switch_off: Option<u64>,
     link: Link,
 }
 
@@ -268,7 +268,7 @@ impl Radio {
             },
             mapping,
             last: None,
-            switch_off: false,
+            switch_off: None,
             link: Link::Waiting,
         })
     }
@@ -316,7 +316,7 @@ impl Radio {
 
     fn fail(&mut self) {
         self.last = None;
-        self.switch_off = false;
+        self.switch_off = None;
         self.link = Link::Failsafe;
     }
 
@@ -335,7 +335,7 @@ impl Radio {
             if let Some((_, request, _)) = &mut self.last {
                 request.enabled &= !off;
             }
-            self.switch_off = off;
+            self.switch_off = off.then_some(now_us);
             self.link = Link::OutOfRange;
             return;
         }
@@ -355,8 +355,14 @@ impl Radio {
             throttle: channels[m.throttle].clamp(LOW, HIGH) - LOW,
         };
         self.last = Some((now_us, sticks, channels[m.assist] >= m.switch_on));
-        self.switch_off = false;
+        self.switch_off = None;
         self.link = Link::Good;
+    }
+
+    /// Age of the last frame, if it was out of range with a valid switch-off. `sticks` is then
+    /// older, or absent after a failsafe.
+    pub fn switch_off_age(&self, now_us: u64) -> Option<i64> {
+        i64::try_from(now_us.checked_sub(self.switch_off?)?).ok()
     }
 
     /// The kernel decides when the last good frame is too old.
@@ -393,7 +399,7 @@ impl Radio {
     /// switch-off after a failsafe cleared `last`. Never fresh, so it can only disarm.
     pub fn request_for_gate(&self, now_us: u64) -> Option<Request> {
         self.request(now_us).or_else(|| {
-            self.switch_off.then_some(Request {
+            self.switch_off.map(|_| Request {
                 age_us: i64::MAX,
                 enabled: false,
                 axes: [0.; 3],
