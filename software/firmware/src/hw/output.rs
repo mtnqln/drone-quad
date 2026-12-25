@@ -183,6 +183,10 @@ impl Motors {
     pub fn rpm(&self, now: u64) -> Option<(u64, f32)> {
         self.speeds.mean(now)
     }
+    #[cfg(not(feature = "motor-test"))]
+    pub fn logged(&self, now: u64) -> [u16; 4] {
+        self.speeds.logged(now)
+    }
     pub fn update(&mut self, values: Option<[f32; 4]>, start: u32, now: u64) -> Option<Frame> {
         if self.link.due(now) {
             restore()?;

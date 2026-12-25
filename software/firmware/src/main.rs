@@ -114,20 +114,34 @@ mod flight {
                 if age <= 85 {
                     if let Some(first) = memory.first_flight() {
                         let work = hw::cycles().wrapping_sub(start);
-                        recorder.tick(
+                        #[cfg(feature = "motors")]
+                        let captured = recorder.capture(
                             now,
                             &controller,
                             sample,
-                            raw[0],
-                            work as f32 / (CPU / HZ) as f32,
-                            first,
+                            !sent && on_schedule,
+                            || motors.logged(now),
                         );
+                        #[cfg(not(feature = "motors"))]
+                        let captured = recorder.capture(now, &controller, sample, true, || [0; 4]);
+                        if !captured {
+                            recorder.tick(
+                                now,
+                                &controller,
+                                sample,
+                                raw[0],
+                                work as f32 / (CPU / HZ) as f32,
+                                first,
+                            );
+                        }
                     }
-                    match memory.tick(spi, recorder.ready(), controller.armed()) {
-                        Ok(true) => recorder.release(),
-                        Ok(false) if memory.first_flight().is_some() => log_state = 2,
-                        Ok(false) => (),
-                        Err(fault) => log_state = 3 + fault as u32,
+                    if hw::micros().wrapping_sub(now as u32) <= 85 {
+                        match memory.tick(spi, recorder.ready(), controller.armed()) {
+                            Ok(true) => recorder.release(),
+                            Ok(false) if memory.first_flight().is_some() => log_state = 2,
+                            Ok(false) => (),
+                            Err(fault) => log_state = 3 + fault as u32,
+                        }
                     }
                 }
             }

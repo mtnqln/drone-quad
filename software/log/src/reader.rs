@@ -8,6 +8,7 @@ pub struct Block<'a> {
     pub flight: u16,
     pub number: u32,
     records: &'a [u8],
+    fast: Option<&'a [u8]>,
 }
 
 impl<'a> Block<'a> {
@@ -16,9 +17,9 @@ impl<'a> Block<'a> {
         let block = data.get(..BLOCK_BYTES)?;
         let (header, body) = block.split_at(HEADER_BYTES);
         let count = usize::from(header[5]);
+        let fast = header[4] == 2 && header[5] == crate::fast::COUNT;
         if header[..4] != MAGIC
-            || header[4] != VERSION
-            || !(1..=RECORDS_PER_BLOCK).contains(&count)
+            || !fast && (header[4] != VERSION || !(1..=RECORDS_PER_BLOCK).contains(&count))
             || header[12..]
                 != (!crc::update(crc::update(crc::START, body), &header[..12])).to_le_bytes()
         {
@@ -27,8 +28,17 @@ impl<'a> Block<'a> {
         Some(Self {
             flight: u16::from_le_bytes([header[6], header[7]]),
             number: u32::from_le_bytes([header[8], header[9], header[10], header[11]]),
-            records: &body[..count * RECORD_BYTES],
+            records: if fast {
+                &[]
+            } else {
+                &body[..count * RECORD_BYTES]
+            },
+            fast: fast.then_some(body),
         })
+    }
+
+    pub fn fast(&self) -> Option<crate::Fast> {
+        self.fast.map(crate::Fast::decode)
     }
 
     pub fn records(&self) -> impl Iterator<Item = Record> + 'a {

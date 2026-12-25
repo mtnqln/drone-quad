@@ -17,17 +17,26 @@ Flight 1: 1600 records in 267 blocks, 3.998 s, 400 Hz from timestamps, 1600 samp
     68.0 Hz: 0.15 rad/s on x (roll) (x (roll)=0.15, y (pitch)=0.13, z (yaw)=0.05)
   Result: no significant vibration problem found (alarm threshold 0.40 rad/s, estimate).
   Limit: at 400 Hz, a vibration above 200 Hz appears at a lower frequency, and is missed if it lands under 15 Hz.
-  Motor speed: not enough data (the log has motor commands, not motor speeds); cannot name one motor.
+  Motor speed: not enough data (no usable speed data for this window); cannot name one motor.
 ```
 
 ## Method
 
 - `flight_log::Reader` skips damaged bytes and reports gaps and skipped regions.
-- The sample rate is inferred from record timestamps. All regular stretches
+- When available, use the 2 kHz gyro bursts for the spectrum. Split at
+  timestamp gaps. Keep at least 0.1 s of continuous data per window.
+  Report the strongest window. A full burst lasts 0.19 s. Short events
+  between bursts may be missed. Frequencies above 1 kHz can still fold.
+- Match the peak to rotation speed (RPM divided by 60) in the same window.
+  Require all four readings and the same unique match on every page.
+  The tolerance is one cycle per window (about 5.3 Hz for a full burst,
+  an estimate). A speed match suggests which motor to check. It cannot
+  prove the cause or identify a motor from blade harmonics alone.
+- Without a usable burst, infer the sample rate from record timestamps. All regular stretches
   are analysed; missing blocks or bad timestamps split the log into stretches.
 - Each stretch is cut into windows of 2 s, and the one with the strongest peak is reported:
   the motor speed changes in flight and would blur a longer window.
-- **The board logs at 200 Hz.** A vibration above 100 Hz then appears at a lower, wrong frequency
+- **The base log runs at 200 Hz.** A vibration above 100 Hz then appears at a lower, wrong frequency
   (150 Hz appears at 50 Hz). The report lists the possible real frequencies and does not name the cause.
   Its size stays right. A vibration that lands under 15 Hz is missed: this range belongs to the pilot's moves.
 - A Hann window and a small radix-2 FFT give the amplitude spectrum of gyro x, y and z.
@@ -54,6 +63,8 @@ amplitude). Integration tests use simulated logs written through `flight_log::Wr
 
 | Case | Expected report |
 |---|---|
+| Mixed 200 Hz and burst data, each whole Hz from 150 to 400 | within 0.5 Hz, correct motor for each |
+| Incomplete or ambiguous RPM, damaged burst | no motor named |
 | Clean flight (68 Hz, 0.15 rad/s nominal mode) | 68 Hz peak, no alarm |
 | One bad motor (150 Hz tone plus 300 Hz harmonic) | alarm at 150 Hz, harmonic found, propeller/screw/bearing checks |
 | Strong frame resonance (68 Hz, 0.90 rad/s) | alarm at 68 Hz, no harmonic, loose-frame check |

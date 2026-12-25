@@ -90,3 +90,14 @@ fn only_real_frames_refresh_the_deadline() {
     assert!(Frame::Receiving.on_schedule());
     assert!(!Frame::Late.on_schedule());
 }
+
+#[test]
+fn logged_speeds_are_independent_and_fresh() {
+    let mut speeds = Speeds::default();
+    speeds.record(0, 0, Some(9000.6));
+    speeds.record(1, 1001, Some(12000.));
+    speeds.record(2, 500, Some(70000.));
+    speeds.record(3, 500, Some(24000.));
+    assert_eq!(speeds.logged(1000), [9001, 0, 0, 24000]);
+    assert_eq!(speeds.logged(1001), [0, 12000, 0, 24000]);
+}

@@ -1,6 +1,6 @@
 # Flight log
 
-Crate `flight-log`: `no_std`, no allocation, no dependency. **Tested on the PC only.** Nothing writes to the board memory yet.
+Crate `flight-log`: `no_std`, no allocation, no dependency. **Tested on the PC only.** See the [firmware](../firmware/README.md) for flash service.
 
 - `Writer<N>` fills `N` blocks in memory. `push` never waits. When every block is full, it drops the record and counts it.
   Send `ready()` to the memory, then call `release()`. Call `flush()` at the end of a flight.
@@ -71,3 +71,44 @@ Calculated with full blocks and 16 MB = 16,777,216 bytes, for a W25Q128 (*not ve
 
 At 8000 records per second one block fills in 0.75 ms. Choose `N` after measuring the longest memory pause.
 The cost of `push` on the board is not measured.
+
+## Vibration recording (#188)
+
+Estimates for either drone. Keep the 200 Hz flight log (8,533 B/s).
+Compare 380 samples at 2 kHz every two seconds with continuous capture
+and a bank of 51 Goertzel filters per axis (150 through 400 Hz every 5 Hz).
+
+| Extra work | Total B/s | Chip fills/hour | Extra buffer RAM | Estimated extra cycles/s |
+|---|---:|---:|---:|---:|
+| Short bursts, drain one page at a time | 9,813 | 2.11 | 768 B | 54,000 |
+| Continuous compact gyro | 22,007 | 4.72 | 768 B | 567,000 |
+| On-board peaks, one page per two seconds | 8,661 | 1.86 | 1,224 B filter states | 3,060,000 |
+
+Wear counts full 16 MiB fills including headers, assuming full pages and
+manual erase after each fill. No automatic erase. Partial pages cost extra.
+Cycle model only, excluding SPI and scheduling. Allow 150 cycles to pack
+three axes, 15 per CRC byte (252 per page), 1,300 per page for metadata
+and copying, or 10 per filter update excluding peak selection.
+Choose bursts for low wear and bounded work. One staging page and two
+extra queue slots allow writing during capture. At most one sample per tick,
+about 240 cycles or 1,900 if all page overhead is charged to one tick.
+The 8 kHz slot has 21,000 cycles, with 6,720 left for logging
+at the admission limit. Worst case including DMA service is **not verified**.
+Bursts can miss short events. Above 1 kHz aliasing is still possible.
+
+## Fast page
+
+Same header, flight and block sequence as a regular page. Version 2
+requires count 38. The CRC covers the same byte ranges as version 1.
+
+| Bytes | Content |
+|---|---|
+| 16 to 19 | First gyro date in µs, u32 |
+| 20 to 27 | Four mechanical RPM readings at page start, u16 each, zero if unavailable |
+| 28 to 255 | 38 gyro triples 500 µs apart, same axes and codes as version 1 |
+
+A gap restarts the partial fast page. A full queue drops the incoming
+page and counts one loss in the next regular record. Block numbers
+follow sealing order. A regular page may span several fast pages.
+The Rust CSV tool exports the regular rows only. Use the
+[diagnostic](../diagnostic/README.md) for the bursts.

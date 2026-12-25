@@ -1,12 +1,16 @@
-use crate::{Mode, Sample, Supervisor};
-use flight_log::{Record, Writer, BLOCK_BYTES};
+use crate::{Mode, Sample, Supervisor, PERIOD};
+use flight_log::{FastPage, Record, Writer, BLOCK_BYTES};
 
 pub const RECORD_HZ: u64 = 200;
 const INTERVAL: u64 = 1_000_000 / RECORD_HZ;
 
 #[derive(Default)]
 pub struct Recorder {
-    writer: Option<Writer<2>>,
+    writer: Option<Writer<4>>,
+    fast: FastPage,
+    next_sample: u64,
+    next_burst: u64,
+    burst_end: u64,
     next: u64,
     flight: Option<u16>,
     active: bool,
@@ -14,6 +18,49 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// Call before tick. A fast sample uses a slot between regular records.
+    pub fn capture(
+        &mut self,
+        now: u64,
+        controller: &Supervisor,
+        sample: Option<Sample>,
+        received: bool,
+        speeds: impl FnOnce() -> [u16; 4],
+    ) -> bool {
+        if !self.active
+            || now >= self.next
+            || now < self.next_sample
+            || !received
+            || !controller.armed()
+        {
+            return false;
+        }
+        let Some(sample) = sample.filter(|s| now.checked_sub(s.date_us) == Some(PERIOD)) else {
+            return false;
+        };
+        let Some(writer) = self.writer.as_mut() else {
+            return false;
+        };
+        if now >= self.next_burst {
+            self.fast.reset();
+            self.next_burst = now.saturating_add(2_000_000);
+            self.burst_end = now.saturating_add(190_000);
+        }
+        if now >= self.burst_end {
+            self.next_sample = self.next_burst;
+            return false;
+        }
+        self.next_sample = now.saturating_add(500);
+        if self
+            .fast
+            .push_with_rpm(sample.date_us as u32, sample.gyro, speeds)
+            && !writer.push_fast(&self.fast)
+        {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        true
+    }
+
     pub fn tick(
         &mut self,
         now: u64,
@@ -35,8 +82,11 @@ impl Recorder {
             }
             let flight = self.flight.map_or(first_flight, |n| n.wrapping_add(1));
             self.flight = Some(flight);
-            self.writer = Some(Writer::new(flight));
+            self.writer = Some(Writer::with_reserved_pages(flight, 2));
             self.active = true;
+            self.next_burst = now;
+            self.burst_end = now;
+            self.next_sample = now;
         } else if armed && now < self.next {
             return;
         }

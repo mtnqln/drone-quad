@@ -159,3 +159,64 @@ fn radio_cut_survives_a_skipped_log_tick() {
     assert!(descent);
     assert_eq!(last, Some(3));
 }
+
+#[test]
+fn bursts_share_the_queue_without_changing_the_slow_rate() {
+    let mut f = Flight::start();
+    let mut log = Recorder::default();
+    let mut pages = Vec::new();
+    let mut records = 0;
+    for i in 0..17600 {
+        f.tick(true, 1500);
+        let sample = Some(Sample {
+            date_us: f.now - PERIOD,
+            gyro: [0.25, 0., -0.5],
+            accel: [0., 0., 9.81],
+        });
+        if !log.capture(f.now, &f.fc, sample, i % 2 == 1, || [9000, 0, 24000, 17000]) {
+            log.tick(f.now, &f.fc, sample, 1234, 0.75, 77);
+        }
+        if let Some(page) = log.ready() {
+            let block = Block::parse(page).unwrap();
+            records += block.records().count();
+            if let Some(fast) = block.fast() {
+                assert_eq!(fast.rpm, [9000, 0, 24000, 17000]);
+                assert_eq!(fast.gyro, [[0.25, 0., -0.5]; 38]);
+                pages.push(fast.date_us);
+            }
+            log.release();
+        }
+    }
+    assert_eq!(records, 438);
+    assert_eq!(pages.len(), 20);
+    assert_eq!(pages[10] - pages[0], 2_000_000);
+    for burst in pages.as_chunks::<10>().0 {
+        assert!(burst.windows(2).all(|p| p[1] - p[0] == 19_000));
+    }
+    assert_eq!(log.dropped(), 0);
+}
+
+#[test]
+fn a_held_sample_breaks_a_page() {
+    let mut f = Flight::start();
+    let start = f.now;
+    for i in 1..=240 {
+        f.now += PERIOD;
+        let sample = Some(Sample {
+            date_us: f.now - if i == 41 { 2 * PERIOD } else { PERIOD },
+            gyro: [0.; 3],
+            accel: [0., 0., 9.81],
+        });
+        if !f.log.capture(f.now, &f.fc, sample, i % 2 == 1, || [0; 4]) {
+            f.log.tick(f.now, &f.fc, sample, 1234, 0.75, 77);
+        }
+        if let Some(page) = f.log.ready() {
+            if let Some(fast) = Block::parse(page).unwrap().fast() {
+                assert_eq!(fast.date_us, (start + 42 * PERIOD) as u32);
+                return;
+            }
+            f.log.release();
+        }
+    }
+    panic!("no complete page after the gap");
+}

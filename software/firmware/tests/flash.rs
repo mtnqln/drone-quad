@@ -213,38 +213,39 @@ fn cut_during_program_reserves_the_page() {
     assert_eq!(&b.data[256..512], &[7; 256]);
 }
 
+#[derive(Default)]
+struct Dma {
+    chip: Fake,
+    started: Option<(Vec<u8>, bool)>,
+    busy: usize,
+}
+impl Bus for Dma {
+    fn abort(&mut self) {
+        panic!()
+    }
+    fn transfer(&mut self, b: &mut [u8], last: bool) -> Result<bool, Fault> {
+        if let Some((sent, end)) = self.started.take() {
+            assert_eq!((sent, end), (b.to_vec(), last));
+            let program = self.chip.command == 2 && last;
+            let status = self.chip.command == 0 && b[0] == 5;
+            self.chip.transfer(b, last)?;
+            if program {
+                self.busy = 12
+            }
+            if status && self.busy > 0 {
+                self.busy -= 1;
+                b[1] = 1
+            }
+            Ok(true)
+        } else {
+            self.started = Some((b.to_vec(), last));
+            Ok(false)
+        }
+    }
+}
+
 #[test]
 fn dma_round_trip_fits_record_budget() {
-    #[derive(Default)]
-    struct Dma {
-        chip: Fake,
-        started: Option<(Vec<u8>, bool)>,
-        busy: usize,
-    }
-    impl Bus for Dma {
-        fn abort(&mut self) {
-            panic!()
-        }
-        fn transfer(&mut self, b: &mut [u8], last: bool) -> Result<bool, Fault> {
-            if let Some((sent, end)) = self.started.take() {
-                assert_eq!((sent, end), (b.to_vec(), last));
-                let program = self.chip.command == 2 && last;
-                let status = self.chip.command == 0 && b[0] == 5;
-                self.chip.transfer(b, last)?;
-                if program {
-                    self.busy = 12
-                }
-                if status && self.busy > 0 {
-                    self.busy -= 1;
-                    b[1] = 1
-                }
-                Ok(true)
-            } else {
-                self.started = Some((b.to_vec(), last));
-                Ok(false)
-            }
-        }
-    }
     let mut bus = Dma::default();
     let mut c = Chip::default();
     for _ in 0..550 {
@@ -463,4 +464,40 @@ fn log_is_ready_in_less_than_three_seconds() {
         let time = slots * firmware::PERIOD;
         assert!(time < 3_000_000, "{used} pages: {time} us");
     }
+}
+
+#[test]
+fn burst_and_flight_fit_simulated_dma_service() {
+    let mut bus = Dma::default();
+    let mut chip = Chip::default();
+    for _ in 0..550 {
+        chip.tick(&mut bus, None, false).unwrap();
+    }
+    let mut writer = flight_log::Writer::<4>::with_reserved_pages(chip.first_flight().unwrap(), 2);
+    let mut page = flight_log::FastPage::default();
+    for slot in 0..1800 {
+        if slot < 1520 {
+            if slot % 40 == 0 {
+                let mut record = flight_log::Record::decode(&[0; 40]);
+                record.date_us = slot * 125;
+                assert!(writer.push(&record));
+            } else if slot % 4 == 1 && page.push(slot * 125, [0.; 3], [0; 4]) {
+                assert!(writer.push_fast(&page));
+            }
+        } else if slot == 1520 {
+            writer.flush();
+        }
+        if chip.tick(&mut bus, writer.ready(), true).unwrap() {
+            writer.release();
+        }
+    }
+    assert!(writer.ready().is_none());
+    let mut fast = 0;
+    let mut slow = 0;
+    for bytes in bus.chip.data[..17 * 256].as_chunks::<256>().0 {
+        let block = flight_log::Block::parse(bytes).unwrap();
+        fast += usize::from(block.fast().is_some());
+        slow += block.records().count();
+    }
+    assert_eq!((fast, slow), (10, 38));
 }

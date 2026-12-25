@@ -323,3 +323,74 @@ fn fast_stick_moves_give_no_alarm() {
     let text = render(&analyze_log(&log));
     assert!(!text.contains("Vibration problem"), "{text}");
 }
+
+fn burst(
+    writer: &mut Writer<3>,
+    data: &mut Vec<u8>,
+    start: u32,
+    hz: u16,
+    rpm: [u16; 4],
+    amplitude: f64,
+) {
+    for chunk in 0..10 {
+        let mut page = flight_log::FastPage::default();
+        for j in 0..38 {
+            let i = chunk * 38 + j;
+            let phase = TAU * f64::from(hz) * f64::from(i) / 2000.;
+            let gyro = [0., (amplitude * phase.sin()) as f32, 0.];
+            assert_eq!(page.push(start.wrapping_add(i * 500), gyro, rpm), j == 37);
+        }
+        assert!(writer.push_fast(&page));
+        data.extend_from_slice(writer.ready().unwrap());
+        writer.release();
+    }
+}
+
+#[test]
+fn burst_beats_slow_alias_and_uses_matching_speeds_across_clock_wrap() {
+    for hz in 150..=400 {
+        let motor = usize::from(hz) % 4;
+        let mut writer = Writer::<3>::new(1);
+        let mut data = Vec::new();
+        let start = u32::MAX - 100_000;
+        for i in 0..72 {
+            let mut r = Record::decode(&[0; 40]);
+            r.date_us = start.wrapping_add(i * 5000);
+            r.gyro[0] = (2. * (TAU * 50. * f64::from(i) / 200.).sin()) as f32;
+            assert!(writer.push(&r));
+            if let Some(block) = writer.ready() {
+                data.extend_from_slice(block);
+                writer.release();
+            }
+        }
+        let mut rpm = [3000, 4200, 6000, 7200];
+        rpm[motor] = hz * 60;
+        burst(&mut writer, &mut data, start, hz, rpm, 0.9);
+        rpm.rotate_left(1);
+        burst(&mut writer, &mut data, 2_000_000, hz, rpm, 0.5);
+        let report = analyze_log(&data);
+        let text = render(&report);
+        let peak = &report.flights[0].problems[0];
+        assert!((peak.frequency_hz - f64::from(hz)).abs() < 0.5, "{text}");
+        assert_eq!(peak.motor, Some(motor + 1), "{text}");
+        assert!(text.contains("between bursts"), "{text}");
+        assert!(text.contains(&format!("motor {}", motor + 1)), "{text}");
+    }
+}
+
+#[test]
+fn unknown_or_similar_speeds_and_damaged_bursts_never_identify_a_motor() {
+    for rpm in [
+        [0; 4],
+        [0, 9000, 5000, 6000],
+        [9000, 9100, 5000, 6000],
+        [5000; 4],
+    ] {
+        let mut data = Vec::new();
+        burst(&mut Writer::<3>::new(2), &mut data, 0, 150, rpm, 0.9);
+        let report = analyze_log(&data);
+        assert_eq!(report.flights[0].problems[0].motor, None);
+        data[4 * 256 + 30] ^= 1;
+        assert!(analyze_log(&data).flights[0].not_enough.is_some());
+    }
+}

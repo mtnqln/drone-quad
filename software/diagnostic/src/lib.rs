@@ -2,7 +2,7 @@
 //! PC analysis only: thresholds are estimates, not measured on a real drone.
 #![forbid(unsafe_code)]
 
-use flight_log::{Event, Reader, Record};
+use flight_log::{Event, Fast, Reader, Record};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
@@ -35,6 +35,8 @@ pub struct Peak {
     pub ratio: f64,
     /// A clear peak near twice this frequency is also present.
     pub harmonic: bool,
+    /// One-based motor number with a unique rotation frequency match.
+    pub motor: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +44,7 @@ pub struct FlightReport {
     pub flight: u16,
     pub blocks: u64,
     pub records: usize,
+    pub fast: bool,
     pub duration_s: f64,
     pub sample_rate_hz: Option<f64>,
     pub used_samples: usize,
@@ -64,6 +67,7 @@ struct RawFlight {
     flight: u16,
     blocks: u64,
     records: Vec<(i64, Record)>,
+    fast: Vec<Fast>,
     last_raw: Option<u32>,
     last_unwrapped: i64,
 }
@@ -84,6 +88,7 @@ pub fn analyze_log(data: &[u8]) -> LogReport {
                         flight: block.flight,
                         blocks: 0,
                         records: Vec::new(),
+                        fast: Vec::new(),
                         last_raw: None,
                         last_unwrapped: 0,
                     });
@@ -91,6 +96,9 @@ pub fn analyze_log(data: &[u8]) -> LogReport {
                 });
                 let fl = &mut flights[pos];
                 fl.blocks += 1;
+                if let Some(page) = block.fast() {
+                    fl.fast.push(page);
+                }
                 for record in block.records() {
                     let date = match fl.last_raw {
                         None => i64::from(record.date_us),
@@ -132,6 +140,7 @@ fn analyze_flight(raw: &RawFlight) -> FlightReport {
         flight: raw.flight,
         blocks: raw.blocks,
         records: raw.records.len(),
+        fast: false,
         duration_s: 0.0,
         sample_rate_hz: None,
         used_samples: 0,
@@ -140,13 +149,23 @@ fn analyze_flight(raw: &RawFlight) -> FlightReport {
         problems: Vec::new(),
         not_enough: None,
     };
+    let dates = raw.records.iter().map(|(t, _)| *t);
+    if let (Some(first), Some(last)) = (dates.clone().min(), dates.max()) {
+        out.duration_s = (last - first) as f64 / 1_000_000.0;
+    }
+    if let (Some(first), Some(last)) = (raw.fast.first(), raw.fast.last()) {
+        let span = last.date_us.wrapping_sub(first.date_us) as i32;
+        let end = f64::from(span) + (last.gyro.len() - 1) as f64 * 500.;
+        out.duration_s = out.duration_s.max(end / 1_000_000.);
+        analyze_bursts(&raw.fast, &mut out);
+        if out.fast {
+            return out;
+        }
+    }
     if raw.records.is_empty() {
-        out.not_enough = Some("not enough data: no records in this flight".into());
+        out.not_enough = Some("not enough data: no usable stretch in this flight".into());
         return out;
     }
-    let min_date = raw.records.iter().map(|(t, _)| *t).min().unwrap();
-    let max_date = raw.records.iter().map(|(t, _)| *t).max().unwrap();
-    out.duration_s = (max_date - min_date) as f64 / 1_000_000.0;
 
     let mut samples: Vec<(i64, [f64; 3])> = Vec::new();
     let mut diffs: Vec<f64> = Vec::new();
@@ -247,6 +266,70 @@ fn analyze_flight(raw: &RawFlight) -> FlightReport {
     }
     out.used_duration_s = out.used_samples as f64 / fs;
 
+    finish_peaks(&mut out, peaks);
+    out
+}
+
+fn motor_match(pages: &[Fast], hz: f64, tolerance: f64) -> Option<usize> {
+    let mut candidate = None;
+    for page in pages {
+        if page.rpm.contains(&0) {
+            return None;
+        }
+        let mut matches = page
+            .rpm
+            .iter()
+            .enumerate()
+            .filter(|(_, rpm)| (f64::from(**rpm) / 60. - hz).abs() <= tolerance);
+        let id = matches.next()?.0 + 1;
+        if matches.next().is_some() || candidate.is_some_and(|prev| prev != id) {
+            return None;
+        }
+        candidate = Some(id);
+    }
+    candidate
+}
+
+fn analyze_bursts(pages: &[Fast], out: &mut FlightReport) {
+    const FS: f64 = 2000.;
+    let mut peaks = Vec::new();
+    for stretch in
+        pages.chunk_by(|a, b| b.date_us.wrapping_sub(a.date_us) == a.gyro.len() as u32 * 500)
+    {
+        for burst in stretch.chunks(10) {
+            let samples: Vec<_> = burst
+                .iter()
+                .flat_map(|p| p.gyro.iter())
+                .map(|g| g.map(f64::from))
+                .collect();
+            let duration = samples.len() as f64 / FS;
+            if duration < MIN_DURATION_S || !samples.iter().flatten().all(|v| v.is_finite()) {
+                continue;
+            }
+            out.fast = true;
+            out.sample_rate_hz = Some(FS);
+            out.used_samples += samples.len();
+            out.used_duration_s += duration;
+            let (bins, df) = spectrum(&samples, FS);
+            let mut found = find_peaks(&bins, df);
+            if found.first().is_some_and(|p| {
+                peaks
+                    .first()
+                    .is_none_or(|best: &Peak| best.amplitude < p.amplitude)
+            }) {
+                for peak in &mut found {
+                    peak.motor = motor_match(burst, peak.frequency_hz, 1. / duration);
+                }
+                peaks = found;
+            }
+        }
+    }
+    if out.fast {
+        finish_peaks(out, peaks);
+    }
+}
+
+fn finish_peaks(out: &mut FlightReport, mut peaks: Vec<Peak>) {
     let harmonic: Vec<bool> = peaks
         .iter()
         .map(|peak| {
@@ -268,7 +351,6 @@ fn analyze_flight(raw: &RawFlight) -> FlightReport {
         .cloned()
         .collect();
     out.peaks = peaks;
-    out
 }
 
 /// Amplitude spectrum of a short window, per axis, from 0 to Nyquist.
@@ -377,6 +459,7 @@ fn find_peaks(bins: &[[f64; 3]], df: f64) -> Vec<Peak> {
             axes: bins[k].map(|a| a * scale),
             ratio,
             harmonic: false,
+            motor: None,
         });
     }
     found.sort_by(|a, b| b.amplitude.total_cmp(&a.amplitude));
@@ -430,8 +513,9 @@ pub fn render(report: &LogReport) -> String {
             fl.flight, fl.records, fl.blocks, fl.duration_s
         ));
         if let Some(fs) = fl.sample_rate_hz {
+            let source = if fl.fast { "bursts" } else { "from timestamps" };
             out.push_str(&format!(
-                ", {fs:.0} Hz from timestamps, {} samples ({:.2} s) analysed\n",
+                ", {fs:.0} Hz {source}, {} samples ({:.2} s) analysed\n",
                 fl.used_samples, fl.used_duration_s
             ));
         } else {
@@ -442,7 +526,7 @@ pub fn render(report: &LogReport) -> String {
         let slow = fs < 2.0 * F_MAX_HZ;
         if let Some(reason) = &fl.not_enough {
             out.push_str(&format!("  Result: {reason}\n"));
-            out.push_str("  Motor speed: not enough data (the log has motor commands, not motor speeds); cannot name one motor.\n");
+            out.push_str("  Motor speed: not enough data (no usable speed data for this window); cannot name one motor.\n");
             continue;
         }
         if fl.peaks.is_empty() {
@@ -468,6 +552,9 @@ pub fn render(report: &LogReport) -> String {
                     },
                     parts.join(", ")
                 ));
+                if let Some(id) = peak.motor {
+                    out.push_str(&format!("      Speed matches motor {id}.\n"));
+                }
             }
         }
         if fl.problems.is_empty() {
@@ -480,6 +567,12 @@ pub fn render(report: &LogReport) -> String {
                     "  Vibration problem: {:.1} Hz at {:.2} rad/s.\n",
                     peak.frequency_hz, peak.amplitude
                 ));
+                if let Some(id) = peak.motor {
+                    out.push_str(&format!(
+                        "    Check the propeller and bearings of motor {id}.\n"
+                    ));
+                    continue;
+                }
                 let others = folded(peak.frequency_hz, fs);
                 if !others.is_empty() {
                     let list: Vec<String> = others.iter().map(|f| format!("{f:.0} Hz")).collect();
@@ -501,7 +594,14 @@ pub fn render(report: &LogReport) -> String {
                     );
                 }
             }
-            out.push_str("  Motor speed: not enough data (the log has motor commands, not motor speeds); cannot say which motor.\n");
+            if !fl.fast {
+                out.push_str("  Motor speed: not enough data (no usable speed data for this window); cannot say which motor.\n");
+            } else if fl.problems.iter().any(|p| p.motor.is_none()) {
+                out.push_str("  Some peaks have no unique, consistent motor speed match.\n");
+            }
+        }
+        if fl.fast {
+            out.push_str("  Short events between bursts may be missed. Frequencies above 1000 Hz can appear lower. A speed match suggests a motor to inspect.\n");
         }
         if slow {
             out.push_str(&format!(
@@ -509,8 +609,8 @@ pub fn render(report: &LogReport) -> String {
                 fs / 2.0
             ));
         }
-        if fl.problems.is_empty() {
-            out.push_str("  Motor speed: not enough data (the log has motor commands, not motor speeds); cannot name one motor.\n");
+        if !fl.fast && fl.problems.is_empty() {
+            out.push_str("  Motor speed: not enough data (no usable speed data for this window); cannot name one motor.\n");
         }
     }
     out
