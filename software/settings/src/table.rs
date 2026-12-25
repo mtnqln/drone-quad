@@ -1,8 +1,12 @@
 //! The table of all settings, and the text form of each kind of value.
 use core::fmt;
-use drivers::{ibus::CHANNELS, icm42688::Rotation, radio::Feel as StickFeel};
+use drivers::{
+    ibus::CHANNELS,
+    icm42688::Rotation,
+    radio::{Feel as StickFeel, Protocol},
+};
 
-pub const COUNT: usize = 15;
+pub const COUNT: usize = 16;
 pub(crate) const ROLL: usize = 0;
 pub(crate) const PITCH: usize = 1;
 pub(crate) const YAW: usize = 2;
@@ -18,6 +22,7 @@ pub(crate) const SENSOR: usize = 11;
 pub(crate) const MOTOR_OUTPUTS: usize = 12;
 pub(crate) const MOTOR_DIRECTIONS: usize = 13;
 pub(crate) const FEEL: usize = 14;
+pub(crate) const RADIO: usize = 15;
 
 /// Added to the channel of a reversed stick.
 const REVERSED: u16 = 0x100;
@@ -43,6 +48,8 @@ pub enum Kind {
     Directions,
     /// Calm, normal or lively.
     Feel,
+    /// What the receiver sends.
+    Radio,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,7 +83,7 @@ const RAW: Kind = Kind::Number { min: 0, max: 4095 };
 /// **The defaults are assumptions.** The radio ones equal `Mapping::ASSUMED`, the sensor one
 /// equals `board::ROTATION` of the firmware. Nothing was measured.
 /// The upper limits of tilt and yaw rate come from the kernel. The lower ones are choices.
-/// A change here needs a new `VERSION`.
+/// A change here needs a new `VERSION`, and `store` must still refuse or read the older ones.
 #[rustfmt::skip]
 pub static TABLE: [Setting; COUNT] = [
     row("roll", "channel and direction", Kind::Stick, 1,
@@ -109,6 +116,8 @@ pub static TABLE: [Setting; COUNT] = [
         "In the same order, reversed makes a motor turn the other way."),
     row("feel", "stick response", Kind::Feel, StickFeel::Calm as u16,
         "Stick response near the centre; all three reach the same limits."),
+    row("radio", "receiver signal", Kind::Radio, Protocol::Ibus as u16,
+        "Signal from the receiver: ibus for FlySky, sbus for RadioLink; sbus needs an inverted line."),
 ];
 
 fn nibbles<const N: usize>(raw: u16) -> [u16; N] {
@@ -162,6 +171,7 @@ impl Kind {
             Self::Outputs => (1..=4).all(|n| outputs(raw).contains(&n)),
             Self::Directions => raw < 16,
             Self::Feel => StickFeel::from_raw(raw).is_some(),
+            Self::Radio => Protocol::from_raw(raw).is_some(),
         }
     }
 
@@ -198,6 +208,11 @@ impl Kind {
                 "lively" => StickFeel::Lively as u16,
                 _ => return None,
             },
+            Self::Radio => match words.next()? {
+                "ibus" => Protocol::Ibus as u16,
+                "sbus" => Protocol::Sbus as u16,
+                _ => return None,
+            },
         };
         (words.next().is_none() && self.accepts(raw)).then_some(raw)
     }
@@ -214,6 +229,7 @@ impl fmt::Display for Kind {
             Self::Outputs => f.write_str("1 2 3 4 in any order, each one once"),
             Self::Directions => f.write_str("normal or reversed, four times"),
             Self::Feel => f.write_str("calm, normal or lively"),
+            Self::Radio => f.write_str("ibus or sbus"),
         }
     }
 }
@@ -252,6 +268,7 @@ impl fmt::Display for Shown {
                 write!(f, "{a} {b} {c} {d}")
             }
             Kind::Feel => f.write_str(StickFeel::from_raw(raw).map_or("?", StickFeel::name)),
+            Kind::Radio => f.write_str(Protocol::from_raw(raw).map_or("?", Protocol::name)),
         }
     }
 }

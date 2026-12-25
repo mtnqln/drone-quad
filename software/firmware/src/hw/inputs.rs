@@ -2,7 +2,10 @@ use super::*;
 use chip::interrupt;
 use core::cell::RefCell;
 use cortex_m::interrupt::{free, Mutex};
-use drivers::icm42688::Bus;
+use drivers::{
+    icm42688::Bus,
+    radio::{Protocol, Received},
+};
 const SPI: Block = Block(chip::SPI3::ptr().cast());
 const UART: Block = Block(chip::USART2::ptr().cast());
 const ADC1: Block = Block(chip::ADC1::ptr().cast());
@@ -24,10 +27,12 @@ pub(super) fn init() {
 fn setup_spi() {
     SPI.write(0, 1 << 9 | 1 << 8 | 1 << 6 | 1 << 3 | 1 << 2); // software NSS, master mode 0, /4
 }
-pub fn start_rx() {
+pub fn start_rx(protocol: Protocol) {
     alternate(PINS[8], RX_AF);
-    UART.write(8, BRR);
-    UART.write(12, 1 << 13 | 1 << 5 | 1 << 2);
+    let Uart { brr, cr1, cr2 } = uart(protocol);
+    UART.write(8, brr);
+    UART.write(16, cr2);
+    UART.write(12, cr1);
     // SAFETY: ring initialized, shared only under interrupt mask.
     unsafe { cortex_m::peripheral::NVIC::unmask(chip::Interrupt::USART2) }
 }
@@ -37,8 +42,8 @@ fn USART2() {
     let b = UART.read(4) as u8;
     free(|cs| RX.borrow(cs).borrow_mut().receive(status, b));
 }
-pub fn receive() -> Option<u8> {
-    free(|cs| RX.borrow(cs).borrow_mut().pop())
+pub fn receive() -> Option<Received> {
+    free(|cs| RX.borrow(cs).borrow_mut().take())
 }
 pub fn lost() -> u32 {
     free(|cs| RX.borrow(cs).borrow().lost)

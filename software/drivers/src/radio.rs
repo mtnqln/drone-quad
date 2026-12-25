@@ -1,4 +1,4 @@
-//! From i-BUS channels to the radio request of the flight kernel.
+//! From i-BUS or S-BUS channels to the radio request of the flight kernel.
 //!
 //! Signs follow the kernel axes (forward, left, up): roll right and nose down are positive,
 //! yaw to the left is positive.
@@ -7,7 +7,11 @@
 //! and looks fresh, so the age alone does not show the loss. The transmitter must send known
 //! failsafe values, and `Signature` recognises them. If the receiver repeats the last stick
 //! values instead, **nothing here can see it**: check it on the bench.
-use crate::ibus::{Decoder, CHANNELS};
+//! An S-BUS receiver can also say it with a flag. It is used, but never trusted to exist.
+use crate::{
+    ibus::{self, CHANNELS},
+    sbus,
+};
 use controle::guard::Request;
 
 /// Stick range of a FlySky transmitter in µs, with a small margin. Assumption.
@@ -15,6 +19,51 @@ const RANGE: [u16; 2] = [950, 2050];
 const LOW: u16 = 1000;
 const HIGH: u16 = 2000;
 const CENTRE: u16 = 1500;
+/// S-BUS has no checksum: a larger change of a used channel, in µs, needs a second frame that
+/// agrees. Choice: a switch always does, a normal stick move does not.
+const JUMP: u16 = 300;
+
+/// What the receiver sends. The number is the one kept in the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+pub enum Protocol {
+    Ibus = 0,
+    Sbus = 1,
+}
+
+impl Protocol {
+    pub fn from_raw(raw: u16) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Ibus),
+            1 => Some(Self::Sbus),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ibus => "ibus",
+            Self::Sbus => "sbus",
+        }
+    }
+}
+
+/// One byte from the serial port. i-BUS does not need `damaged`: it has a checksum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Received {
+    pub byte: u8,
+    /// Parity, stop bit, noise or overrun error.
+    pub damaged: bool,
+}
+
+impl From<u8> for Received {
+    fn from(byte: u8) -> Self {
+        Self {
+            byte,
+            damaged: false,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Axis {
@@ -77,6 +126,7 @@ impl Feel {
 
 #[derive(Clone, Copy)]
 pub struct Mapping {
+    pub protocol: Protocol,
     pub roll: Axis,
     pub pitch: Axis,
     pub yaw: Axis,
@@ -99,6 +149,7 @@ pub struct Mapping {
 impl Mapping {
     /// **Every value is an assumption**: nothing was measured on a transmitter.
     pub const ASSUMED: Self = Self {
+        protocol: Protocol::Ibus,
         roll: Axis {
             channel: 0,
             reversed: false,
@@ -130,6 +181,12 @@ impl Mapping {
     fn used(&self) -> [usize; 6] {
         let [roll, pitch, yaw] = [self.roll, self.pitch, self.yaw].map(|a| a.channel);
         [roll, pitch, yaw, self.throttle, self.arm, self.assist]
+    }
+
+    /// These channels are the ones that mean "link lost".
+    fn lost(&self, channels: &[u16; CHANNELS]) -> bool {
+        let f = &self.failsafe;
+        (f.low..=f.high).contains(&channels[f.channel])
     }
 
     fn valid(&self) -> bool {
@@ -165,6 +222,15 @@ pub enum Link {
     Failsafe,
 }
 
+enum Decoder {
+    Ibus(ibus::Decoder),
+    Sbus {
+        decoder: sbus::Decoder,
+        /// Channels of the frame before, used or not.
+        before: Option<[u16; CHANNELS]>,
+    },
+}
+
 pub struct Radio {
     decoder: Decoder,
     mapping: Mapping,
@@ -178,7 +244,13 @@ pub struct Radio {
 impl Radio {
     pub fn new(mapping: Mapping) -> Option<Self> {
         mapping.valid().then(|| Self {
-            decoder: Decoder::default(),
+            decoder: match mapping.protocol {
+                Protocol::Ibus => Decoder::Ibus(ibus::Decoder::default()),
+                Protocol::Sbus => Decoder::Sbus {
+                    decoder: sbus::Decoder::default(),
+                    before: None,
+                },
+            },
             mapping,
             last: None,
             switch_off: false,
@@ -187,16 +259,59 @@ impl Radio {
     }
 
     /// One byte from the receiver, with its time.
-    pub fn push(&mut self, byte: u8, now_us: u64) {
-        let Some(channels) = self.decoder.push(byte, now_us) else {
+    pub fn push(&mut self, received: impl Into<Received>, now_us: u64) {
+        let Received { byte, damaged } = received.into();
+        match &mut self.decoder {
+            Decoder::Ibus(decoder) => {
+                if let Some(channels) = decoder.push(byte, now_us) {
+                    self.accept(channels, now_us);
+                }
+            }
+            Decoder::Sbus { decoder, .. } => decoder.push(byte, damaged, now_us),
+        }
+    }
+
+    /// Call in every loop, when every received byte was pushed: a silence ends an S-BUS frame.
+    /// Does nothing for i-BUS.
+    pub fn quiet(&mut self, now_us: u64) {
+        let Decoder::Sbus { decoder, before } = &mut self.decoder else {
             return;
         };
+        let Some((frame, date_us)) = decoder.quiet(now_us) else {
+            return;
+        };
+        if frame.failsafe || self.mapping.lost(&frame.channels) {
+            *before = None;
+            self.fail();
+            return;
+        }
+        // Old channels are not news: the last request keeps ageing, as in a silence.
+        if frame.lost {
+            return;
+        }
+        let used = self.mapping.used();
+        let steady = before.replace(frame.channels).is_some_and(|b| {
+            used.iter()
+                .all(|&c| b[c].abs_diff(frame.channels[c]) <= JUMP)
+        });
+        if steady {
+            self.accept(frame.channels, date_us);
+        }
+    }
+
+    fn fail(&mut self) {
+        self.last = None;
+        self.switch_off = false;
+        self.link = Link::Failsafe;
+    }
+
+    /// The channels of a correct frame, and the time of its last byte.
+    #[inline(always)]
+    fn accept(&mut self, channels: [u16; CHANNELS], now_us: u64) {
         let m = &self.mapping;
         // Open human choice: a failsafe throttle with the switch off counts as a lost link.
-        if (m.failsafe.low..=m.failsafe.high).contains(&channels[m.failsafe.channel]) {
-            self.last = None;
-            self.switch_off = false;
-            self.link = Link::Failsafe;
+        if m.lost(&channels) {
+            self.fail();
             return;
         }
         let in_range = |c: &usize| (RANGE[0]..=RANGE[1]).contains(&channels[*c]);
@@ -268,6 +383,9 @@ impl Radio {
     }
 
     pub fn rejected_frames(&self) -> u32 {
-        self.decoder.rejected()
+        match &self.decoder {
+            Decoder::Ibus(decoder) => decoder.rejected(),
+            Decoder::Sbus { decoder, .. } => decoder.rejected(),
+        }
     }
 }

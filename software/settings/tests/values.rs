@@ -1,6 +1,6 @@
 mod common;
 use common::Rng;
-use drivers::radio::{Feel, Mapping, Radio};
+use drivers::radio::{Feel, Mapping, Protocol, Radio};
 use settings::{Error, Kind, Shown, Values, COUNT, TABLE};
 
 #[path = "../../firmware/src/board.rs"]
@@ -28,6 +28,7 @@ fn fields(m: Mapping) -> impl PartialEq + std::fmt::Debug {
         (
             [m.max_tilt, m.max_yaw_rate],
             m.feel.name(),
+            m.protocol,
             [m.deadband, m.switch_on, f.low, f.high],
         ),
     )
@@ -47,7 +48,8 @@ fn defaults_equal_the_drivers_and_the_board() {
 
 #[test]
 fn the_table_is_short_and_complete() {
-    const { assert!(COUNT <= 15) };
+    // 15 until issue 203 asked for the `radio` setting.
+    const { assert!(COUNT <= 16) };
     for (i, s) in TABLE.iter().enumerate() {
         assert_eq!(at(s.name), i, "name used twice");
         assert!(!s.unit.is_empty() && s.help.ends_with('.'));
@@ -70,6 +72,7 @@ fn every_limit_is_exact() {
             Kind::Rotation | Kind::Outputs => 24,
             Kind::Directions => 16,
             Kind::Feel => 3,
+            Kind::Radio => 2,
         };
         assert_eq!(accepted.len(), count, "{}", s.name);
         for v in accepted {
@@ -107,6 +110,27 @@ fn feel_is_calm_by_default_and_all_three_share_the_limits() {
         assert!(Radio::new(m).is_some());
     }
     assert_eq!(with(&[("feel", 3)]), Err(Error::Value(&TABLE[at("feel")])));
+}
+
+#[test]
+fn the_receiver_is_ibus_by_default() {
+    assert_eq!(Values::default().mapping().protocol, Protocol::Ibus);
+    for (raw, word, protocol) in [(0, "ibus", Protocol::Ibus), (1, "sbus", Protocol::Sbus)] {
+        let m = with(&[("radio", raw)]).unwrap().mapping();
+        assert_eq!(m.protocol, protocol);
+        assert_eq!(Shown(Kind::Radio, raw).to_string(), word);
+        // Nothing else changes: same limits, same failsafe values.
+        let same = Mapping {
+            protocol: Protocol::Ibus,
+            ..m
+        };
+        assert_eq!(fields(same), fields(Mapping::ASSUMED));
+        assert!(Radio::new(m).is_some());
+    }
+    assert_eq!(
+        with(&[("radio", 2)]),
+        Err(Error::Value(&TABLE[at("radio")]))
+    );
 }
 
 #[test]

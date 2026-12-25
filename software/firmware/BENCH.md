@@ -29,7 +29,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 |---|---|
 | Status | Possible now (USB + scope/reader; ESC disconnected) |
 | Danger | Wrong 5 V/GND wiring can burn the receiver (*not verified*). Keep battery unplugged. |
-| Steps | 1. Bind FS-i6X to FS-iA6B (`drivers/RADIO.md`). 2. Wire `i-BUS` to `PA3` (non-inverted, `115200` baud). 3. TX on, throttle down, CH5/CH6 off. 4. Move sticks and switches; check order and direction. |
+| Steps | 1. Bind FS-i6X to FS-iA6B (`drivers/RADIO.md`). 2. Wire `i-BUS` to `PA3` (non-inverted, `115200` baud). With a RadioLink AT9, follow `drivers/RADIO.md` section 6 instead. 3. TX on, throttle down, CH5/CH6 off. 4. Move sticks and switches; check order and direction. |
 | Expected | `Link::Good`, CH3 ≈ `1000 µs`; valid `950–2050 µs`, deadband `8 µs`; CH1 roll (`+` right), CH2 pitch (`+` nose down), CH3 throttle, CH4 yaw (`+` left, reversed), CH5/CH6 `≥ 1700 µs` = on (`drivers/src/radio.rs`, *not verified* on real TX). |
 | Stop | Unplug USB on heat or bad wiring. Fail if frames stay unreadable (`STATS` errors climb) or roles mismatch. |
 | Interface | `electronique.calcul.uart_recepteur`, `software.vol.radio` (if bus changes) |
@@ -41,7 +41,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 | Danger | No battery, no propellers. Skipping this can cause a flyaway later (`drivers/RADIO.md`). |
 | Steps | 1. With RX powered and TX on (`Link::Good`), switch **off** the TX. 2. Read CH3 pulse and `Link`. 3. Unplug `i-BUS` wire to test silence. 4. Power TX back on; confirm recovery. |
 | Expected | TX off sends CH3 `0–940 µs` → `Link::Failsafe` (`drivers/src/radio.rs`, *not verified*); `941–949 µs` = `OutOfRange`; silence triggers `0.5 s` timeout (`vol/src/guard.rs`; `software.yaml`). |
-| Stop | Unplug USB on heat. **Fail — do not fly** if RX holds last stick values or sends CH3 `≥ 941 µs`. |
+| Stop | Unplug USB on heat. **Fail — do not fly** if RX holds last stick values or sends CH3 `≥ 941 µs` (S-BUS: without the failsafe flag). |
 | Interface | `software.vol.timeout_failsafe_radio`, `software.vol.strategie_failsafe` (large only today) |
 
 ## 5. Arming

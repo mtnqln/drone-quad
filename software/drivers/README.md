@@ -8,6 +8,7 @@ No standard library, no allocation, no waiting, no `unsafe`. **Nothing was teste
 | File | Role |
 |---|---|
 | `ibus.rs` | reads the FlySky receiver byte by byte and finds the frames again after an error |
+| `sbus.rs` | reads S-BUS receivers such as RadioLink ([RADIO.md](RADIO.md#6-radiolink-at9-and-s-bus)) |
 | `radio.rs` | turns channels into the pilot request, detects the failsafe values |
 | `icm42688.rs` | starts, checks and reads the gyro and accelerometer |
 | `arming.rs` | decides if the motors may turn |
@@ -42,6 +43,7 @@ registers, with radio loss, failsafe frames, sensor faults and damaged bytes.
 - Sensor: TDK datasheet DS-000347 **rev 1.2**. The current one is 1.9: compare the registers.
   The AFSR setting comes from Betaflight and is not in rev 1.2.
 - i-BUS: Betaflight `rx/ibus.c`.
+- S-BUS: [sigrok wiki](https://sigrok.org/wiki/Protocol_decoder:Sbus_futaba) and [Bolder Flight README](https://github.com/bolderflight/sbus/blob/main/README.md). No Betaflight code.
 - DShot: brushlesswhoop.com, Betaflight `dshot.c`, Bluejay `DShot.asm` (inverted answer checksum).
 
 ## Confirm on the bench, without propellers

@@ -181,6 +181,8 @@ impl Reading {
         if movement == Lost {
             return if now.lost {
                 Ok(())
+            } else if now.good {
+                Err("Failsafe not seen: the receiver still sends stick values, so the board cannot see the loss. Set the failsafe of the transmitter and receiver.".into())
             } else {
                 Err("Failsafe not seen. Check the receiver settings.".into())
             };

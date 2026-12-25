@@ -52,6 +52,7 @@ impl<const F: u32> Flight<F> {
         rpm: Option<f32>,
         assist: Option<Request>,
     ) -> Output {
+        self.radio.quiet(now_us);
         let reading = self.imu.poll(bus, now_us);
         let tilt_ok = reading.is_ok_and(|s| accel_level(s.accel))
             && self.last_angles.is_none_or(angles_level);

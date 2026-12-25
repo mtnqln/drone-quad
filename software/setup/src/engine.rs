@@ -7,7 +7,8 @@ use settings::COUNT;
 
 const TOTAL_STEPS: usize = 7;
 
-const RADIO_SETTINGS: [&str; 9] = [
+const RADIO_SETTINGS: [&str; 10] = [
+    "radio",
     "roll",
     "pitch",
     "yaw",
@@ -18,6 +19,8 @@ const RADIO_SETTINGS: [&str; 9] = [
     "max_yaw_rate",
     "feel",
 ];
+
+const SBUS_LOSS: &str = "S-BUS: RadioLink receivers can hold the last stick values when the transmitter is off. Set the throttle failsafe (F/S) on the transmitter, save and restart the board, then type check here and turn the transmitter off. Without failsafe=1, do not fly.";
 
 const SWAP_ROLES: [&str; 6] = ["roll", "pitch", "yaw", "throttle", "arm", "assist"];
 
@@ -297,6 +300,9 @@ impl<B: Board> Session<B> {
                             let extra = match name {
                                 "max_tilt" => " (unit: 0.01 rad; 50 is about 29 deg)",
                                 "max_yaw_rate" => " (unit: 0.01 rad/s; 200 is about 115 deg/s)",
+                                "radio" => {
+                                    " (receiver signal: ibus for FlySky, sbus for RadioLink)"
+                                }
                                 "feel" => " (calm, normal or lively; same limits for all three)",
                                 _ => "",
                             };
@@ -309,8 +315,12 @@ impl<B: Board> Session<B> {
                         .to_string(),
                 );
                 body.push(
-                    "Check by hand: bind FlySky FS-i6X + FS-iA6B on i-BUS (PA3, 115200 baud) and verify stick order and directions on the bench (software/drivers/RADIO.md and BENCH.md, section 3)."
-                        .to_string(),
+                    if self.sbus() {
+                        "Check by hand: bind the RadioLink receiver and select its S-BUS output. The line must be inverted before PA3: read software/drivers/RADIO.md, section 6, before wiring. Then verify stick order and directions on the bench (BENCH.md, section 3)."
+                    } else {
+                        "Check by hand: bind FlySky FS-i6X + FS-iA6B on i-BUS (PA3, 115200 baud) and verify stick order and directions on the bench (software/drivers/RADIO.md and BENCH.md, section 3)."
+                    }
+                    .to_string(),
                 );
                 self.push_live_reasons(&mut body);
                 let (question, choices) = match sub {
@@ -325,7 +335,7 @@ impl<B: Board> Session<B> {
                         ],
                     ),
                     RadioMode::PickSetting => (
-                        "Which setting do you want to change? (roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, feel, or cancel)".to_string(),
+                        "Which setting do you want to change? (radio, roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, feel, or cancel)".to_string(),
                         vec!["cancel".into(), "quit".into()],
                     ),
                     RadioMode::PickFeel { details } => {
@@ -356,10 +366,18 @@ impl<B: Board> Session<B> {
                         if !details.details.is_empty() {
                             body.push(details.details.clone());
                         }
-                        (
-                            format!("Enter new value for {name} (or cancel):"),
-                            vec!["cancel".into(), "quit".into()],
-                        )
+                        if name == "radio" {
+                            (
+                                "Which signal does your receiver send, ibus (FlySky) or sbus (RadioLink)?"
+                                    .to_string(),
+                                vec!["ibus".into(), "sbus".into(), "cancel".into(), "quit".into()],
+                            )
+                        } else {
+                            (
+                                format!("Enter new value for {name} (or cancel):"),
+                                vec!["cancel".into(), "quit".into()],
+                            )
+                        }
                     }
                     RadioMode::Swap => (
                         "Enter two radio roles to swap channels, separated by a space (example: roll pitch), or cancel:".to_string(),
@@ -398,6 +416,9 @@ impl<B: Board> Session<B> {
                     "Normal sticks are 950 to 2050 us. When your transmitter turns off, the receiver must send a value inside failsafe_low..failsafe_high (default: channel 3 between 0 and 940 us). If the receiver holds the last stick values, the drone can fly away — do not fly."
                         .to_string(),
                 );
+                if self.sbus() {
+                    body.push(SBUS_LOSS.to_string());
+                }
                 body.push(
                     "Start with the transmitter on, arm off, throttle low and sticks centered. Type check for live failsafe. Edits apply after restart. For manual checks see BENCH.md section 4."
                         .to_string(),
@@ -815,7 +836,7 @@ impl<B: Board> Session<B> {
                 },
                 _ => {
                     self.warning = Some(
-                        "Unknown setting. Choose one of: roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, feel (or cancel)."
+                        "Unknown setting. Choose one of: radio, roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, feel (or cancel)."
                             .to_string(),
                     );
                     self.mode = Mode::Radio(RadioMode::PickSetting);
@@ -1488,6 +1509,12 @@ impl<B: Board> Session<B> {
         Some(format!("write {a} {next_a}, {b} {next_b}"))
     }
 
+    fn sbus(&self) -> bool {
+        self.list
+            .as_ref()
+            .is_some_and(|l| l.get("radio") == Some("sbus"))
+    }
+
     fn motor_dirs_reversed(&self) -> bool {
         self.motor_dirs_read
             .as_ref()
@@ -1521,6 +1548,9 @@ impl<B: Board> Session<B> {
             "- Failsafe with transmitter turned off (RADIO.md sections 4-5, BENCH.md section 4)"
                 .to_string(),
         );
+        if self.sbus() {
+            body.push(format!("- {SBUS_LOSS}"));
+        }
         body.push(
             "- Motor order and spin direction with firmware-DRONE-motor-test (BENCH.md section 6)"
                 .to_string(),

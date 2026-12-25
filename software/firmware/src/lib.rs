@@ -8,7 +8,10 @@ pub mod records;
 pub mod sectors;
 pub mod serial;
 pub mod setup;
-use drivers::icm42688::Sample;
+use drivers::{
+    icm42688::Sample,
+    radio::{Protocol, Received},
+};
 pub const PLL_M: u32 = board::HSE / 1_000_000;
 pub const PLL_N: u32 = 336;
 pub const PLL_Q: u32 = 7;
@@ -19,6 +22,33 @@ pub const PSC: u32 = APB1 * 2 / 1_000_000 - 1;
 pub const HZ: u32 = 8000;
 pub const PERIOD: u64 = 1_000_000 / HZ as u64;
 pub const BRR: u32 = (APB1 + 57600) / 115200;
+
+/// USART2 registers (RM0090, bits checked with `stm32f4` 0.16.0). The STM32F405 cannot invert the line.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Uart {
+    pub brr: u32,
+    pub cr1: u32,
+    pub cr2: u32,
+}
+
+pub const fn uart(protocol: Protocol) -> Uart {
+    // UE, RXNEIE, RE.
+    let on = 1 << 13 | 1 << 5 | 1 << 2;
+    match protocol {
+        // 8 data bits, no parity, 1 stop bit.
+        Protocol::Ibus => Uart {
+            brr: BRR,
+            cr1: on,
+            cr2: 0,
+        },
+        // M and PCE: 8 data bits and an even parity bit. STOP = 2 stop bits.
+        Protocol::Sbus => Uart {
+            brr: APB1 / 100_000,
+            cr1: on | 1 << 12 | 1 << 10,
+            cr2: 2 << 12,
+        },
+    }
+}
 pub const BIT: u16 = (CPU / 300_000) as u16;
 #[derive(Default)]
 pub struct Time {
@@ -63,6 +93,8 @@ impl Load {
 }
 pub struct Ring {
     bytes: [u8; 64],
+    /// One bit per place: this byte, or the one after it, was damaged or lost.
+    damaged: u64,
     head: usize,
     len: usize,
     pub lost: u32,
@@ -76,34 +108,48 @@ impl Ring {
     pub const fn new() -> Self {
         Self {
             bytes: [0; 64],
+            damaged: 0,
             head: 0,
             len: 0,
             lost: 0,
         }
     }
     pub fn push(&mut self, b: u8) {
+        self.store(b, false)
+    }
+    fn store(&mut self, b: u8, damaged: bool) {
         if self.len == 64 {
             self.lost = self.lost.saturating_add(1);
+            self.damaged |= 1 << ((self.head + 63) % 64);
             return;
         }
-        self.bytes[(self.head + self.len) % 64] = b;
+        let place = (self.head + self.len) % 64;
+        self.bytes[place] = b;
+        self.damaged = self.damaged & !(1 << place) | u64::from(damaged) << place;
         self.len += 1;
     }
-    /// One USART status and data pair. A damaged byte is kept: the frame checksum refuses
-    /// it, and the next frame stays aligned. The kernel handles a radio that stays silent.
+    /// One USART status and data pair. A damaged byte is kept and marked: the i-BUS checksum or
+    /// the S-BUS mark refuses the frame. The kernel handles a radio that stays silent.
     pub fn receive(&mut self, status: u32, b: u8) {
         if status & 15 != 0 {
             self.lost = self.lost.saturating_add(1);
         }
         if status & 32 != 0 {
-            self.push(b)
+            self.store(b, status & 15 != 0)
         }
     }
     pub fn pop(&mut self) -> Option<u8> {
+        self.take().map(|r| r.byte)
+    }
+    /// Same, with the mark.
+    pub fn take(&mut self) -> Option<Received> {
         if self.len == 0 {
             return None;
         }
-        let b = self.bytes[self.head];
+        let b = Received {
+            byte: self.bytes[self.head],
+            damaged: self.damaged >> self.head & 1 != 0,
+        };
         self.head = (self.head + 1) % 64;
         self.len -= 1;
         Some(b)
@@ -202,6 +248,19 @@ use drivers::{
     radio::Radio,
 };
 use setup::{Refusal, Setup};
+
+/// Reads at most one full queue.
+fn read_radio<B: Into<Received>>(radio: &mut Radio, now: u64, mut next: impl FnMut() -> Option<B>) {
+    for _ in 0..64 {
+        let Some(b) = next() else {
+            // Only an empty queue proves a silence.
+            radio.quiet(now);
+            return;
+        };
+        radio.push(b, now)
+    }
+}
+
 pub struct Controller {
     pub radio: Radio,
     setup: Setup,
@@ -236,11 +295,8 @@ impl Controller {
         self.kernel.battery()
     }
     /// Reads at most one full queue. A bad line cannot end the run.
-    pub fn read_radio(&mut self, now: u64, mut next: impl FnMut() -> Option<u8>) {
-        for _ in 0..64 {
-            let Some(b) = next() else { break };
-            self.radio.push(b, now)
-        }
+    pub fn read_radio<B: Into<Received>>(&mut self, now: u64, next: impl FnMut() -> Option<B>) {
+        read_radio(&mut self.radio, now, next)
     }
     /// Outer None requires recalibration. Inner None sends stop frames.
     pub fn step(&mut self, now: u64, s: Sample) -> Option<Option<[f32; 4]>> {
@@ -375,7 +431,7 @@ impl Supervisor {
             .map_or_else(BatteryStatus::default, Controller::battery)
     }
 
-    pub fn read_radio(&mut self, now: u64, next: impl FnMut() -> Option<u8>) {
+    pub fn read_radio<B: Into<Received>>(&mut self, now: u64, next: impl FnMut() -> Option<B>) {
         if let Some(fc) = &mut self.controller {
             fc.read_radio(now, next);
         } else {

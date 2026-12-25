@@ -133,3 +133,19 @@ pub fn line(word: u16) -> u32 {
 pub fn with_checksum(data: u16) -> u16 {
     data << 4 | (!(data ^ data >> 4 ^ data >> 8) & 15)
 }
+
+/// Independent sender: one bit after the other, lowest first. Channels in µs, the last ones centred.
+pub fn sbus_frame(channels: [u16; 14], flags: u8) -> [u8; 25] {
+    let mut f = [0; 25];
+    f[0] = 0x0f;
+    f[23] = flags;
+    for i in 0..16 {
+        let us = f64::from(*channels.get(i).unwrap_or(&1500));
+        let raw = ((us - 1000.) * 1.6 + 192.).round() as u16;
+        for bit in 0..11 {
+            let at = 11 * i + bit;
+            f[1 + at / 8] |= ((raw >> bit & 1) as u8) << (at % 8);
+        }
+    }
+    f
+}
