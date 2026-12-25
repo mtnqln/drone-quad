@@ -27,7 +27,8 @@ With the motors stopped, this failure does not lock the kernel.
   tilt, ±1 rad/s in yaw and 0.15 to 0.75 for the throttle.
   An AI throttle that stays the same for more than 0.2 s cannot stay below the pilot's: see [Frozen AI](#frozen-ai).
 - A lost, future, invalid radio, outside throttle [0, 1] or older than 500 ms
-  triggers a simulated descent at the profile throttle, then the cut after 3 s.
+  triggers a descent. The fixed reference cuts after 3 s. The firmware and the simulator
+  select [`with_soft_descent`](../simu/descent.md): slower, motors off once on the ground, after 10 s at most.
   If the pilot throttle never passed 0.05 since arming, the motors are cut at once.
 - While running, an invalid IMU, an overrun of 35 rad/s or 160 m/s²
   per axis or 50 ms of identical gyro cause an immediate stop.
@@ -181,3 +182,16 @@ For a host comparison run `cargo run --offline --release -p controle
 Redirect stdout to a different file for each revision and use cmp.
 Use the same example on both revisions. The recorded IMU samples are
 sparse and replayed consecutively. Random inputs cover 128 seeds per drone.
+
+### Issue 186 — estimated Cortex-M4F cycles per tick
+
+Same tools above, before at `c186c4c` and after with both branches linked.
+These are static longest path estimates for the probe, including the
+optional descent logic. They do not measure hardware or a particular flight.
+
+| Probe | Between updates | Full update | Mean | Worst on time | Worst with 20 missed slots |
+|---|---:|---:|---:|---:|---:|
+| Before | 1528 | 3629 | 1633.05 | 4706 | 6974 |
+| After | 1698 | 3811 | 1803.65 | 4888 | 7153 |
+
+The extra 170 to 182 cycles are the 50 ms step of the descent: only without radio, 20 times per second.

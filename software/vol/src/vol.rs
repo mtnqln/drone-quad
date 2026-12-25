@@ -117,6 +117,11 @@ impl<const F: u32> Vol<F> {
             safety: Safety::default(),
         })
     }
+    /// Slows the fall after a radio loss instead of a fixed throttle. Select before arming.
+    pub fn with_soft_descent(mut self) -> Self {
+        self.garde.descent = Some(Default::default());
+        self
+    }
     pub fn set_battery(&mut self, limits: BatteryLimits) -> Option<()> {
         self.battery.configure(limits)
     }

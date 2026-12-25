@@ -1,5 +1,7 @@
 # Software status
 
+**Softer descent after a radio loss (issue 186), both drones** — [Slower at the ground](simu/descent.md) in all 340 simulated cases, for example 4.4 m/s instead of 7.0 from 5 m. Motors off on the ground at any tilt, after 10 s at most. A loss during a full throttle climb still rises over 1 m. Simulation only.
+
 **Done** — Rust simulation and replay and filtering bench for both
 drones. The Rust kernel in f32 filters the gyro and estimates attitude.
 Descent throttle by profile, coupled integration, widened motor speed tracking and bounded delay.

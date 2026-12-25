@@ -1,0 +1,53 @@
+//! Slows the fall after a radio loss, from the accelerometer alone. No speed or height estimate.
+//! Uses the length of the mean acceleration: on the ground it is one g at any tilt.
+
+/// The motors stop here whatever the sensor says, in us. From 20 m the ground comes in about 4 s.
+const LONGEST: u32 = 10_000_000;
+
+#[derive(Default)]
+pub(crate) struct Descent {
+    elapsed: u32,
+    sum: [f32; 3],
+    throttle: f32,
+    supported: u32,
+    pub full_stick: bool,
+}
+
+impl Descent {
+    pub fn step(&mut self, accel: [f32; 3], dt: u32, age: u32, base: f32) -> Option<f32> {
+        if age == 0 {
+            self.throttle = if self.full_stick { base * 0.15 } else { base };
+        }
+        for (sum, a) in self.sum.iter_mut().zip(accel) {
+            *sum += a * dt as f32;
+        }
+        self.elapsed += dt;
+        if self.elapsed >= 50_000 {
+            let [x, y, z] = self.sum.map(|v| v / self.elapsed as f32);
+            // Length by two Newton steps from one g: within 0.01 between 6 and 14 m/s².
+            let square = x * x + y * y + z * z;
+            let near = 0.5 * (9.81 + square / 9.81);
+            let force = 0.5 * (near + square / near);
+            let window = self.elapsed;
+            self.elapsed = 0;
+            self.sum = [0.; 3];
+            // Strong thrust at entry can leave substantial upward momentum.
+            if self.full_stick && age < 700_000 {
+                self.throttle = base * 0.15;
+            } else if age >= 250_000 {
+                let change = ((8.35 - force) * 0.018).clamp(-0.09, 0.06);
+                self.throttle = (self.throttle + change).clamp(base, 0.65_f32.max(base));
+            }
+            // Test for support by unloading the motors. Terminal descent
+            // also reads one g, but responds to the reduction in thrust.
+            if age >= 2_600_000 && (force - 9.81).abs() < 0.5 {
+                self.supported += window;
+                self.throttle = base * 0.4;
+            } else {
+                self.supported = 0;
+            }
+        }
+        let landed = age >= 3_000_000 && self.supported >= 300_000;
+        (!landed && age < LONGEST).then_some(self.throttle)
+    }
+}

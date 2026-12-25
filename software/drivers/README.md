@@ -31,7 +31,7 @@ registers, with radio loss, failsafe frames, sensor faults and damaged bytes.
   1 s of good radio, the assist switch off and an idle kernel. The kernel also refuses a large tilt. After a refusal or a fault, the switch must go back to off.
   Switch off stops the motors at once, even in flight, and even if another used channel is out of range.
   Open human choice: with a failsafe throttle, switch off is ignored and the link counts as lost.
-- **Flight kernel:** handles a radio loss in flight (descent, then cut after 3 s).
+- **Flight kernel:** handles a radio loss in flight (slowed descent, motors off after landing, after 10 s at most).
   Before the throttle was raised for the first time, it cuts at once.
   The gate does not interfere, but it keeps the motors stopped after the cut.
 - **Sensor:** a bad reading repeats the last good sample for 2.5 ms at most, then becomes a fault.

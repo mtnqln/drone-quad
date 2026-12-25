@@ -212,7 +212,7 @@ pub struct Controller {
 impl Controller {
     pub fn new(angles: [f32; 3], setup: Setup) -> Option<Self> {
         let profil: Profil = profile::profil(angles);
-        let mut kernel = Vol::initialiser(profil)?;
+        let mut kernel = Vol::initialiser(profil)?.with_soft_descent();
         kernel.set_battery(profile::BATTERY)?;
         Some(Self {
             kernel,
