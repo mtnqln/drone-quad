@@ -5,12 +5,18 @@
 //! has not been opened to read the MCU/crystal markings or trace any pad. Check every pad
 //! unpowered with a multimeter before flashing `--features motors`.
 //!
+//! **Motor output selection (`ACTIVE_MOTORS`):** on Naze32 boards, motor order and pads depend
+//! on the original firmware settings. Standard quad uses `PWM1..PWM4` (`PA8, PA11, PB6, PB7`,
+//! indices `[0, 1, 2, 3]`). When `SERVO_TILT` was enabled on the original board, `PWM1`/`PWM2`
+//! (`PA8`/`PA11`) drive gimbal servos and the four ESCs sit on `PWM3..PWM6` (`PB6, PB7, PB8, PB9`,
+//! indices `[2, 3, 4, 5]`). Change only [`ACTIVE_MOTORS`] to select any four of the six outputs.
+//!
 //! Published hardware sources (zero GPL firmware code):
 //! - Naze32 Rev5 hardware notes: <https://juju.nz/michaelh/note/naze32/>
 //! - OpenNaze Rev6 open-hardware schematic: <https://github.com/jaygreco/OpenNaze> (`Naze32.sch`)
 //! - Naze32 Rev6 hardware guide: <https://www.dronetrest.com/t/naze-32-revision-6-flight-controller-guide/1605>
 //! - Naze32 Rev6 pinout & Arduino hardware notes: <https://karooza.net/programming-naze32-with-arduino/>
-//! - ST DS5319 (STM32F103x8/xB LQFP48 Table 5), ST RM0008 (AFIO, TIM1/2/4, I2C2, USART1/2), ST AN2606 Table 4
+//! - ST DS5319 (STM32F103x8/xB LQFP48 Table 5), ST RM0008 (AFIO, TIM1/2/3/4, I2C2, USART1/2), ST AN2606 Table 4
 //! - InvenSense RM-MPU-6000A-00 rev 4.2 / RM-MPU-6500A-00 rev 2.1 (I2C address AD0=0)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,34 +39,186 @@ impl Pin {
     }
 }
 
-/// Motor 1 (PWM1): PA8 = TIM1_CH1 (default AF, TIM1_REMAP = 00).
+/// Hardware mapping of one Naze32 PWM output pad to its STM32F103 timer and channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MotorOutput {
+    pub pin: Pin,
+    /// Timer number: `1` (TIM1) or `4` (TIM4).
+    pub timer: u8,
+    /// 1-based timer channel (`1..=4`).
+    pub channel: u8,
+}
+
+/// PWM-mode-2 register masks derived for one timer from a 4-of-6 motor selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimerMask {
+    pub used: bool,
+    pub ccmr1: u32,
+    pub ccmr2: u32,
+    pub ccer: u32,
+}
+
+/// Motor output 1 (PWM1): PA8 = TIM1_CH1 (default AF, TIM1_REMAP = 00).
 /// Sources: OpenNaze `Naze32.sch` (`PWM1 -> T1C1`, LQFP48 pad 29), ST DS5319 Table 5. Not verified.
 pub const MOTOR_1: Pin = Pin::new(Port::A, 8);
 
-/// Motor 2 (PWM2): PA11 = TIM1_CH4 (default AF, TIM1_REMAP = 00).
+/// Motor output 2 (PWM2): PA11 = TIM1_CH4 (default AF, TIM1_REMAP = 00).
 /// Sources: OpenNaze `Naze32.sch` (`PWM2 -> T1C4`, LQFP48 pad 32), ST DS5319 Table 5. Not verified.
 pub const MOTOR_2: Pin = Pin::new(Port::A, 11);
 
-/// Motor 3 (PWM3): PB6 = TIM4_CH1 (default AF, TIM4_REMAP = 0).
+/// Motor output 3 (PWM3): PB6 = TIM4_CH1 (default AF, TIM4_REMAP = 0).
 /// Sources: `juju.nz/michaelh/note/naze32/` (pin 42 -> PWM3), OpenNaze `Naze32.sch` (`PWM3 -> T4C1`),
 /// ST DS5319 Table 5. Not verified.
 pub const MOTOR_3: Pin = Pin::new(Port::B, 6);
 
-/// Motor 4 (PWM4): PB7 = TIM4_CH2 (default AF, TIM4_REMAP = 0).
+/// Motor output 4 (PWM4): PB7 = TIM4_CH2 (default AF, TIM4_REMAP = 0).
 /// Sources: `juju.nz/michaelh/note/naze32/` (pin 43 -> PWM4), OpenNaze `Naze32.sch` (`PWM4 -> T4C2`),
 /// ST DS5319 Table 5. Not verified.
 pub const MOTOR_4: Pin = Pin::new(Port::B, 7);
 
-/// Unused hex/servo output 5 (PWM5): PB8 = TIM4_CH3. Held LOW from boot.
+/// Motor/servo output 5 (PWM5): PB8 = TIM4_CH3 (used as ESC output when `SERVO_TILT` is on).
 /// Sources: OpenNaze `Naze32.sch` (`PWM5 -> T4C3`, LQFP48 pad 45), ST DS5319 Table 5. Not verified.
 pub const MOTOR_5: Pin = Pin::new(Port::B, 8);
 
-/// Unused hex/servo output 6 (PWM6): PB9 = TIM4_CH4. Held LOW from boot.
+/// Motor/servo output 6 (PWM6): PB9 = TIM4_CH4 (used as ESC output when `SERVO_TILT` is on).
 /// Sources: OpenNaze `Naze32.sch` (`PWM6 -> T4C4`, LQFP48 pad 46), ST DS5319 Table 5. Not verified.
 pub const MOTOR_6: Pin = Pin::new(Port::B, 9);
 
-/// Active quadcopter OneShot125 motor outputs (M1..M4 order). Not verified.
-pub const MOTOR_PINS: [Pin; 4] = [MOTOR_1, MOTOR_2, MOTOR_3, MOTOR_4];
+/// All six Naze32 PWM outputs (`PWM1..PWM6`) with their STM32F103 timer/channel assignments.
+/// All six pads are driven LOW from the first entry instructions; unused outputs stay LOW. Not verified.
+pub const MOTOR_OUTPUTS: [MotorOutput; 6] = [
+    MotorOutput {
+        pin: MOTOR_1,
+        timer: 1,
+        channel: 1,
+    },
+    MotorOutput {
+        pin: MOTOR_2,
+        timer: 1,
+        channel: 4,
+    },
+    MotorOutput {
+        pin: MOTOR_3,
+        timer: 4,
+        channel: 1,
+    },
+    MotorOutput {
+        pin: MOTOR_4,
+        timer: 4,
+        channel: 2,
+    },
+    MotorOutput {
+        pin: MOTOR_5,
+        timer: 4,
+        channel: 3,
+    },
+    MotorOutput {
+        pin: MOTOR_6,
+        timer: 4,
+        channel: 4,
+    },
+];
+
+/// Single constant selecting four motor outputs out of the six (`0..6` indexing `MOTOR_OUTPUTS`)
+/// in kernel `M1..M4` order:
+/// - Standard Naze32 quad: `[0, 1, 2, 3]` -> `PA8, PA11, PB6, PB7` (`TIM1_CH1/4`, `TIM4_CH1/2`).
+/// - With `SERVO_TILT` on original board: `[2, 3, 4, 5]` -> `PB6, PB7, PB8, PB9` (`TIM4_CH1..4`).
+/// Not verified on the Crossfire board.
+pub const ACTIVE_MOTORS: [usize; 4] = [0, 1, 2, 3];
+
+/// Validates that a 4-of-6 motor output selection has indices `< 6` and no duplicates.
+pub const fn motor_selection_ok(sel: [usize; 4]) -> bool {
+    let mut i = 0;
+    while i < 4 {
+        if sel[i] >= MOTOR_OUTPUTS.len() {
+            return false;
+        }
+        let mut j = 0;
+        while j < i {
+            if sel[i] == sel[j] {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Resolves a 4-of-6 motor selection into its four `MotorOutput` descriptors.
+pub const fn active_outputs(sel: [usize; 4]) -> [MotorOutput; 4] {
+    [
+        MOTOR_OUTPUTS[sel[0]],
+        MOTOR_OUTPUTS[sel[1]],
+        MOTOR_OUTPUTS[sel[2]],
+        MOTOR_OUTPUTS[sel[3]],
+    ]
+}
+
+/// Resolves a 4-of-6 motor selection into its four GPIO pins.
+pub const fn motor_pins(sel: [usize; 4]) -> [Pin; 4] {
+    let out = active_outputs(sel);
+    [out[0].pin, out[1].pin, out[2].pin, out[3].pin]
+}
+
+/// Computes PWM-mode-2 + preload `CCMR1`, `CCMR2`, and active-high `CCER` masks for `timer`
+/// (`1` = TIM1, `4` = TIM4) from a 4-of-6 motor selection.
+pub const fn timer_masks(sel: [usize; 4], timer: u8) -> TimerMask {
+    let mut used = false;
+    let mut ccmr1 = 0u32;
+    let mut ccmr2 = 0u32;
+    let mut ccer = 0u32;
+    let mut i = 0;
+    while i < 4 {
+        let out = MOTOR_OUTPUTS[sel[i]];
+        if out.timer == timer {
+            used = true;
+            match out.channel {
+                1 => {
+                    ccmr1 |= 0x0078;
+                    ccer |= 0x0001;
+                }
+                2 => {
+                    ccmr1 |= 0x7800;
+                    ccer |= 0x0010;
+                }
+                3 => {
+                    ccmr2 |= 0x0078;
+                    ccer |= 0x0100;
+                }
+                4 => {
+                    ccmr2 |= 0x7800;
+                    ccer |= 0x1000;
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    TimerMask {
+        used,
+        ccmr1,
+        ccmr2,
+        ccer,
+    }
+}
+
+/// `CCR1..CCR4` byte offset on STM32F103 TIM1/TIM4 (ST RM0008 §14.4.13–16, §15.4.13–16).
+pub const fn ccr_offset(channel: u8) -> usize {
+    match channel {
+        1 => 0x34,
+        2 => 0x38,
+        3 => 0x3c,
+        4 => 0x40,
+        _ => 0x34,
+    }
+}
+
+/// Active quadcopter OneShot125 motor outputs derived from [`ACTIVE_MOTORS`]. Not verified.
+pub const ACTIVE_MOTOR_OUTPUTS: [MotorOutput; 4] = active_outputs(ACTIVE_MOTORS);
+
+/// Active quadcopter OneShot125 motor pins derived from [`ACTIVE_MOTORS`]. Not verified.
+pub const MOTOR_PINS: [Pin; 4] = motor_pins(ACTIVE_MOTORS);
 
 /// All six Naze32 PWM motor outputs held LOW from the first instructions of the default image.
 /// Sources: OpenNaze `Naze32.sch` (`JP1` PWM1..PWM6), `juju.nz/michaelh/note/naze32/`. Not verified.
@@ -131,7 +289,11 @@ pub const LED_ALT: Pin = Pin::new(Port::B, 3);
 /// Source: ST RM0008 §15. Not verified.
 pub const CLOCK_TIMER: u8 = 2;
 
-/// OneShot125 motor timers: TIM1 (PA8 CH1, PA11 CH4) and TIM4 (PB6 CH1, PB7 CH2).
+/// Periodic `LOOP_HZ` fast-loop timer (internal update IRQ, no GPIO pins).
+/// Source: ST RM0008 §15. Not verified.
+pub const FAST_LOOP_TIMER: u8 = 3;
+
+/// OneShot125 motor timers: TIM1 (`PA8` CH1, `PA11` CH4) and TIM4 (`PB6..PB9` CH1..CH4).
 /// Sources: OpenNaze `Naze32.sch`, ST RM0008 §14–15. Not verified.
 pub const MOTOR_TIMERS: [u8; 2] = [1, 4];
 
@@ -201,7 +363,8 @@ pub const fn no_motor_pin_overlap() -> bool {
 }
 
 /// Checks that every pin exists on STM32F103C8/CB LQFP48, no two pins collide,
-/// no non-motor pin overlaps a possible motor pin, and clock/motor timers are distinct.
+/// no non-motor pin overlaps a possible motor pin, `ACTIVE_MOTORS` selects 4 distinct outputs,
+/// and clock, fast-loop, and motor timers are all distinct.
 pub const fn resources_ok() -> bool {
     let mut i = 0;
     while i < ALL_PINS.len() {
@@ -224,9 +387,13 @@ pub const fn resources_ok() -> bool {
         i += 1;
     }
     no_motor_pin_overlap()
+        && motor_selection_ok(ACTIVE_MOTORS)
         && MOTOR_TIMERS[0] != MOTOR_TIMERS[1]
         && CLOCK_TIMER != MOTOR_TIMERS[0]
         && CLOCK_TIMER != MOTOR_TIMERS[1]
+        && FAST_LOOP_TIMER != CLOCK_TIMER
+        && FAST_LOOP_TIMER != MOTOR_TIMERS[0]
+        && FAST_LOOP_TIMER != MOTOR_TIMERS[1]
 }
 
 const _: () = assert!(resources_ok());

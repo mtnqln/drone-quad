@@ -1,8 +1,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Pure, hardware-independent STM32F103 board logic (HSE crystal detection, clock/register math,
-//! 16-bit timer wrap, serial RX ring, S-BUS input, integer rest check, load stats, and
-//! ground/flight fault supervisor). Tested on PC.
+//! Pure, hardware-independent STM32F103 board logic (HSE crystal detection, configurable loop-rate
+//! budgets for 1000/2000/4000 Hz, I2C bus-time bounds, OneShot125 skip/bounded-stop guard, DWT
+//! phase cycle tracking, NVIC interrupt priorities, fast/slow mailbox, S-BUS input, integer rest
+//! check, load stats, and ground/flight fault supervisor). Tested on PC.
 
 pub mod kernel;
 pub mod pins;
@@ -10,12 +11,16 @@ pub mod sbus_in;
 
 use drivers::{
     icm42688::Rotation,
-    mpu6xxx::{Config as ImuConfig, Fault as ImuFault, I2cBus, Mpu6xxx, Sample as ImuSample},
-    oneshot125::{Timing as MotorTiming, MAX_COMMAND},
+    mpu6xxx::{
+        Config as ImuConfig, Fault as ImuFault, I2cBus, Mpu6xxx, Sample as ImuSample,
+        ACCEL_HZ as IMU_ACCEL_HZ, GYRO_ODR_US, I2C_ACCEL_BYTES, I2C_ACCEL_STATUS_BYTES,
+        I2C_GYRO_BYTES,
+    },
+    oneshot125::{Timing as MotorTiming, MAX_COMMAND, MAX_US as ONESHOT_MAX_US},
 };
 use kernel::{
-    Command, Kernel, Output, Sample, Settings, FLAG_ACCEL_OK, FLAG_FAULT, FLAG_FRESH, FLAG_GYRO_OK,
-    FLAG_IMU_FAULT, FLAG_MISSED_SLOT,
+    Command, Kernel, Output, Sample, Settings, SlowInput, SlowOutput, FLAG_ACCEL_FRESH,
+    FLAG_ACCEL_OK, FLAG_FAULT, FLAG_FRESH, FLAG_GYRO_OK, FLAG_IMU_FAULT, FLAG_MISSED_SLOT,
 };
 use sbus_in::SbusInput;
 
@@ -85,18 +90,151 @@ pub const fn select_hse(hsi_ticks: u32, hse_ticks: u32) -> Option<HseClock> {
     }
 }
 
-/// Main flight loop rate: 1 kHz (1000 µs slot).
+/// Main fast flight loop rate: changeable to `1000`, `2000`, or `4000` Hz.
+/// Kept at `1000` Hz by default until the issue 210 integer kernel is ready; all slot,
+/// I2C, rest, slow-part, and watchdog budgets are computed from it and checked at compile time.
 pub const LOOP_HZ: u32 = 1000;
-pub const PERIOD_US: u64 = 1_000_000 / LOOP_HZ as u64;
+/// Lower-priority slow kernel & accelerometer cadence (500 Hz).
+pub const SLOW_HZ: u32 = IMU_ACCEL_HZ;
+
+/// I2C2 Fast Mode clock (STM32F103 max spec per ST DS5319 §5.3.16 / RM0008 §26.6).
+pub const I2C_CLOCK_HZ: u32 = 400_000;
+/// Conservative START + ReSTART + STOP + IRQ latency margin per I2C register read (µs, estimate).
+pub const I2C_OVERHEAD_US: u64 = 10;
+/// Minimum CPU headroom required inside a slot for S-BUS + fast kernel + OneShot125 setup (µs, estimate).
+pub const MIN_FAST_CPU_US: u64 = 50;
+/// Optional 9-clock open-drain I2C stuck-bus recovery duration (µs).
+pub const I2C_RECOVER_US: u64 = 105;
+/// Busy-wait cap for I2C2 STOP/BUSY release (µs).
+pub const I2C_BUSY_WAIT_US: u64 = 30;
+
+/// Exact ceiling wire time (µs) for an I2C register read of `len` bytes at 400 kHz:
+/// `ADDR_W` + `REG` + `ADDR_R` + `len` bytes = `(3 + len) * 9` SCL clocks.
+pub const fn i2c_read_wire_us(len: usize) -> u64 {
+    let clocks = 9 * (3 + len as u64);
+    (clocks * 1_000_000 + I2C_CLOCK_HZ as u64 - 1) / I2C_CLOCK_HZ as u64
+}
+
+/// 6-byte gyro-only wire time (`GYRO_XOUT_H`, `0x43..=0x48`): 81 SCL clocks = 202.5 µs (203 ceil).
+pub const I2C_GYRO_WIRE_US: u64 = i2c_read_wire_us(I2C_GYRO_BYTES);
+/// 6-byte accelerometer-only wire time (`ACCEL_XOUT_H`, `0x3B..=0x40`): 81 SCL clocks = 202.5 µs.
+pub const I2C_ACCEL_WIRE_US: u64 = i2c_read_wire_us(I2C_ACCEL_BYTES);
+/// 7-byte `INT_STATUS` + accelerometer wire time (`0x3A..=0x40`): 90 SCL clocks = 225.0 µs.
+pub const I2C_ACCEL_STATUS_WIRE_US: u64 = i2c_read_wire_us(I2C_ACCEL_STATUS_BYTES);
+/// Estimated real bus time including START/ReSTART/STOP and IRQ overhead (µs, estimate).
+pub const I2C_GYRO_EST_US: u64 = I2C_GYRO_WIRE_US + I2C_OVERHEAD_US;
+pub const I2C_ACCEL_STATUS_EST_US: u64 = I2C_ACCEL_STATUS_WIRE_US + I2C_OVERHEAD_US;
+
+/// Complete timing and watchdog budget derived from `loop_hz` (`1000`, `2000`, or `4000` Hz).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoopBudget {
+    pub loop_hz: u32,
+    pub period_us: u64,
+    pub period_cycles: u32,
+    pub max_gap_us: u64,
+    pub rest_samples: u32,
+    pub slow_div: u16,
+    pub tim3_psc: u16,
+    pub tim3_arr: u16,
+    pub i2c_transfer_budget_us: u64,
+    pub i2c_slot_budget_us: u64,
+    pub gyro_slot_headroom_us: u64,
+    pub accel_slot_headroom_us: u64,
+    pub iwdg_run_pr: u32,
+    pub iwdg_run_rlr: u32,
+    /// True if a 6-byte gyro read at 400 kHz leaves at least `MIN_FAST_CPU_US`.
+    pub gyro_fits_i2c_400khz: bool,
+    /// True if gyro (every slot), 500 Hz accel, `MIN_FAST_CPU_US`, and a 250 µs OneShot125 pulse
+    /// all fit inside `period_us` on 400 kHz I2C2.
+    pub full_loop_fits_i2c_400khz: bool,
+}
+
+impl LoopBudget {
+    /// Worst-case (shortest) IWDG reset time in µs at maximum 60 kHz LSI (ST DS5319 §5.3.9).
+    pub const fn min_iwdg_us(&self) -> u64 {
+        let prescaler = 4u64 << self.iwdg_run_pr;
+        (self.iwdg_run_rlr as u64 + 1) * prescaler * 1000 / 60
+    }
+}
+
+/// Computes every board timing, I2C, slow-loop, and watchdog budget from `loop_hz`.
+/// Supports `1000`, `2000`, and `4000` Hz; returns `None` for any other rate.
+pub const fn budget_for(loop_hz: u32) -> Option<LoopBudget> {
+    match loop_hz {
+        1000 | 2000 | 4000 => {}
+        _ => return None,
+    }
+    let period_us = 1_000_000 / loop_hz as u64;
+    let period_cycles = SYSCLK_HZ / loop_hz;
+    let max_gap_us = period_us + drivers::mpu6xxx::MAX_AGE_US;
+    // 100 ms still rest window regardless of loop rate.
+    let rest_samples = loop_hz / 10;
+    let slow_div = (loop_hz / SLOW_HZ) as u16;
+    let tim3_psc = (TIM_APB1_HZ / 1_000_000 - 1) as u16;
+    let tim3_arr = (period_us - 1) as u16;
+
+    let gyro_slot_headroom_us = period_us.saturating_sub(I2C_GYRO_EST_US);
+    let accel_slot_headroom_us = period_us.saturating_sub(I2C_GYRO_EST_US + I2C_ACCEL_STATUS_EST_US);
+    let gyro_fits_i2c_400khz = gyro_slot_headroom_us >= MIN_FAST_CPU_US;
+    let full_loop_fits_i2c_400khz = accel_slot_headroom_us >= MIN_FAST_CPU_US
+        && period_us > ONESHOT_MAX_US as u64;
+
+    // Per-slot I2C transfer ceiling: leave at least MIN_FAST_CPU_US for fast loop, capped at 600 µs.
+    let max_i2c = period_us.saturating_sub(MIN_FAST_CPU_US);
+    let i2c_transfer_budget_us = if max_i2c > 600 { 600 } else { max_i2c };
+    let i2c_slot_budget_us = if i2c_transfer_budget_us + I2C_RECOVER_US < period_us {
+        i2c_transfer_budget_us + I2C_RECOVER_US
+    } else {
+        i2c_transfer_budget_us
+    };
+
+    // IWDG PR=0 (/4, 7.5–15 kHz over 30–60 kHz LSI): survive max_gap_us + period_us + 2 ms margin
+    // even at worst-case 60 kHz LSI.
+    let iwdg_run_pr = 0;
+    let min_needed_us = max_gap_us + period_us + 2_000;
+    let iwdg_run_rlr = ((min_needed_us * 60 + 3999) / 4000) as u32;
+
+    Some(LoopBudget {
+        loop_hz,
+        period_us,
+        period_cycles,
+        max_gap_us,
+        rest_samples,
+        slow_div,
+        tim3_psc,
+        tim3_arr,
+        i2c_transfer_budget_us,
+        i2c_slot_budget_us,
+        gyro_slot_headroom_us,
+        accel_slot_headroom_us,
+        iwdg_run_pr,
+        iwdg_run_rlr,
+        gyro_fits_i2c_400khz,
+        full_loop_fits_i2c_400khz,
+    })
+}
+
+/// Active compile-time budget for [`LOOP_HZ`].
+pub const BUDGET: LoopBudget = match budget_for(LOOP_HZ) {
+    Some(b) => b,
+    None => panic!("LOOP_HZ must be 1000, 2000, or 4000"),
+};
+
+pub const PERIOD_US: u64 = BUDGET.period_us;
 /// Maximum allowed gap in flight before stopping motors (matches F405 `PERIOD + MAX_AGE_US`).
-pub const MAX_GAP_US: u64 = PERIOD_US + drivers::mpu6xxx::MAX_AGE_US;
+pub const MAX_GAP_US: u64 = BUDGET.max_gap_us;
 /// Throttle threshold (5% of 1000) above which flight fault rules apply, matching F405 (0.05).
 pub const FLIGHT_THROTTLE: u16 = 50;
-/// Still, near-level samples required before flight (100 ms at 1 kHz, same wall time as F405).
-pub const REST_SAMPLES: u32 = 100;
+/// Still, near-level samples required before flight (100 ms wall time at `LOOP_HZ`).
+pub const REST_SAMPLES: u32 = BUDGET.rest_samples;
+/// Number of fast loops per 500 Hz slow-part tick.
+pub const SLOW_DIV: u16 = BUDGET.slow_div;
 
 /// TIM2 prescaler: 72 MHz / (71 + 1) = 1 MHz (1 µs/tick).
 pub const TIM2_PSC: u16 = (TIM_APB1_HZ / 1_000_000 - 1) as u16;
+/// TIM3 prescaler and auto-reload for the `LOOP_HZ` fast-loop timer interrupt.
+pub const TIM3_PSC: u16 = BUDGET.tim3_psc;
+pub const TIM3_ARR: u16 = BUDGET.tim3_arr;
 /// TIM1 (APB2 72 MHz) and TIM4 (APB1×2 72 MHz) prescaler: /2 = 36 MHz for OneShot125
 /// (125 µs = 4500 ticks, 250 µs = 9000 ticks).
 pub const MOTOR_TIM_PSC: u16 = 1;
@@ -112,16 +250,11 @@ pub const USART2_SBUS_CR2: u32 = 2 << 12;
 /// I2C2 Fast Mode (400 kHz) on APB1 = 36 MHz (ST RM0008 §26.6):
 /// FREQ = 36 MHz, CCR = 36M / (3 * 400k) = 30 with F/S=1 (bit 15), DUTY=0 (1:2), TRISE = 11.
 pub const I2C2_FREQ_MHZ: u32 = APB1_HZ / 1_000_000;
-pub const I2C2_CCR_400KHZ: u32 = (1 << 15) | (APB1_HZ / (3 * 400_000));
+pub const I2C2_CCR_400KHZ: u32 = (1 << 15) | (APB1_HZ / (3 * I2C_CLOCK_HZ));
 pub const I2C2_TRISE_400KHZ: u32 = 11;
 
-/// Bounded I2C budget inside one 1000 µs slot (leaves >= 295 µs for S-BUS + kernel + OneShot125):
-/// - Normal 1-byte INT_STATUS (~95 µs) + 14-byte burst (~388 µs) = ~483 µs.
-/// - Per-slot transfer budget cap = 600 µs; optional 9-clock bus recovery = 105 µs.
-pub const I2C_BUSY_WAIT_US: u64 = 30;
-pub const I2C_TRANSFER_BUDGET_US: u64 = 600;
-pub const I2C_RECOVER_US: u64 = 105;
-pub const I2C_SLOT_BUDGET_US: u64 = I2C_TRANSFER_BUDGET_US + I2C_RECOVER_US;
+pub const I2C_TRANSFER_BUDGET_US: u64 = BUDGET.i2c_transfer_budget_us;
+pub const I2C_SLOT_BUDGET_US: u64 = BUDGET.i2c_slot_budget_us;
 
 /// Per-transfer I2C timeout in µs at 400 kHz (120 µs overhead + 30 µs/byte, capped at slot budget).
 pub const fn transfer_timeout_us(len: usize) -> u64 {
@@ -135,16 +268,57 @@ pub const fn transfer_timeout_us(len: usize) -> u64 {
 
 /// Independent watchdog (IWDG, LSI nominal 40 kHz, range 30–60 kHz per ST DS5319 §5.3.9):
 /// - Boot: PR=3 (/32, ~1.25 kHz), RLR=1000 -> ~800 ms nominal (533–1067 ms) for HSE/IMU startup.
-/// - Run:  PR=0 (/4, ~10 kHz),   RLR=100  -> ~10.1 ms nominal (6.7–13.5 ms), survives
-///   `MAX_GAP_US + PERIOD_US` (4.5 ms) even at 60 kHz LSI while resetting a stalled loop quickly.
+/// - Run: computed from `LOOP_HZ` to survive `MAX_GAP_US + PERIOD_US` even at 60 kHz LSI.
 pub const IWDG_BOOT_PR: u32 = 3;
 pub const IWDG_BOOT_RLR: u32 = 1000;
-pub const IWDG_RUN_PR: u32 = 0;
-pub const IWDG_RUN_RLR: u32 = 100;
+pub const IWDG_RUN_PR: u32 = BUDGET.iwdg_run_pr;
+pub const IWDG_RUN_RLR: u32 = BUDGET.iwdg_run_rlr;
 
+// Compile-time checks for the selected LOOP_HZ budget.
 const _: () = assert!(TIM_APB1_HZ == TIM_APB2_HZ);
-const _: () = assert!(I2C_SLOT_BUDGET_US < PERIOD_US - 250);
-const _: () = assert!((IWDG_RUN_RLR + 1) as u64 * 4 * 1000 > 60 * (MAX_GAP_US + PERIOD_US));
+const _: () = assert!(BUDGET.period_us == 1_000_000 / LOOP_HZ as u64);
+const _: () = assert!(BUDGET.slow_div as u32 * SLOW_HZ == LOOP_HZ);
+const _: () = assert!(BUDGET.gyro_fits_i2c_400khz);
+const _: () = assert!(BUDGET.full_loop_fits_i2c_400khz);
+const _: () = assert!(BUDGET.i2c_transfer_budget_us > I2C_GYRO_WIRE_US);
+const _: () = assert!(BUDGET.i2c_slot_budget_us < BUDGET.period_us);
+const _: () = assert!(BUDGET.min_iwdg_us() > BUDGET.max_gap_us + BUDGET.period_us);
+
+/// Cortex-M3 NVIC / SCB interrupt priority table (STM32F103 implements 4 bits: `0..=15`).
+/// Lower numeric value = higher preemption priority (`PRIGROUP = 3`, 4 preemption / 0 subpriority).
+pub mod prio {
+    /// `SCB.AIRCR` `PRIGROUP = 3`: all 4 priority bits are preemption priority (ST PM0056 §4.4.5).
+    pub const PRIGROUP_4_PREEMPT: u32 = 3;
+    pub const AIRCR_PRIGROUP_VALUE: u32 = (0x05fa << 16) | (PRIGROUP_4_PREEMPT << 8);
+
+    /// Highest maskable: 1 MHz `TIM2` wrap IRQ (tiny, never loses a 65.536 ms rollover).
+    pub const TIM2: u8 = 1;
+    /// Sensor bus: `I2C2_EV` and `I2C2_ER` (preempts fast loop so I2C transfers complete cleanly).
+    pub const I2C2: u8 = 2;
+    /// Radio input: `USART2` S-BUS RX byte IRQ (100,000 baud, 120 µs/byte).
+    pub const USART2: u8 = 3;
+    /// Fast flight loop: `TIM3` update IRQ at `LOOP_HZ` (gyro + fast kernel + OneShot125 + 500 Hz accel).
+    pub const FAST_LOOP: u8 = 5;
+    /// Slow flight part: `PendSV` at 500 Hz (preemptible anywhere by `TIM2`, `I2C2`, `USART2`, `TIM3`).
+    pub const SLOW_LOOP: u8 = 12;
+
+    /// Encodes a 4-bit STM32F103 priority (`0..=15`) into an 8-bit NVIC `IPR` / SCB `SHPR` byte.
+    pub const fn encode(level: u8) -> u8 {
+        (level & 0x0f) << 4
+    }
+
+    /// Proves strict priority ordering and valid 4-bit STM32F103 range.
+    pub const fn priorities_ok() -> bool {
+        TIM2 > 0
+            && TIM2 < I2C2
+            && I2C2 < USART2
+            && USART2 < FAST_LOOP
+            && FAST_LOOP < SLOW_LOOP
+            && SLOW_LOOP <= 15
+    }
+
+    const _: () = assert!(priorities_ok());
+}
 
 /// Combines the 32-bit wrap count, 16-bit `TIM2.CNT`, and pending `TIM2.SR.UIF` flag into a
 /// monotonic 64-bit microsecond timestamp (handles wrap occurring while IRQs are masked).
@@ -165,6 +339,92 @@ pub const fn slot(now_us: u64) -> u64 {
 /// True if work finished within the current loop slot.
 pub const fn healthy(start_us: u64, end_us: u64) -> bool {
     end_us >= start_us && end_us - start_us < PERIOD_US
+}
+
+/// Action to take when launching a OneShot125 pulse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmitAction {
+    /// Motor timer(s) are free and within `max_gap_us`: launch the pulse now.
+    Emit,
+    /// Previous pulse is still running, still within `max_gap_us`: skip this launch and count it.
+    Skip,
+    /// Too long without a new pulse (or hardware timer stuck busy before first launch): stop motors.
+    Stop,
+}
+
+/// Pure OneShot125 launch decision: skips a colliding busy pulse and stops only after
+/// `max_gap_us` without a new pulse (matching the F405 frame-gap policy).
+pub const fn decide_emit(
+    timer_busy: bool,
+    now_us: u64,
+    last_emit_us: Option<u64>,
+    max_gap_us: u64,
+) -> EmitAction {
+    match last_emit_us {
+        Some(prev) => {
+            if now_us < prev || now_us - prev > max_gap_us {
+                EmitAction::Stop
+            } else if timer_busy {
+                EmitAction::Skip
+            } else {
+                EmitAction::Emit
+            }
+        }
+        None => {
+            if timer_busy {
+                EmitAction::Stop
+            } else {
+                EmitAction::Emit
+            }
+        }
+    }
+}
+
+/// Tracks OneShot125 launch timestamps and skipped launches (pure, testable at 1/2/4 kHz).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PulseTracker {
+    last_emit_us: Option<u64>,
+    skips: u32,
+}
+
+impl PulseTracker {
+    pub const fn new() -> Self {
+        Self {
+            last_emit_us: None,
+            skips: 0,
+        }
+    }
+
+    /// Evaluates whether to emit, skip (incrementing `skips`), or stop on bounded gap expiry.
+    pub fn step(&mut self, timer_busy: bool, now_us: u64, max_gap_us: u64) -> EmitAction {
+        let action = decide_emit(timer_busy, now_us, self.last_emit_us, max_gap_us);
+        match action {
+            EmitAction::Emit => self.last_emit_us = Some(now_us),
+            EmitAction::Skip => self.skips = self.skips.saturating_add(1),
+            EmitAction::Stop => {}
+        }
+        action
+    }
+
+    /// Records a skipped launch when a race between `is_busy()` and `try_emit()` occurs.
+    pub fn record_skip(&mut self, now_us: u64, max_gap_us: u64) -> EmitAction {
+        self.step(true, now_us, max_gap_us)
+    }
+
+    pub const fn skips(&self) -> u32 {
+        self.skips
+    }
+
+    pub const fn last_emit_us(&self) -> Option<u64> {
+        self.last_emit_us
+    }
+
+    pub const fn expired(&self, now_us: u64, max_gap_us: u64) -> bool {
+        match self.last_emit_us {
+            Some(prev) => now_us < prev || now_us - prev > max_gap_us,
+            None => false,
+        }
+    }
 }
 
 /// Peak and mean loop work duration tracker (microseconds), integer-only (matching F405 `Load`).
@@ -188,6 +448,117 @@ impl Load {
         self.n += 1;
         self.sum += u64::from(us);
         self.mean = (self.sum / u64::from(self.n)) as u32;
+    }
+}
+
+/// Worst-case Cortex-M3 DWT `CYCCNT` cycle counts around sensor, kernel, output, and accel phases.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhaseCycles {
+    pub sensor_max: u32,
+    pub kernel_max: u32,
+    pub output_max: u32,
+    pub accel_max: u32,
+}
+
+impl PhaseCycles {
+    pub fn record_sensor(&mut self, start: u32, end: u32) {
+        let cyc = end.wrapping_sub(start);
+        if cyc > self.sensor_max {
+            self.sensor_max = cyc;
+        }
+    }
+
+    pub fn record_kernel(&mut self, start: u32, end: u32) {
+        let cyc = end.wrapping_sub(start);
+        if cyc > self.kernel_max {
+            self.kernel_max = cyc;
+        }
+    }
+
+    pub fn record_output(&mut self, start: u32, end: u32) {
+        let cyc = end.wrapping_sub(start);
+        if cyc > self.output_max {
+            self.output_max = cyc;
+        }
+    }
+
+    pub fn record_accel(&mut self, start: u32, end: u32) {
+        let cyc = end.wrapping_sub(start);
+        if cyc > self.accel_max {
+            self.accel_max = cyc;
+        }
+    }
+}
+
+/// Single-producer / single-consumer mailbox between the fast loop (`TIM3`) and the 500 Hz
+/// slow part (`PendSV`). Each side copies small value structs under a tiny boundary critical
+/// section so `PendSV` holds no lock during computation and may be interrupted anywhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlowMailbox {
+    pending: Option<SlowInput>,
+    output: SlowOutput,
+    seq: u32,
+    overruns: u32,
+    slow_steps: u32,
+}
+
+impl SlowMailbox {
+    pub const fn new() -> Self {
+        Self {
+            pending: None,
+            output: SlowOutput::ZERO,
+            seq: 0,
+            overruns: 0,
+            slow_steps: 0,
+        }
+    }
+
+    /// Called ONLY by the fast loop (`TIM3`) to enqueue a 500 Hz input for `PendSV`.
+    pub fn post_from_fast(
+        &mut self,
+        accel: [i16; 3],
+        gyro: [i16; 3],
+        time_us: u64,
+        flags: u8,
+        command: Option<Command>,
+    ) -> u32 {
+        if self.pending.is_some() {
+            self.overruns = self.overruns.saturating_add(1);
+        }
+        self.seq = self.seq.wrapping_add(1);
+        self.pending = Some(SlowInput {
+            accel,
+            gyro,
+            time_us,
+            flags,
+            command,
+            seq: self.seq,
+        });
+        self.seq
+    }
+
+    /// Called ONLY at `PendSV` entry to take the pending input by value before running slow math.
+    pub fn take_for_slow(&mut self) -> Option<SlowInput> {
+        self.pending.take()
+    }
+
+    /// Called ONLY at `PendSV` exit to publish the completed `SlowOutput` for the fast loop.
+    pub fn publish_from_slow(&mut self, out: SlowOutput) {
+        self.output = out;
+        self.slow_steps = self.slow_steps.saturating_add(1);
+    }
+
+    /// Called ONLY by the fast loop (`TIM3`) to snapshot the latest `SlowOutput` by value.
+    pub const fn latest_for_fast(&self) -> SlowOutput {
+        self.output
+    }
+
+    pub const fn overruns(&self) -> u32 {
+        self.overruns
+    }
+
+    pub const fn slow_steps(&self) -> u32 {
+        self.slow_steps
     }
 }
 
@@ -343,8 +714,22 @@ impl TickOutput {
     }
 }
 
-/// Board supervisor combining MPU-6050/6500, S-BUS, integer `Rest`, flight kernel and OneShot125
-/// safety limits, with F405-style ground vs flight/descent fault handling.
+/// Outcome of the post-emit 500 Hz `INT_STATUS` + accelerometer read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccelStep {
+    /// Not due on this tick (or skipped because gyro already failed).
+    NotDue,
+    /// Fresh 500 Hz accel reading ready to post to the lower-priority slow part (`PendSV`).
+    Ready(SlowInput),
+    /// Transient accel fault in flight (within `MAX_AGE_US`): keep flying, do not feed watchdog.
+    Held(ImuFault),
+    /// Ground fault or expired `MAX_AGE_US`: flight stopped and kernel notified.
+    Stopped(ImuFault),
+}
+
+/// Board supervisor combining MPU-6050/6500 (6 B gyro every loop + 7 B status/accel at 500 Hz),
+/// S-BUS, integer `Rest`, fast flight kernel and OneShot125 safety limits, with F405-style ground
+/// vs flight/descent fault handling.
 pub struct Supervisor<K: Kernel> {
     settings: Settings,
     imu: Mpu6xxx,
@@ -403,6 +788,10 @@ impl<K: Kernel> Supervisor<K> {
         self.flying
     }
 
+    pub const fn accel_due(&self) -> bool {
+        self.imu.accel_due()
+    }
+
     pub fn kernel(&self) -> &K {
         &self.kernel
     }
@@ -422,12 +811,21 @@ impl<K: Kernel> Supervisor<K> {
         }
     }
 
-    /// Latches a fatal hardware fault (e.g. motor timer failure).
+    /// Latches a fatal hardware fault.
     pub fn force_fault(&mut self) {
         self.latched_fault = true;
     }
 
-    /// Called when work exceeded one slot: stops on the ground, keeps flying in flight (like F405).
+    /// Called when the bounded OneShot125 pulse gap expired: stops flight safely and notifies kernel.
+    pub fn output_expired(&mut self, now_us: u64) {
+        if self.ready {
+            let _ = self.kernel.step(&Sample::invalid(now_us, 0), None);
+        }
+        self.stop_flight();
+    }
+
+    /// Called when work exceeded one slot or a ground launch was skipped: stops on ground,
+    /// keeps flying in flight (matching F405).
     pub fn overrun(&mut self) {
         if !self.flying {
             if self.ready {
@@ -468,17 +866,29 @@ impl<K: Kernel> Supervisor<K> {
         }
     }
 
-    /// Runs one board loop step: poll IMU, check ground/flight fault rules, always report faults
-    /// and elapsed time to the kernel, and guard OneShot125 pulses.
-    pub fn step(&mut self, bus: &mut impl I2cBus, now_us: u64) -> TickOutput {
+    /// Sensor fast phase (for DWT timing): advances IMU startup or reads only the 6-byte gyro.
+    pub fn poll_gyro_only(
+        &mut self,
+        bus: &mut impl I2cBus,
+        now_us: u64,
+    ) -> Result<ImuSample, ImuFault> {
+        self.imu.poll_gyro(bus, now_us)
+    }
+
+    /// Kernel fast phase (for DWT timing): runs ground/flight checks, fast `Kernel::step`, and
+    /// OneShot125 pulse computation using the gyro reading from [`Self::poll_gyro_only`].
+    pub fn step_with_gyro(
+        &mut self,
+        imu_res: Result<ImuSample, ImuFault>,
+        now_us: u64,
+        slow_out: SlowOutput,
+    ) -> TickOutput {
         let gap = self
             .last_us
             .replace(now_us)
             .map_or(Some(PERIOD_US), |prev| now_us.checked_sub(prev));
         let gap_ok = matches!(gap, Some(PERIOD_US..=MAX_GAP_US));
         let missed_slot = gap != Some(PERIOD_US);
-
-        let imu_res = self.imu.poll(bus, now_us);
         let tick_fault = self.imu.last_fault();
 
         if tick_fault == Some(ImuFault::Starting) && !self.ready {
@@ -491,7 +901,7 @@ impl<K: Kernel> Supervisor<K> {
                 let age = now_us.checked_sub(s.date_us);
                 let age_ok = matches!(age, Some(0..=drivers::mpu6xxx::MAX_AGE_US));
                 let fresh = tick_fault.is_none()
-                    && age == Some(PERIOD_US)
+                    && age == Some(GYRO_ODR_US)
                     && self.last_imu_date != Some(s.date_us);
                 self.last_imu_date = Some(s.date_us);
                 (Some(s), age_ok, fresh)
@@ -524,7 +934,8 @@ impl<K: Kernel> Supervisor<K> {
         }
 
         // Active flight/ground state: determine whether this tick must stop.
-        let fatal = self.latched_fault || !gap_ok || !age_ok || imu_sample.is_none();
+        let fatal =
+            self.latched_fault || slow_out.fault || !gap_ok || !age_ok || imu_sample.is_none();
         let ground_fault = !self.flying && (missed_slot || tick_fault.is_some() || !fresh);
         let must_stop = fatal || ground_fault;
 
@@ -535,6 +946,9 @@ impl<K: Kernel> Supervisor<K> {
             flags |= FLAG_GYRO_OK | FLAG_ACCEL_OK;
             if fresh {
                 flags |= FLAG_FRESH;
+            }
+            if s.accel_fresh {
+                flags |= FLAG_ACCEL_FRESH;
             }
             (s.gyro, s.accel)
         } else {
@@ -592,6 +1006,65 @@ impl<K: Kernel> Supervisor<K> {
             feed_watchdog,
             flight_progress,
             imu_fault: tick_fault,
+        }
+    }
+
+    /// Post-emit 500 Hz phase: reads 7-byte `INT_STATUS` + accelerometer (`0x3A..=0x40`) after
+    /// the motor pulse has already been launched so accel I2C time adds zero delay to gyro->motor.
+    pub fn poll_accel_after_emit(
+        &mut self,
+        bus: &mut impl I2cBus,
+        now_us: u64,
+        gyro_tick: &TickOutput,
+    ) -> AccelStep {
+        if gyro_tick.fault || gyro_tick.imu_fault.is_some() || !self.imu.accel_due() {
+            return AccelStep::NotDue;
+        }
+        let res = self.imu.poll_accel(bus, now_us);
+        let af = self.imu.last_fault();
+        match (res, af) {
+            (Ok(s), None) => {
+                let flags = FLAG_GYRO_OK | FLAG_ACCEL_OK | FLAG_FRESH | FLAG_ACCEL_FRESH;
+                AccelStep::Ready(SlowInput {
+                    accel: s.accel,
+                    gyro: s.gyro,
+                    time_us: now_us,
+                    flags,
+                    command: self.sbus.command(now_us),
+                    seq: 0,
+                })
+            }
+            (Ok(_), Some(fault)) if self.flying => AccelStep::Held(fault),
+            (_, Some(fault)) => {
+                if self.ready {
+                    let _ = self.kernel.step(&Sample::invalid(now_us, FLAG_IMU_FAULT), None);
+                }
+                self.stop_flight();
+                AccelStep::Stopped(fault)
+            }
+            (Err(fault), None) => {
+                if self.ready {
+                    let _ = self.kernel.step(&Sample::invalid(now_us, FLAG_IMU_FAULT), None);
+                }
+                self.stop_flight();
+                AccelStep::Stopped(fault)
+            }
+        }
+    }
+
+    /// Combined single-call step for host tests: runs gyro -> fast kernel -> 500 Hz accel check.
+    pub fn step(&mut self, bus: &mut impl I2cBus, now_us: u64) -> TickOutput {
+        let imu_res = self.poll_gyro_only(bus, now_us);
+        let mut out = self.step_with_gyro(imu_res, now_us, SlowOutput::ZERO);
+        match self.poll_accel_after_emit(bus, now_us, &out) {
+            AccelStep::NotDue | AccelStep::Ready(_) => out,
+            AccelStep::Held(fault) => {
+                out.feed_watchdog = false;
+                out.flight_progress = false;
+                out.imu_fault = Some(fault);
+                out
+            }
+            AccelStep::Stopped(fault) => self.stopped_output(true, false, Some(fault)),
         }
     }
 }

@@ -1,16 +1,19 @@
 use board_f103::{
-    combine_timer, healthy,
+    budget_for, combine_timer, decide_emit, healthy,
     kernel::{
-        Command, FakeKernel, Kernel, Output, Sample, Settings, FLAG_ACCEL_OK, FLAG_FAULT,
-        FLAG_FRESH, FLAG_GYRO_OK, FLAG_IMU_FAULT, FLAG_MISSED_SLOT,
+        Command, FakeKernel, FakeSlowKernel, Kernel, Output, Sample, Settings, SlowKernel,
+        SlowOutput, FLAG_ACCEL_OK, FLAG_FAULT, FLAG_FRESH, FLAG_GYRO_OK, FLAG_IMU_FAULT,
+        FLAG_MISSED_SLOT,
     },
     pins::{self, Pin, Port},
+    prio,
     sbus_in::{LinkState, SbusInput, MAX_AGE_US},
-    select_hse, transfer_timeout_us, HseClock, Load, Rest, Ring, RxByte, Supervisor, APB1_HZ,
-    APB2_HZ, FLASH_ACR, FLIGHT_THROTTLE, I2C2_CCR_400KHZ, I2C2_FREQ_MHZ, I2C2_TRISE_400KHZ,
+    select_hse, transfer_timeout_us, EmitAction, HseClock, Load, PhaseCycles, PulseTracker, Rest,
+    Ring, RxByte, SlowMailbox, Supervisor, APB1_HZ, APB2_HZ, BUDGET, FLASH_ACR, FLIGHT_THROTTLE,
+    I2C2_CCR_400KHZ, I2C2_FREQ_MHZ, I2C2_TRISE_400KHZ, I2C_ACCEL_STATUS_WIRE_US, I2C_GYRO_WIRE_US,
     I2C_SLOT_BUDGET_US, I2C_TRANSFER_BUDGET_US, IWDG_RUN_PR, IWDG_RUN_RLR, LOOP_HZ, MAX_GAP_US,
-    MOTOR_TIM_CLOCK_HZ, MOTOR_TIM_PSC, PERIOD_US, REST_SAMPLES, SYSCLK_HZ, TIM2_PSC, TIM_APB1_HZ,
-    TIM_APB2_HZ, USART2_SBUS_BRR, USART2_SBUS_CR1, USART2_SBUS_CR2,
+    MOTOR_TIM_CLOCK_HZ, MOTOR_TIM_PSC, PERIOD_US, REST_SAMPLES, SLOW_HZ, SYSCLK_HZ, TIM2_PSC,
+    TIM_APB1_HZ, TIM_APB2_HZ, USART2_SBUS_BRR, USART2_SBUS_CR1, USART2_SBUS_CR2,
 };
 use drivers::{
     mpu6xxx::{BusError, Chip, Fault as ImuFault, I2cBus, INIT_LIMIT_US},
@@ -403,6 +406,7 @@ fn rest_calibration_rejects_motion_tilt_and_gaps() {
         date_us: t,
         gyro: [5, -5, 10],
         accel: [0, 0, 2048],
+        accel_fresh: true,
         chip: Chip::Mpu6500,
     };
     for i in 0..(REST_SAMPLES - 1) {
@@ -637,26 +641,25 @@ fn three_faults_in_a_row_stop_in_flight_and_on_ground() {
         let (mut sup, mut bus, mut t) = boot_and_arm(true);
         bus.error = Some(BusError::Timeout);
 
-        // 1st timeout (age 2000 <= 2500): held, still flying.
+        // 1st timeout (age 1125 <= 2500): held, still flying, no watchdog feed.
         t += PERIOD_US;
         let r1 = sup.step(&mut bus, t);
-        assert!(r1.armed && !r1.fault);
+        assert!(r1.armed && !r1.fault && !r1.watchdog(true, false, 400));
 
-        // 2nd timeout (age 3000 > 2500): expires -> stops and tells kernel.
+        // 2nd timeout (age 2125 <= 2500): still within MAX_AGE_US (8 kHz ODR), no watchdog feed.
         t += PERIOD_US;
         let r2 = sup.step(&mut bus, t);
-        assert_eq!(r2.pulses, [stop; 4]);
-        assert!(!r2.armed && r2.fault && !r2.watchdog(true, false, 400));
-        let seen2 = *sup.kernel().seen.last().unwrap();
-        assert_eq!(seen2.time_us, t);
-        assert_ne!(seen2.flags & FLAG_FAULT, 0);
-        assert_ne!(seen2.flags & FLAG_IMU_FAULT, 0);
+        assert!(r2.armed && !r2.fault && !r2.watchdog(true, false, 400));
 
-        // 3rd timeout: remains stopped, still no watchdog feed.
+        // 3rd timeout (age 3125 > 2500): expires -> stops and tells kernel.
         t += PERIOD_US;
         let r3 = sup.step(&mut bus, t);
         assert_eq!(r3.pulses, [stop; 4]);
         assert!(!r3.armed && r3.fault && !r3.watchdog(true, false, 400));
+        let seen3 = *sup.kernel().seen.last().unwrap();
+        assert_eq!(seen3.time_us, t);
+        assert_ne!(seen3.flags & FLAG_FAULT, 0);
+        assert_ne!(seen3.flags & FLAG_IMU_FAULT, 0);
     }
 
     // Case B: three missed slots in a row (4000 us > MAX_GAP_US = 3500 us) stop in flight.
@@ -692,22 +695,40 @@ fn dead_sensor_stops_on_ground_and_after_age_limit_in_flight() {
     let stop = Timing::new(MOTOR_TIM_CLOCK_HZ).unwrap().stop();
 
     for flying in [false, true] {
-        let (mut sup, mut bus, mut t) = boot_and_arm(flying);
-        bus.alive = false;
+        // Test both starting phases (dead sensor starting on a gyro-only tick AND on an accel tick).
+        for extra_tick in [false, true] {
+            let (mut sup, mut bus, mut t) = boot_and_arm(flying);
+            if extra_tick {
+                t += PERIOD_US;
+                bus.sample();
+                let _ = sup.step(&mut bus, t);
+            }
+            bus.alive = false;
 
-        t += PERIOD_US;
-        let r1 = sup.step(&mut bus, t);
-        assert_eq!(r1.armed, flying, "flying={flying}");
-        assert!(!r1.watchdog(true, false, 400));
-
-        // Second tick without new data exceeds MAX_AGE_US (3000 > 2500) -> stopped in both modes.
-        t += PERIOD_US;
-        let r2 = sup.step(&mut bus, t);
-        assert_eq!(r2.pulses, [stop; 4]);
-        assert!(!r2.armed && r2.fault && !r2.watchdog(true, false, 400));
-        let seen = *sup.kernel().seen.last().unwrap();
-        assert_ne!(seen.flags & FLAG_FAULT, 0);
-        assert_ne!(seen.flags & FLAG_IMU_FAULT, 0);
+            // Because INT_STATUS is a sticky latch cleared on read at 500 Hz:
+            // if the chip dies right after a gyro-only tick, the next accel tick clears the
+            // pre-death latch and the following 500 Hz read catches NoData (<= 3 ms ground,
+            // <= 4 ms flight once MAX_AGE_US expires).
+            let max_ticks = if flying { 4 } else { 3 };
+            let mut stopped = false;
+            for _ in 0..max_ticks {
+                t += PERIOD_US;
+                let r = sup.step(&mut bus, t);
+                if !r.armed {
+                    assert_eq!(r.pulses, [stop; 4]);
+                    assert!(r.fault && !r.watchdog(true, false, 400));
+                    let seen = *sup.kernel().seen.last().unwrap();
+                    assert_ne!(seen.flags & FLAG_FAULT, 0);
+                    assert_ne!(seen.flags & FLAG_IMU_FAULT, 0);
+                    stopped = true;
+                    break;
+                }
+            }
+            assert!(
+                stopped,
+                "dead sensor did not stop within {max_ticks} ticks (flying={flying}, extra={extra_tick})"
+            );
+        }
     }
 }
 
@@ -757,18 +778,23 @@ fn stuck_bus_recovers_in_flight_stops_on_ground_and_stops_when_permanent() {
         bus.error = Some(BusError::Stuck);
         bus.stuck_unrecoverable = true;
 
-        t += PERIOD_US;
-        let r1 = sup.step(&mut bus, t);
-        assert!(r1.armed && !r1.watchdog(true, false, 400));
-
-        t += PERIOD_US;
-        let r2 = sup.step(&mut bus, t);
-        assert_eq!(r2.pulses, [stop; 4]);
-        assert!(!r2.armed && r2.fault && !r2.watchdog(true, false, 400));
-        assert_eq!(r2.imu_fault, Some(ImuFault::StuckBus));
-        let seen2 = *sup.kernel().seen.last().unwrap();
-        assert_ne!(seen2.flags & FLAG_FAULT, 0);
-        assert_ne!(seen2.flags & FLAG_IMU_FAULT, 0);
+        let mut stopped = None;
+        for _ in 0..4 {
+            t += PERIOD_US;
+            let r = sup.step(&mut bus, t);
+            assert!(!r.watchdog(true, false, 400));
+            if !r.armed {
+                stopped = Some(r);
+                break;
+            }
+        }
+        let s = stopped.expect("permanently stuck bus must stop within MAX_AGE_US");
+        assert_eq!(s.pulses, [stop; 4]);
+        assert!(!s.armed && s.fault);
+        assert_eq!(s.imu_fault, Some(ImuFault::StuckBus));
+        let seen = *sup.kernel().seen.last().unwrap();
+        assert_ne!(seen.flags & FLAG_FAULT, 0);
+        assert_ne!(seen.flags & FLAG_IMU_FAULT, 0);
     }
 }
 
@@ -871,4 +897,286 @@ fn ground_overrun_and_invalid_kernel_output_stop_motors_and_notify_kernel() {
         }
     }
     assert!(saw_bad_output);
+}
+
+#[test]
+fn loop_rate_budgets_at_1000_2000_and_4000_hz() {
+    // Default rate stays 1000 Hz until the integer kernel is ready.
+    assert_eq!(LOOP_HZ, 1000);
+    assert_eq!(SLOW_HZ, 500);
+    assert_eq!(BUDGET.loop_hz, LOOP_HZ);
+
+    // Exact 400 kHz I2C wire times: 6 B gyro = 81 clocks = 202.5 us (203 ceil);
+    // 7 B INT_STATUS+accel = 90 clocks = 225 us.
+    assert_eq!(I2C_GYRO_WIRE_US, 203);
+    assert_eq!(I2C_ACCEL_STATUS_WIRE_US, 225);
+
+    // 1000 Hz: ample margin, gyro + accel + recovery all fit comfortably.
+    let b1 = budget_for(1000).unwrap();
+    assert_eq!(b1.period_us, 1000);
+    assert_eq!(b1.period_cycles, 72_000);
+    assert_eq!(b1.max_gap_us, 3500);
+    assert_eq!(b1.rest_samples, 100);
+    assert_eq!(b1.slow_div, 2);
+    assert!(b1.gyro_fits_i2c_400khz);
+    assert!(b1.full_loop_fits_i2c_400khz);
+    assert!(b1.min_iwdg_us() > b1.max_gap_us + b1.period_us);
+    assert!(b1.gyro_slot_headroom_us > 750);
+    assert!(b1.accel_slot_headroom_us > 500);
+
+    // 2000 Hz: possible on 400 kHz I2C (gyro-only slots have ~287 us; 500 Hz accel slot is tight ~52 us).
+    let b2 = budget_for(2000).unwrap();
+    assert_eq!(b2.period_us, 500);
+    assert_eq!(b2.period_cycles, 36_000);
+    assert_eq!(b2.max_gap_us, 3000);
+    assert_eq!(b2.rest_samples, 200);
+    assert_eq!(b2.slow_div, 4);
+    assert!(b2.gyro_fits_i2c_400khz);
+    assert!(b2.full_loop_fits_i2c_400khz);
+    assert!(b2.min_iwdg_us() > b2.max_gap_us + b2.period_us);
+    assert!(b2.gyro_slot_headroom_us >= 250);
+    assert!(b2.accel_slot_headroom_us >= 50);
+
+    // 4000 Hz: NOT feasible on 400 kHz I2C (203 us wire / ~213 us gyro leaves only ~37 us;
+    // gyro+accel needs ~448 us > 250 us; 250 us OneShot125 pulse fills the entire 250 us slot).
+    let b4 = budget_for(4000).unwrap();
+    assert_eq!(b4.period_us, 250);
+    assert_eq!(b4.period_cycles, 18_000);
+    assert_eq!(b4.max_gap_us, 2750);
+    assert_eq!(b4.rest_samples, 400);
+    assert_eq!(b4.slow_div, 8);
+    assert!(!b4.gyro_fits_i2c_400khz);
+    assert!(!b4.full_loop_fits_i2c_400khz);
+    assert!(b4.min_iwdg_us() > b4.max_gap_us + b4.period_us);
+
+    // Unsupported rates are rejected.
+    for bad in [0, 500, 1500, 3000, 8000] {
+        assert!(budget_for(bad).is_none(), "hz={bad}");
+    }
+}
+
+#[test]
+fn emit_decision_skips_busy_pulse_counts_it_and_stops_only_after_max_gap_at_1_2_4_khz() {
+    // Pure decision function edge cases.
+    assert_eq!(decide_emit(false, 1000, None, 3500), EmitAction::Emit);
+    // Hardware already busy before we ever launched a pulse -> Stop.
+    assert_eq!(decide_emit(true, 1000, None, 3500), EmitAction::Stop);
+    // Clock rollback -> Stop.
+    assert_eq!(decide_emit(false, 999, Some(1000), 3500), EmitAction::Stop);
+
+    // 1 kHz: late launch near 950 us (250 us pulse finishes at 1200 us),
+    // followed by a quick next loop at 1150 us -> MUST Skip & count, NOT stop/halt!
+    {
+        let b1 = budget_for(1000).unwrap();
+        let mut tracker = PulseTracker::new();
+        // Slot 0 (t=0): late launch at wall=950 us -> pulse runs 950..1200 us.
+        assert_eq!(tracker.step(false, 950, b1.max_gap_us), EmitAction::Emit);
+        let pulse_end = 950 + 250;
+        // Slot 1 (t=1000): quick loop reaches emit at wall=1150 us (< 1200 -> busy!).
+        let busy = 1150 < pulse_end;
+        assert!(busy);
+        assert_eq!(tracker.step(busy, 1150, b1.max_gap_us), EmitAction::Skip);
+        assert_eq!(tracker.skips(), 1);
+        // Slot 2 (t=2000): arrives at wall=2250 us (>= 1200 -> free!) -> emits cleanly.
+        assert_eq!(tracker.step(false, 2250, b1.max_gap_us), EmitAction::Emit);
+        assert_eq!(tracker.skips(), 1);
+    }
+
+    // 2 kHz (500 us period) with 250 us full-throttle pulse:
+    // normal cadence never skips; one late launch at 460 us skips the next slot and recovers.
+    {
+        let b2 = budget_for(2000).unwrap();
+        let mut tracker = PulseTracker::new();
+        let mut pulse_end = 0u64;
+        for slot_idx in 0..10u64 {
+            let launch = slot_idx * b2.period_us + 220;
+            let busy = launch < pulse_end;
+            assert_eq!(tracker.step(busy, launch, b2.max_gap_us), EmitAction::Emit);
+            pulse_end = launch + 250;
+        }
+        assert_eq!(tracker.skips(), 0);
+
+        // Late launch at slot 10 (+460 us -> pulse ends at 5710 us).
+        let late = 10 * b2.period_us + 460;
+        assert_eq!(
+            tracker.step(late < pulse_end, late, b2.max_gap_us),
+            EmitAction::Emit
+        );
+        pulse_end = late + 250;
+        // Quick slot 11 (+220 us -> 5720? try +200 -> 5700 < 5710 -> busy -> Skip).
+        let quick = 11 * b2.period_us + 200;
+        assert_eq!(
+            tracker.step(quick < pulse_end, quick, b2.max_gap_us),
+            EmitAction::Skip
+        );
+        assert_eq!(tracker.skips(), 1);
+        // Slot 12 (+220 us -> 6220 >= 5710 -> free -> Emit).
+        let next = 12 * b2.period_us + 220;
+        assert_eq!(
+            tracker.step(next < pulse_end, next, b2.max_gap_us),
+            EmitAction::Emit
+        );
+    }
+
+    // 4 kHz (250 us period) with 250 us full-throttle pulse:
+    // even tiny loop jitter (225 us then 215 us, or 251 us pulse) makes alternating slots collide
+    // with the running 250 us pulse -> skips colliding slots without falsely stopping
+    // (500 us between emits <= 2750 us max_gap_us).
+    {
+        let b4 = budget_for(4000).unwrap();
+        let mut tracker = PulseTracker::new();
+        let mut pulse_end = 0u64;
+        let mut emitted = 0u32;
+        for slot_idx in 0..20u64 {
+            let work = if slot_idx % 2 == 0 { 225 } else { 215 };
+            let launch = slot_idx * b4.period_us + work;
+            let busy = launch < pulse_end;
+            match tracker.step(busy, launch, b4.max_gap_us) {
+                EmitAction::Emit => {
+                    emitted += 1;
+                    pulse_end = launch + 250;
+                }
+                EmitAction::Skip => {}
+                EmitAction::Stop => panic!("4 kHz alternating 250 us pulse must not falsely stop"),
+            }
+        }
+        assert_eq!(emitted, 10);
+        assert_eq!(tracker.skips(), 10);
+    }
+
+    // Persistent busy beyond max_gap_us MUST Stop at every rate (1, 2, 4 kHz).
+    for hz in [1000u32, 2000, 4000] {
+        let b = budget_for(hz).unwrap();
+        let mut tracker = PulseTracker::new();
+        let t0 = 10_000u64;
+        assert_eq!(tracker.step(false, t0, b.max_gap_us), EmitAction::Emit);
+
+        let mut t = t0;
+        let mut stopped_at = None;
+        for _ in 0..30 {
+            t += b.period_us;
+            match tracker.step(true, t, b.max_gap_us) {
+                EmitAction::Skip => assert!(t - t0 <= b.max_gap_us),
+                EmitAction::Stop => {
+                    stopped_at = Some(t - t0);
+                    break;
+                }
+                EmitAction::Emit => panic!("busy timer cannot emit"),
+            }
+        }
+        let elapsed = stopped_at.expect("must stop after max_gap_us");
+        assert!(elapsed > b.max_gap_us && elapsed <= b.max_gap_us + b.period_us);
+    }
+}
+
+#[test]
+fn dwt_phase_cycles_tracks_worst_case_across_u32_wrap() {
+    let mut cyc = PhaseCycles::default();
+    cyc.record_sensor(1000, 16_000); // 15,000 cycles
+    cyc.record_sensor(u32::MAX - 500, 19_500); // 20,001 cycles across u32 wrap
+    cyc.record_sensor(50_000, 60_000); // 10,000 cycles (smaller, must not lower max)
+    assert_eq!(cyc.sensor_max, 20_001);
+
+    cyc.record_kernel(100, 4_100);
+    cyc.record_kernel(u32::MAX - 10, 5_000);
+    assert_eq!(cyc.kernel_max, 5_011);
+
+    cyc.record_output(10, 310);
+    cyc.record_output(u32::MAX - 100, 400);
+    assert_eq!(cyc.output_max, 501);
+
+    cyc.record_accel(0, 17_000);
+    assert_eq!(cyc.accel_max, 17_000);
+}
+
+#[test]
+fn interrupt_priorities_and_fast_slow_mailbox_are_preemption_safe() {
+    assert!(prio::priorities_ok());
+    // Lower numeric value = higher urgency on ARM Cortex-M NVIC.
+    assert!(prio::TIM2 < prio::I2C2);
+    assert!(prio::I2C2 < prio::USART2);
+    assert!(prio::USART2 < prio::FAST_LOOP);
+    assert!(prio::FAST_LOOP < prio::SLOW_LOOP);
+    assert!(prio::SLOW_LOOP <= 15);
+    assert_eq!(prio::encode(prio::TIM2), prio::TIM2 << 4);
+    assert_eq!(prio::encode(prio::SLOW_LOOP), prio::SLOW_LOOP << 4);
+
+    // Simulate fast loop (TIM3) posting at 500 Hz and slow part (PendSV) being interrupted mid-step.
+    let settings = Supervisor::<FakeKernel>::default_settings();
+    let mut slow_kernel = FakeSlowKernel::new(&settings);
+    let mut mbox = SlowMailbox::new();
+
+    // Fast loop posts seq 1.
+    let seq1 = mbox.post_from_fast([0, 0, 2048], [1, 2, 3], 2000, FLAG_GYRO_OK | FLAG_ACCEL_OK, None);
+    assert_eq!(seq1, 1);
+    assert_eq!(mbox.overruns(), 0);
+
+    // Slow part (PendSV) takes seq 1 by value into its own stack frame.
+    let local_input = mbox.take_for_slow().unwrap();
+    assert_eq!(local_input.seq, 1);
+
+    // While PendSV is mid-calculation, fast loop preempts it and posts seq 2 AND seq 3 (1 overrun!).
+    let seq2 = mbox.post_from_fast([10, 0, 2048], [4, 5, 6], 4000, FLAG_GYRO_OK | FLAG_ACCEL_OK, None);
+    assert_eq!(seq2, 2);
+    assert_eq!(mbox.overruns(), 0);
+    let seq3 = mbox.post_from_fast([20, 0, 2048], [7, 8, 9], 6000, FLAG_GYRO_OK | FLAG_ACCEL_OK, None);
+    assert_eq!(seq3, 3);
+    assert_eq!(mbox.overruns(), 1);
+
+    // PendSV resumes with its untouched local_input (seq 1) and publishes SlowOutput(seq 1).
+    let out1 = slow_kernel.step_slow(&local_input);
+    assert_eq!(out1, SlowOutput { seq: 1, ..SlowOutput::ZERO });
+    mbox.publish_from_slow(out1);
+    assert_eq!(mbox.latest_for_fast().seq, 1);
+    assert_eq!(mbox.slow_steps(), 1);
+
+    // PendSV re-enters for the newer pending input (seq 3).
+    let next_input = mbox.take_for_slow().unwrap();
+    assert_eq!(next_input.seq, 3);
+    assert_eq!(next_input.accel, [20, 0, 2048]);
+    let out3 = slow_kernel.step_slow(&next_input);
+    mbox.publish_from_slow(out3);
+    assert_eq!(mbox.latest_for_fast().seq, 3);
+    assert_eq!(mbox.slow_steps(), 2);
+    assert_eq!(slow_kernel.steps(), 2);
+    assert!(mbox.take_for_slow().is_none());
+}
+
+#[test]
+fn motor_output_selection_supports_standard_servo_tilt_and_rejects_invalid() {
+    // Default selection: PWM1..PWM4 = PA8, PA11, PB6, PB7 (TIM1 CH1/CH4 + TIM4 CH1/CH2).
+    assert_eq!(pins::ACTIVE_MOTORS, [0, 1, 2, 3]);
+    assert!(pins::motor_selection_ok(pins::ACTIVE_MOTORS));
+    let t1_std = pins::timer_masks([0, 1, 2, 3], 1);
+    let t4_std = pins::timer_masks([0, 1, 2, 3], 4);
+    assert!(t1_std.used && t1_std.ccmr1 == 0x0078 && t1_std.ccmr2 == 0x7800 && t1_std.ccer == 0x1001);
+    assert!(t4_std.used && t4_std.ccmr1 == 0x7878 && t4_std.ccmr2 == 0x0000 && t4_std.ccer == 0x0011);
+
+    // SERVO_TILT selection: PWM3..PWM6 = PB6, PB7, PB8, PB9 (TIM1 unused, all 4 on TIM4 CH1..4).
+    let servo_tilt = [2, 3, 4, 5];
+    assert!(pins::motor_selection_ok(servo_tilt));
+    assert_eq!(
+        pins::motor_pins(servo_tilt),
+        [
+            Pin::new(Port::B, 6),
+            Pin::new(Port::B, 7),
+            Pin::new(Port::B, 8),
+            Pin::new(Port::B, 9),
+        ]
+    );
+    let t1_st = pins::timer_masks(servo_tilt, 1);
+    let t4_st = pins::timer_masks(servo_tilt, 4);
+    assert!(!t1_st.used && t1_st.ccer == 0);
+    assert!(t4_st.used && t4_st.ccmr1 == 0x7878 && t4_st.ccmr2 == 0x7878 && t4_st.ccer == 0x1111);
+
+    // Reordered outputs are allowed; duplicates or out-of-range (>= 6) are rejected.
+    assert!(pins::motor_selection_ok([5, 3, 1, 0]));
+    assert!(!pins::motor_selection_ok([0, 0, 2, 3]));
+    assert!(!pins::motor_selection_ok([2, 3, 4, 6]));
+
+    // CCR register offsets match ST RM0008 §14.4 / §15.4.
+    assert_eq!(pins::ccr_offset(1), 0x34);
+    assert_eq!(pins::ccr_offset(2), 0x38);
+    assert_eq!(pins::ccr_offset(3), 0x3c);
+    assert_eq!(pins::ccr_offset(4), 0x40);
 }
