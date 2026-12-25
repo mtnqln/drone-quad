@@ -8,6 +8,46 @@ use crate::{
 };
 use std::f64::consts::PI;
 
+/// Independent stress tests. All magnitudes are guesses, see harder.md.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Effects {
+    pub ground: bool,
+    pub wash: bool,
+    pub slow_brake: bool,
+    pub landing: bool,
+}
+
+impl Effects {
+    pub const ALL: Self = Self {
+        ground: true,
+        wash: true,
+        slow_brake: true,
+        landing: true,
+    };
+
+    // A short ramp rising along +x, with level ground at either end.
+    pub(crate) fn terrain(self, x: f64) -> (f64, f64) {
+        let slope = if self.landing { 0.12 } else { 0. };
+        let half = 0.5;
+        (
+            slope * x.clamp(-half, half),
+            if x.abs() < half { slope } else { 0. },
+        )
+    }
+
+    pub(crate) fn lift(self, pos: V3, descent: f64, arm: f64) -> f64 {
+        let mut gain = 1.;
+        if self.ground {
+            let clearance = pos[2] - self.terrain(pos[0]).0;
+            gain += 0.15 * (1. - clearance / (2. * arm)).clamp(0., 1.);
+        }
+        if self.wash {
+            gain *= 1. - 0.25 * ((descent - 2.) / 3.).clamp(0., 1.);
+        }
+        gain
+    }
+}
+
 /// The gusts change at most this often. All loop rates divide it, so the wind of a seed
 /// is the same at 400 Hz and at 8 kHz.
 const WIND_STEP_US: u64 = 5_000;

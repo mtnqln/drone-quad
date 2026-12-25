@@ -15,6 +15,12 @@ cargo run --release -p simu -- replay-gusts grand-drone 400 3763908561
 cargo run --release -p simu -- outside grand-drone   # external pilot on stdin/stdout
 ```
 
+## Harder flights (issue 201)
+
+[Safety results and replay commands](harder.md) cover both drones at 400 and 8000 Hz.
+On an `Essai` or `FaultTrial`, set `physique.effects` to `Effects::ALL` or enable
+`ground`, `wash`, `slow_brake` and `landing` separately. All four default to false.
+
 ## External pilot
 
 `simu outside DRONE` runs one 6 s flight at 400 Hz from the ground. The pilot radio
@@ -99,7 +105,9 @@ With per-drone warning and gradual throttle limiting (`vol/src/battery.rs`), bot
 
 A tilted fall to the ground, a mid-air knock and a lost propeller in flight are not always cut: the drone may end upright and under control. The test then checks that it does.
 
-**Knocks in flight:** 400 random knocks per drone at 400 Hz and 100 at 8000 Hz, up to 4 m/s and 22 rad/s per axis: never cut. A first version cut about 60 % of the flights that the kernel saves alone.
+**Knocks in flight:** 400 random knocks per drone at 400 Hz and 100 at 8000 Hz, up to 4 m/s and 22 rad/s per axis.
+No crash reason was reported. A [check of actual stops](harder.md) found 67 stops in 1,000 flights
+when acceleration exceeded the kernel's IMU range.
 
 False-cut campaigns (both drones, 400 and 8000 Hz, simulation only): **0 false cuts** across `campagne 2000` (8 000 flights), `gusts 2000` (8 000 flights), and `stress_campaign_zero_false_cuts` (2 000 random hard-landing and fast-manoeuvre flights in gusts with battery sag and motor curve).
 
@@ -153,31 +161,36 @@ Further single-thread speed is bounded by `Alea::bruit()` (Box-Muller, kept unch
 
 Step-halving RK4 convergence (coupled 6-DOF asymmetric body, 1 s, reference `dt = 0.0005 s`):
 error ratio when halving `dt` from `0.04 -> 0.02 -> 0.01 -> 0.005 s` is `14.2 / 15.7 / 16.0` (position),
-`18.3 / 17.6 / 17.0` (quaternion), `19.0 / 15.1 / 15.6` (omega) for `τm = 0` (pre-spun), and `13.5 / 15.1 / 15.6`
+`18.3 / 17.6 / 17.0` (quaternion), `19.0 / 15.1 / 15.6` (omega) for `τm = 0` (from rest), and `13.5 / 15.1 / 15.6`
 (position), `17.6 / 17.2 / 16.7` (quaternion), `17.1 / 16.7 / 16.4` (omega) for `τm = 25 ms` (expected RK4 order 4: `16`).
 
 Three defects found by these checks:
 1. **Fixed in `modele.rs`:** `ParamsPhysique::valides()` accepted negative linear drag and negative angular damping (spontaneous energy creation).
 2. **Fixed in `modele.rs`:** `Dynamique::new()` did not reject a zero quaternion or normalize a non-unit initial quaternion (corrupting `cos_inclinaison()` and initial specific force).
-3. **Open (shared with `software/simulation/modele.py`):** on a thrust step with `tau_moteur = 0`, both Python and Rust evaluate RK4 `k1` at the previous step's thrust `f0` instead of the new target, losing `(dt/6)·(τ/I)` (`1.15e-3 rad/s` on a 0.5 s roll step at 1 ms) and degrading step-command convergence to order 1 (`ratio 2.1`). Fixing it in Rust alone breaks `tests/traces.rs` (`CAS moteur_sans_inertie`); fix `software/simulation/modele.py` and regenerate `reference/traces/` together in a follow-up PR. Real drones use `tau_moteur = 0.025 s`, which is unaffected.
+3. **Fixed in Rust only.** At `tau_moteur = 0` both integrators now apply the target at RK4 k1.
+   The angular rate and quaternion match the step solution within 1e-9. Python still uses the
+   previous thrust at k1. For that one archived case, [traces.rs](tests/traces.rs) replays
+   its old response with a 1 ns lag (old thrust at k1, fully settled by midstep at 2.5 ms).
+   It also checks each true zero-lag command against starting the step already at target.
+   The recorded files and tolerances are unchanged.
 
-## What the model leaves out and safety impact
+## What the default model leaves out and safety impact
 
 | Omitted effect | Could change a safety result? | Why |
 |---|---|---|
-| Ground effect | Yes | Cushion of higher thrust near the ground changes bounce, float, and impact speed during takeoff/landing and failsafe descent. |
-| Propeller wash / vortex ring state / blade flapping | Yes | Fast vertical descents (4–7 m/s on radio loss) can lose lift and wobble more violently than the model predicts. |
+| Ground effect (optional) | Yes | Cushion of higher thrust near the ground changes bounce, float, and impact speed during takeoff/landing and failsafe descent. |
+| Propeller wash (optional lift loss only) / vortex ring state / blade flapping | Yes | Fast vertical descents (4–7 m/s on radio loss) can lose lift and wobble more violently than the model predicts. |
 | Full battery physics (thermal sag, recovery, cell imbalance, ESC current limit) | Yes | Only a 1st-order `empty_drop + load_drop * load^1.5` model exists (off in `campagne`, on in `gusts`); a cold/weak pack can brown out earlier. |
 | Flexible frame / arm bending / structural mode coupling | Yes | Rigid body only with synthetic IMU sine wave; real flex lowers phase margin and shifts notch frequency with load or damage. |
-| Rotor inertia / asymmetric spin-up vs spin-down / prop gyroscopic torque | Yes | Braking is often slower than spin-up; alters overshoot and recovery from sharp tilts. |
+| Rotor inertia / asymmetric spin-up vs spin-down (optional) / prop gyroscopic torque | Yes | Braking is often slower than spin-up; alters overshoot and recovery from sharp tilts. |
 | Wind torque & differential gusts across propellers | Yes | Uniform airspeed with linear drag only; real gusts can flip small frames harder than uniform drag predicts. |
 | Nonlinear motor/ESC thrust curve in `campagne` | Yes | Default `campagne` is linear (`Power = None`); only `gusts` enables the assumed curve. |
-| Inelastic flat ground contact | Yes | Ground instantly zeroes velocity, angular rate, and tilt; misses bounces, slope tip-overs, and prop strikes. |
+| Bounce and sloping ground (optional) | Yes | Ground instantly zeroes velocity, angular rate, and tilt; misses bounces, slope tip-overs, and prop strikes. |
 | Lost motor / damaged propeller in campaigns | Yes | Not swept in `campagne` / `gusts`. |
 | Air density / altitude / temperature | Minor indoors | Fixed `g = 9.81 m/s²` and constant thrust ceiling; small effect on low indoor flights. |
 
 ## What the results are worth
-- Physics is compared to the Python model on recorded traces (`reference/`). Maximum difference: 5e-13.
+- Physics is compared to the Python model on recorded traces (`reference/`). The zero-lag exception is explained above.
 - The drone parameters come from the interfaces in `partage/`. A test fails if they are no longer up to date. To regenerate them: `python3 -B software/simu/reference/generer_params.py --ecrire`.
 - Noise, vibrations and spreads are severe hypotheses, not measurements.
 - The virtual pilot sees the true altitude and knows the motor curve. A human does this less well.

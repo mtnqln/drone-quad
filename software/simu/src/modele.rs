@@ -3,6 +3,7 @@
 //! Same model as `modele.py`. Attitude stays in quaternion form between two steps: the
 //! Python goes back through Euler angles, which is expensive and gives the same result.
 use crate::{
+    effects::Effects,
     params::ParamsDrone,
     params_generes::{GRAVITE_M_S2 as G, SIGNES_LACET, SIGNES_ROULIS, SIGNES_TANGAGE},
     V3, V4,
@@ -16,7 +17,7 @@ pub struct Etat {
     pub q: V4,
     /// Body angular velocities, rad/s.
     pub omega: V3,
-    /// Thrust from M1 to M4, in newtons.
+    /// Motor thrust from M1 to M4 in newtons, before ground effect and wash.
     pub poussees: V4,
     pub au_sol: bool,
 }
@@ -134,6 +135,7 @@ pub struct ParamsPhysique {
     pub poussee_max_moteur: f64,
     pub poussee_max_chassis: f64,
     pub tau_moteur: f64,
+    pub effects: Effects,
     pub ratio_couple: f64,
     pub trainee: f64,
     pub amortissement: f64,
@@ -152,6 +154,7 @@ impl ParamsPhysique {
             poussee_max_moteur: p.poussee_max_moteur_n,
             poussee_max_chassis: p.poussee_max_chassis_n,
             tau_moteur: p.constante_temps_moteur_s,
+            effects: Effects::default(),
             ratio_couple: p.ratio_couple_poussee_m,
             trainee: p.trainee_lineaire_n_s_m,
             amortissement: p.amortissement_angulaire,
@@ -160,6 +163,18 @@ impl ParamsPhysique {
             couple_parasite: [0.0; 3],
         }
     }
+    pub(crate) fn response(&self, dt: f64, braking: bool) -> f64 {
+        if self.tau_moteur == 0. {
+            return 1.;
+        }
+        let tau = if braking && self.effects.slow_brake {
+            2. * self.tau_moteur
+        } else {
+            self.tau_moteur
+        };
+        1. - (-dt / tau).exp()
+    }
+
     fn valides(&self) -> bool {
         let positif = |x: f64| x.is_finite() && x > 0.0;
         positif(self.masse)
@@ -203,6 +218,7 @@ pub struct Dynamique {
     max_poussee: f64,
     /// Share of thrust gap caught up in half a step and in one step.
     reponse: [f64; 2],
+    braking: [f64; 2],
     etat: Etat,
     force: V3,
 }
@@ -212,13 +228,7 @@ impl Dynamique {
         if !p.valides() || !(dt.is_finite() && dt > 0.0) || !etat.est_fini() {
             return Err(Erreur::Parametre);
         }
-        let reponse = [0.5 * dt, dt].map(|s| {
-            if p.tau_moteur > 0.0 {
-                1.0 - (-s / p.tau_moteur).exp()
-            } else {
-                1.0
-            }
-        });
+        let response = |braking| [0.5 * dt, dt].map(|s| p.response(s, braking));
         let mut etat = etat;
         let qn = etat.q.iter().map(|x| x * x).sum::<f64>().sqrt();
         if !(qn.is_finite() && qn > 0.0) {
@@ -236,7 +246,8 @@ impl Dynamique {
             inv_masse: 1.0 / p.masse,
             drag_sur_masse: p.trainee / p.masse,
             max_poussee: p.poussee_max_moteur.min(p.poussee_max_chassis),
-            reponse,
+            reponse: response(false),
+            braking: response(true),
             etat,
             force: [0.0; 3],
         };
@@ -274,7 +285,8 @@ impl Dynamique {
             ],
         );
         let poussee = (e.poussees[0] + e.poussees[1] + e.poussees[2] + e.poussees[3]) / p.masse;
-        [-air[0], -air[1], poussee - air[2]]
+        let gain = p.effects.lift(e.position, p.vent[2] - e.vitesse[2], p.bras);
+        [-air[0], -air[1], poussee * gain - air[2]]
     }
 
     /// Derivatives of velocity, quaternion and rotation.
@@ -311,15 +323,15 @@ impl Dynamique {
 
     /// Sum of thrusts and motor torque, without damping.
     #[inline(always)]
-    fn effort(&self, f: V4) -> (f64, V3) {
+    fn effort(&self, f: V4, gain: f64) -> (f64, V3) {
         let p = &self.p;
         let somme = |s: [f64; 4]| s[0] * f[0] + s[1] * f[1] + s[2] * f[2] + s[3] * f[3];
         let couple = [
-            p.bras * somme(SIGNES_ROULIS) + p.couple_parasite[0],
-            p.bras * somme(SIGNES_TANGAGE) + p.couple_parasite[1],
+            gain * p.bras * somme(SIGNES_ROULIS) + p.couple_parasite[0],
+            gain * p.bras * somme(SIGNES_TANGAGE) + p.couple_parasite[1],
             p.ratio_couple * somme(SIGNES_LACET) + p.couple_parasite[2],
         ];
-        (f[0] + f[1] + f[2] + f[3], couple)
+        (gain * (f[0] + f[1] + f[2] + f[3]), couple)
     }
 
     /// Advances one step with constant commands from 0 to 1.
@@ -337,6 +349,11 @@ impl Dynamique {
             return Err(Erreur::Commande);
         }
         let (p, dt, e) = (self.p, self.dt, self.etat);
+        // Reuse the fault rig near the ramp, including its contact substeps.
+        if p.effects.landing && e.position[2] + dt * e.vitesse[2].min(0.) <= 2. * p.bras + 0.1 {
+            (self.etat, self.force) = crate::faults::landing_step(p, e, commandes, dt)?;
+            return Ok(());
+        }
         let max = self.max_poussee;
         let cible: V4 = [
             (commandes[0] * max * p.facteurs[0]).clamp(0.0, p.poussee_max_chassis),
@@ -344,24 +361,29 @@ impl Dynamique {
             (commandes[2] * max * p.facteurs[2]).clamp(0.0, p.poussee_max_chassis),
             (commandes[3] * max * p.facteurs[3]).clamp(0.0, p.poussee_max_chassis),
         ];
-        // Between two bounded values, the exponential response stays bounded.
-        let [r_mid, r_fin] = self.reponse;
-        let f0 = e.poussees;
-        let f_mid: V4 = [
-            f0[0] + r_mid * (cible[0] - f0[0]),
-            f0[1] + r_mid * (cible[1] - f0[1]),
-            f0[2] + r_mid * (cible[2] - f0[2]),
-            f0[3] + r_mid * (cible[3] - f0[3]),
-        ];
-        let f_fin: V4 = [
-            f0[0] + r_fin * (cible[0] - f0[0]),
-            f0[1] + r_fin * (cible[1] - f0[1]),
-            f0[2] + r_fin * (cible[2] - f0[2]),
-            f0[3] + r_fin * (cible[3] - f0[3]),
-        ];
+        // An instantaneous motor has reached its target even at RK4 k1.
+        let f0 = if p.tau_moteur == 0. {
+            cible
+        } else {
+            e.poussees
+        };
+        let thrust = |stage: usize| {
+            std::array::from_fn(|i| {
+                let r = if p.effects.slow_brake && cible[i] < f0[i] {
+                    self.braking[stage]
+                } else {
+                    self.reponse[stage]
+                };
+                f0[i] + r * (cible[i] - f0[i])
+            })
+        };
+        let f_mid = thrust(0);
+        let f_fin = thrust(1);
         self.etat.poussees = f_fin;
 
-        let (t_fin, c_fin) = self.effort(f_fin);
+        // Hold the air correction over this tick. RPM and battery load still use motor thrust.
+        let gain = p.effects.lift(e.position, p.vent[2] - e.vitesse[2], p.bras);
+        let (t_fin, c_fin) = self.effort(f_fin, gain);
         if e.au_sol
             && e.position[2] <= 0.0
             && e.vitesse[2] <= 0.0
@@ -371,8 +393,8 @@ impl Dynamique {
             self.force = [0.0, 0.0, G];
             return Ok(());
         }
-        let (t0, c0) = self.effort(f0);
-        let (t_mid, c_mid) = self.effort(f_mid);
+        let (t0, c0) = self.effort(f0, gain);
+        let (t_mid, c_mid) = self.effort(f_mid, gain);
 
         let (v, q, o) = (e.vitesse, e.q, e.omega);
         let h = 0.5 * dt;

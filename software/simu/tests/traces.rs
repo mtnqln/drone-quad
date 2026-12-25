@@ -72,6 +72,7 @@ struct Cas {
     phases: [[f64; 3]; 2],
     pannes: Vec<Panne>,
     vol: Option<(Dynamique, Injecteur)>,
+    instant: Option<Dynamique>,
     pas: u64,
 }
 
@@ -102,6 +103,7 @@ fn rejouer(p: &'static ParamsDrone) {
                     phases: [[0.0; 3]; 2],
                     pannes: Vec::new(),
                     vol: None,
+                    instant: None,
                     pas: 0,
                 });
             }
@@ -144,17 +146,33 @@ fn rejouer(p: &'static ParamsDrone) {
                     poussees: quatre(&v[12..]),
                     au_sol: v[16] == 1.0,
                 };
-                let d = Dynamique::new(c.physique, depart, c.dt).unwrap();
+                // Python still uses old thrust at k1, then target at k2..k4.
+                // A 1 ns lag reproduces that exact history at 2.5 ms. The true
+                // zero-lag step is checked against closed forms in physics_check.
+                let mut replay = c.physique;
+                if replay.tau_moteur == 0. {
+                    assert_eq!(c.dt, 0.0025);
+                    c.instant = Some(Dynamique::new(replay, depart, c.dt).unwrap());
+                    replay.tau_moteur = 1e-9;
+                }
+                let d = Dynamique::new(replay, depart, c.dt).unwrap();
                 c.vol = Some((d, Injecteur::new(&c.pannes)));
             }
             "C" => {
                 let c = cas.as_mut().unwrap();
-                c.vol
-                    .as_mut()
-                    .unwrap()
-                    .0
-                    .pas(quatre(&nombres(&mots[1..])))
-                    .unwrap();
+                let cmd = quatre(&nombres(&mots[1..]));
+                c.vol.as_mut().unwrap().0.pas(cmd).unwrap();
+                // Also fly every recorded step at zero lag. It must match motors
+                // already at the target, independent of the preceding command.
+                if let Some(d) = &mut c.instant {
+                    let mut spun = *d.etat();
+                    spun.poussees = cmd.map(|u| u * c.physique.poussee_max_moteur);
+                    let mut reference = Dynamique::new(c.physique, spun, c.dt).unwrap();
+                    reference.pas(cmd).unwrap();
+                    d.pas(cmd).unwrap();
+                    assert_eq!(d.etat(), reference.etat());
+                    assert_eq!(d.force(), reference.force());
+                }
                 c.pas += 1;
             }
             "E" => {
