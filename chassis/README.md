@@ -26,6 +26,6 @@ Look at the bottom of your motor: measure its diameter and the distance between 
 - Measure the thread depth of the motor first. The screws enter 3 to 3.6 mm in the new versions. A screw that is too long touches the windings.
 - Check the propeller hub: the 28xx has an M5 shaft, the 2004 needs a T-mount propeller (1.5 mm shaft, 2 screws).
 
-Another motor? Add it to [`motors.yaml`](motors.yaml), then run `./motors.sh`: it builds and tests every version and compares the thrust with the 12 N already verified.
+Another motor? Add a file in [`motors/`](motors/), see [`motors/README.md`](motors/README.md), then run `./motors.sh`: it builds and tests every version and compares the thrust with the 12 N already verified.
 
 `commun/`: print profile, slicing, and gcode test, shared by both.

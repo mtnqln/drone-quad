@@ -4,7 +4,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'commun'))
 import motors
 P=dict(R=220.0,r0=56.0,arm_h=36.0,plate_t=4.0,hw_root=17.0,hw_tip=11.0,pad_r=18.0,pad_t=6.0,seat_t=4.6,
  foot_h=60.0,foot_x=189.0,bolt_r=(64.0,86.0),bolt_y=11.0,bolt_d=3.6,land_r=94.0,land_hw=18.0,bay_w=52.0)
-M=motors.mount('grand-drone'); P.update(pad_r=M['pad']/2,seat_t=M['seat'])      # motor version, see ../../motors.yaml. Only the arm uses it
+M=motors.mount('grand-drone'); P.update(pad_r=M['pad']/2,seat_t=M['seat'])      # motor version, see ../../motors/mounts.yaml. Only the arm uses it
 s2=math.sqrt(2)
 # Modular interface, identical on both plates: M3 pairs with a single 70 mm spacing.
 # 4 holes at the center (70x70 square, deck columns) + 2 per side at 74 mm from the center (outer modules).

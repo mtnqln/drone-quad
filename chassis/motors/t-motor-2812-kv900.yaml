@@ -1,0 +1,9 @@
+name: T-Motor 2812 KV900
+drone: grand-drone
+family: 28xx
+order: 2
+diameter: 32.9
+pattern: [19, 19]
+mass: 73.4
+full: [21.30, 2994]
+source: "https://uav-en.tmotor.com/2026/fpv-motor_0126/1335.html"

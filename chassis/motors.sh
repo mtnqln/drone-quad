@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and tests every motor version of both drones with the whole bench. The families are in motors.yaml.
+# Builds and tests every motor version of both drones with the whole bench. The families are in motors/mounts.yaml.
 #   ./motors.sh                    all versions, about 10 min
 #   ./motors.sh petit-drone 25xx   one version
 #   ./motors.sh --publish [...]    also copies the files of the accepted versions to DRONE/versions/VERSION/

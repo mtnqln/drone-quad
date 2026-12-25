@@ -1,0 +1,6 @@
+name: A2212 1000 KV
+drone: grand-drone
+family: 22xx
+order: 1
+interface: true
+source: "partage/interfaces/electronique.yaml"

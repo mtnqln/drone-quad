@@ -26,7 +26,7 @@ if not Q:       # the three groups in parallel
     for p in ps: print(''.join(l for l in p.communicate()[0].splitlines(True) if not l.startswith('SUMMARY')),end='')
     bad=any(p.returncode for p in ps); print('SUMMARY','FAIL' if bad else 'ALL OK'); sys.exit(bad)
 T=P['plate_t'];H=P['arm_h'];ZG=2.5;ok=True      # ZG: base of the guard
-MH,DZ=M['prop'],(-1.0,9.0)                        # height of the propeller seat (../../motors.yaml); blade: -1 to +9 mm around it
+MH,DZ=M['prop'],(-1.0,9.0)                        # height of the propeller seat (../../motors/mounts.yaml); blade: -1 to +9 mm around it
 R=Report('petit-drone')      # common limits: chassis/bench/limits.yaml
 def chk(n,c,v='',lim=None):
     global ok; ok&=bool(c); print(('OK   ' if c else 'FAIL '),n,v,flush=True); R.check(n,c,v,lim,show=False)

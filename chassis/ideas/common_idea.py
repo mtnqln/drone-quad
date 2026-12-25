@@ -1,5 +1,5 @@
 """Shared helpers for chassis/ideas/ architectures (petit-drone target).
-Reads real specs from partage/interfaces/petit-drone/ and chassis/motors.yaml."""
+Reads real specs from partage/interfaces/petit-drone/ and chassis/motors/."""
 import importlib.util,json,math,os,sys
 from pathlib import Path
 

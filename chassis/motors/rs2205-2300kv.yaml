@@ -1,0 +1,6 @@
+name: RS2205 2300 KV
+drone: petit-drone
+family: 22xx
+order: 1
+interface: true
+source: "partage/interfaces/petit-drone/electronique.yaml"

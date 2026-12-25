@@ -5,7 +5,7 @@
 **Test bench:** one command gives the verdict for both drones, see [`bench/README.md`](bench/README.md).
 The bench accepts both drones. The user accepted 40 mm for the front and rear holes of the small drone (decision 0008).
 **Print test (#99):** rejects walls thinner than the nozzle, reports time, filament and an estimated lifting score.
-**Motor versions (#134):** `./motors.sh` builds and tests one mount per motor family, see [`README.md`](README.md#my-motor-my-file). The bench accepts 28xx (large), 25xx and 20xx (small); the published files do not change.
+**Motor versions (#134, #225):** `chassis/motors/` holds one YAML file per real motor plus `mounts.yaml` for the generic mounts (`commun/motors.py` validates them; `commun/test_motors.py`). `./motors.sh` builds and tests one mount per motor family, see [`README.md`](README.md#my-motor-my-file). The bench accepts 28xx (large), 25xx and 20xx (small); the published files do not change. Ares Crossfire 280 2204 2300 KV is listed with unmeasured/`a_definir` fields and cannot accept a design.
 Strength is calculated for them too. Thrust on 3S is an estimate.
 **Strength (#97):** calculated for each design, see [`bench/README.md`](bench/README.md#strength). Nothing is measured, and a human must choose `strength.min_safety_factor`.
 **Vibration (#98):** natural frequencies with and without modules and across motor versions, compared with hover speed and software filters, see [`bench/README.md`](bench/README.md#vibration). Nothing is measured, and a human must choose `vibration.min_mode_separation`.

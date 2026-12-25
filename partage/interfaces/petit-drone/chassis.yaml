@@ -21,7 +21,7 @@ specs:
     diametre_max: {valeur: 29, unite: mm, statut: calcule, source: "frame.py pad_r=14.5", note: "0.5 mm clearance around, inside the guard"}
     poussee_max_verifiee: {valeur: 12, unite: N, statut: calcule, source: "chassis/petit-drone/VERIFICATION.md", note: "per motor, safety factor 5.6 at 12 N, 8.4 at 8 N"}
     poussee_min_souhaitee: {valeur: 410, unite: g, statut: calcule, source: "poussée/poids >= 2 à 810 g", note: "per motor, with 270 g of modules"}
-    versions_support: {valeur: [22xx, 25xx, 20xx], unite: "-", statut: calcule, source: "chassis/motors.yaml", note: "one body and guards per motor family. 22xx is the published version, described here. 25xx: same holes, 32 mm at most. 20xx: 4 M2 holes on 12 mm, 25 mm at most, 0.05 N·m. 3S only: strength calculated at 12 N per motor, see chassis/bench/README.md"}
+    versions_support: {valeur: [22xx, 25xx, 20xx], unite: "-", statut: calcule, source: "chassis/motors/mounts.yaml", note: "one body and guards per motor family. 22xx is the published version, described here. 25xx: same holes, 32 mm at most. 20xx: 4 M2 holes on 12 mm, 25 mm at most, 0.05 N·m. 3S only: strength calculated at 12 N per motor, see chassis/bench/README.md"}
     temperature_max_embase: {valeur: 50, unite: "°C", statut: hypothese, source: "ramollissement PLA+ vers 55-60 °C"}
   helice:
     diametre_max: {valeur: 127, unite: mm, statut: calcule, source: "frame.py prop_r", note: "5 inches; 3.5 mm clearance to the guard"}
