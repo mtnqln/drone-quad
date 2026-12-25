@@ -124,17 +124,44 @@ impl Worst {
     }
 }
 
-/// `seeds` flights of one case, one thread each.
-pub fn worst(case: &Case, seeds: u64) -> Worst {
+/// `seeds` flights of one case, spread across at most `jobs` threads.
+pub fn worst_jobs(case: &Case, seeds: u64, jobs: usize) -> Worst {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let next = AtomicU64::new(0);
+    let threads = jobs.max(1).min(seeds.max(1) as usize);
     let mut w = Worst::default();
-    std::thread::scope(|s| {
-        let flights: Vec<_> = (0..seeds)
-            .map(|i| graine_du_vol(1, i))
-            .map(|seed| (seed, s.spawn(move || case.fly(seed))))
+    let results: Vec<(u64, Bilan)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut local = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= seeds {
+                            return local;
+                        }
+                        let seed = graine_du_vol(1, i);
+                        local.push((i, seed, case.fly(seed)));
+                    }
+                })
+            })
             .collect();
-        for (seed, f) in flights {
-            w.add(&f.join().expect("a study thread stopped"), seed);
-        }
+        let mut all: Vec<(u64, u64, Bilan)> = workers
+            .into_iter()
+            .flat_map(|f| f.join().expect("a study thread stopped"))
+            .collect();
+        // Keep seed order deterministic for tie-breaking.
+        all.sort_unstable_by_key(|(i, _, _)| *i);
+        all.into_iter().map(|(_, seed, b)| (seed, b)).collect()
     });
+    for (seed, b) in results {
+        w.add(&b, seed);
+    }
     w
+}
+
+/// `seeds` flights of one case, using all available CPU cores.
+pub fn worst(case: &Case, seeds: u64) -> Worst {
+    let jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
+    worst_jobs(case, seeds, jobs)
 }

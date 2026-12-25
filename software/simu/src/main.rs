@@ -8,19 +8,19 @@ use simu::{
     params_generes::TOUS,
     pilote::{Manoeuvre, Pilote},
     scenarios,
-    study::{descent, worst, Case},
+    study::{descent, worst_jobs, Case},
 };
 use std::{process::ExitCode, time::Instant};
 
 const AIDE: &str = "Simulateur, aucun matériel connecté.
-  simu demo                      un décollage et un virage, à 400 Hz et 8 kHz
-  simu scenarios                 essais de référence des deux drones
-  simu campagne N [GRAINE]       N vols au hasard par drone et par cadence
-  simu gusts N [SEED]            same campaign with gusts, used battery and motor curve
-  simu study N                   60 s flights in gusts, worst of N seeds per line
-  simu rejouer DRONE HZ GRAINE   un vol de campagne en détail
+  simu demo                          un décollage et un virage, à 400 Hz et 8 kHz
+  simu scenarios                     essais de référence des deux drones
+  simu campagne N [GRAINE] [--jobs J] N vols au hasard par drone et par cadence
+  simu gusts N [SEED] [--jobs J]     same campaign with gusts, used battery and motor curve
+  simu study N [--jobs J]            60 s flights in gusts, worst of N seeds per line
+  simu rejouer DRONE HZ GRAINE       un vol de campagne en détail
   simu replay-gusts DRONE HZ SEED
-  simu outside DRONE             one flight driven by an external process (stdin/stdout)";
+  simu outside DRONE                 one flight driven by an external process (stdin/stdout)";
 const CADENCES: [u32; 2] = [400, 8000];
 
 fn nombre<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -82,19 +82,19 @@ fn tous_les_scenarios() -> bool {
     ok
 }
 
-fn lancer_campagne(vols: usize, base: u64, player: Player) -> bool {
-    let fils = std::thread::available_parallelism().map_or(1, |n| n.get());
+fn lancer_campagne(vols: usize, base: u64, jobs: usize, player: Player) -> bool {
     let mut ok = true;
     for p in TOUS {
         for hz in CADENCES {
             let debut = Instant::now();
             ok &= simu::campagne::incidents_temps(p, hz);
-            let r = campaign(p, hz, base, vols, fils, player);
+            let r = campaign(p, hz, base, vols, jobs, player);
             let duree = debut.elapsed().as_secs_f64();
             let echecs: Vec<_> = r.iter().filter(|r| r.echec.is_some()).collect();
             ok &= echecs.is_empty();
+            let rate = vols as f64 / duree.max(1e-9);
             println!(
-                "{:<12} {hz:>4} Hz  {vols} vols en {duree:.1} s, {} échecs",
+                "{:<12} {hz:>4} Hz  {vols} vols en {duree:.2} s ({rate:.0} vols/s, {jobs} jobs), {} échecs",
                 p.nom,
                 echecs.len()
             );
@@ -123,7 +123,7 @@ fn lancer_campagne(vols: usize, base: u64, player: Player) -> bool {
     ok
 }
 
-fn study(seeds: u64) {
+fn study(seeds: u64, jobs: usize) {
     let table = |held: &[bool], winds: &[f64], power: Option<Power>| {
         println!("drone         rate sticks    wind gusts bias | tilt deg (seed) | error deg (seed) | saturated s | lost");
         for drone in TOUS {
@@ -141,7 +141,7 @@ fn study(seeds: u64) {
                                     power,
                                     bias,
                                 };
-                                let w = worst(&case, seeds);
+                                let w = worst_jobs(&case, seeds, jobs);
                                 println!(
                                     "{:<12} {hz:>5} {:<8} {wind:>4} {:>5} {bias:<4} | {:>5.2} ({:>10}) | {:>5.2} ({:>10}) | {:>6.3} | {}/{seeds}",
                                     drone.nom,
@@ -201,16 +201,48 @@ fn trouver(nom: &str) -> Result<&'static ParamsDrone, String> {
         .ok_or(format!("drone inconnu : {nom}"))
 }
 
+fn parse_jobs<'a>(args: &'a [&'a str]) -> Result<(usize, Vec<&'a str>), String> {
+    let mut jobs = None;
+    let mut rest = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--jobs" {
+            let val = args
+                .get(i + 1)
+                .ok_or_else(|| "missing value after --jobs".to_string())?;
+            let n: usize = nombre(val)?;
+            if n == 0 {
+                return Err("--jobs must be at least 1".into());
+            }
+            jobs = Some(n);
+            i += 2;
+        } else if let Some(val) = args[i].strip_prefix("--jobs=") {
+            let n: usize = nombre(val)?;
+            if n == 0 {
+                return Err("--jobs must be at least 1".into());
+            }
+            jobs = Some(n);
+            i += 1;
+        } else {
+            rest.push(args[i]);
+            i += 1;
+        }
+    }
+    let default_jobs = std::thread::available_parallelism().map_or(1, |n| n.get());
+    Ok((jobs.unwrap_or(default_jobs), rest))
+}
+
 fn executer(args: &[&str]) -> Result<bool, String> {
-    match args {
+    let (jobs, rest) = parse_jobs(args)?;
+    match rest.as_slice() {
         ["demo"] => demo(),
         ["scenarios"] => Ok(tous_les_scenarios()),
-        ["campagne", n] => Ok(lancer_campagne(nombre(n)?, 1, jouer)),
-        ["campagne", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?, jouer)),
-        ["gusts", n] => Ok(lancer_campagne(nombre(n)?, 1, play_gusts)),
-        ["gusts", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?, play_gusts)),
+        ["campagne", n] => Ok(lancer_campagne(nombre(n)?, 1, jobs, jouer)),
+        ["campagne", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?, jobs, jouer)),
+        ["gusts", n] => Ok(lancer_campagne(nombre(n)?, 1, jobs, play_gusts)),
+        ["gusts", n, base] => Ok(lancer_campagne(nombre(n)?, nombre(base)?, jobs, play_gusts)),
         ["study", n] => {
-            study(nombre(n)?);
+            study(nombre(n)?, jobs);
             Ok(true)
         }
         ["outside", nom] => {

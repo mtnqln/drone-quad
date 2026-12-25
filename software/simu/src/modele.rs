@@ -86,11 +86,13 @@ pub fn quaternion([roulis, tangage, lacet]: V3) -> V4 {
 }
 
 fn unitaire(q: V4) -> V4 {
-    let n = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let n2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    let n = n2.sqrt();
     if n <= 0.0 || !n.is_finite() {
         return [1.0, 0.0, 0.0, 0.0];
     }
-    q.map(|x| x * (1.0 / n))
+    let inv = 1.0 / n;
+    [q[0] * inv, q[1] * inv, q[2] * inv, q[3] * inv]
 }
 
 /// Vertical body axis expressed in world.
@@ -168,9 +170,14 @@ impl ParamsPhysique {
             && self.tau_moteur.is_finite()
             && self.tau_moteur >= 0.0
             && self.facteurs.iter().all(|x| x.is_finite() && *x >= 0.0)
-            && [self.ratio_couple, self.trainee, self.amortissement]
+            && self.trainee.is_finite()
+            && self.trainee >= 0.0
+            && self.amortissement.is_finite()
+            && self.amortissement >= 0.0
+            && self.ratio_couple.is_finite()
+            && self
+                .vent
                 .iter()
-                .chain(&self.vent)
                 .chain(&self.couple_parasite)
                 .all(|x| x.is_finite())
     }
@@ -191,6 +198,9 @@ pub enum Erreur {
 pub struct Dynamique {
     p: ParamsPhysique,
     dt: f64,
+    inv_masse: f64,
+    drag_sur_masse: f64,
+    max_poussee: f64,
     /// Share of thrust gap caught up in half a step and in one step.
     reponse: [f64; 2],
     etat: Etat,
@@ -210,12 +220,22 @@ impl Dynamique {
             }
         });
         let mut etat = etat;
+        let qn = etat.q.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if !(qn.is_finite() && qn > 0.0) {
+            return Err(Erreur::Parametre);
+        }
+        if (qn - 1.0).abs() > 1e-12 {
+            etat.q = etat.q.map(|x| x * (1.0 / qn));
+        }
         etat.poussees = etat.poussees.map(|f| f.clamp(0.0, p.poussee_max_chassis));
         etat.position[2] = etat.position[2].max(0.0);
         etat.au_sol &= etat.position[2] <= 0.0;
         let mut d = Self {
             p,
             dt,
+            inv_masse: 1.0 / p.masse,
+            drag_sur_masse: p.trainee / p.masse,
+            max_poussee: p.poussee_max_moteur.min(p.poussee_max_chassis),
             reponse,
             etat,
             force: [0.0; 3],
@@ -244,28 +264,42 @@ impl Dynamique {
         if e.au_sol {
             return monde_vers_corps(e.q, [0.0, 0.0, G]);
         }
-        let k = p.trainee / p.masse;
-        let air = monde_vers_corps(e.q, std::array::from_fn(|i| k * (e.vitesse[i] - p.vent[i])));
-        let poussee = e.poussees.iter().sum::<f64>() / p.masse;
+        let k = self.drag_sur_masse;
+        let air = monde_vers_corps(
+            e.q,
+            [
+                k * (e.vitesse[0] - p.vent[0]),
+                k * (e.vitesse[1] - p.vent[1]),
+                k * (e.vitesse[2] - p.vent[2]),
+            ],
+        );
+        let poussee = (e.poussees[0] + e.poussees[1] + e.poussees[2] + e.poussees[3]) / p.masse;
         [-air[0], -air[1], poussee - air[2]]
     }
 
     /// Derivatives of velocity, quaternion and rotation.
+    #[inline(always)]
     fn derivees(&self, v: V3, q: V4, o: V3, poussee: f64, couple: V3) -> (V3, V4, V3) {
         let p = &self.p;
         let [w, x, y, z] = unitaire(q);
         let haut = axe_haut([w, x, y, z]);
-        let inv = 1.0 / p.masse;
-        let mut a: V3 =
-            std::array::from_fn(|i| (haut[i] * poussee - p.trainee * (v[i] - p.vent[i])) * inv);
-        a[2] -= G;
+        let inv = self.inv_masse;
+        let a: V3 = [
+            (haut[0] * poussee - p.trainee * (v[0] - p.vent[0])) * inv,
+            (haut[1] * poussee - p.trainee * (v[1] - p.vent[1])) * inv,
+            (haut[2] * poussee - p.trainee * (v[2] - p.vent[2])) * inv - G,
+        ];
         let dq = [
             0.5 * (-x * o[0] - y * o[1] - z * o[2]),
             0.5 * (w * o[0] + y * o[2] - z * o[1]),
             0.5 * (w * o[1] - x * o[2] + z * o[0]),
             0.5 * (w * o[2] + x * o[1] - y * o[0]),
         ];
-        let t = plus(couple, -p.amortissement, o);
+        let t = [
+            couple[0] - p.amortissement * o[0],
+            couple[1] - p.amortissement * o[1],
+            couple[2] - p.amortissement * o[2],
+        ];
         let [ix, iy, iz] = p.inertie;
         let d_o = [
             (t[0] - (iz - iy) * o[1] * o[2]) / ix,
@@ -276,31 +310,55 @@ impl Dynamique {
     }
 
     /// Sum of thrusts and motor torque, without damping.
+    #[inline(always)]
     fn effort(&self, f: V4) -> (f64, V3) {
         let p = &self.p;
-        let somme = |s: [f64; 4]| (0..4).map(|i| s[i] * f[i]).sum::<f64>();
+        let somme = |s: [f64; 4]| s[0] * f[0] + s[1] * f[1] + s[2] * f[2] + s[3] * f[3];
         let couple = [
-            p.bras * somme(SIGNES_ROULIS),
-            p.bras * somme(SIGNES_TANGAGE),
-            p.ratio_couple * somme(SIGNES_LACET),
+            p.bras * somme(SIGNES_ROULIS) + p.couple_parasite[0],
+            p.bras * somme(SIGNES_TANGAGE) + p.couple_parasite[1],
+            p.ratio_couple * somme(SIGNES_LACET) + p.couple_parasite[2],
         ];
-        (f.iter().sum(), plus(couple, 1.0, p.couple_parasite))
+        (f[0] + f[1] + f[2] + f[3], couple)
     }
 
     /// Advances one step with constant commands from 0 to 1.
     pub fn pas(&mut self, commandes: V4) -> Result<(), Erreur> {
+        self.pas_avec_force(commandes, true)
+    }
+
+    /// Same as `pas`, but skips refreshing `force()` when the caller will not read it.
+    pub(crate) fn pas_avec_force(
+        &mut self,
+        commandes: V4,
+        calculer_force: bool,
+    ) -> Result<(), Erreur> {
         if !commandes.iter().all(|c| (0.0..=1.0).contains(c)) {
             return Err(Erreur::Commande);
         }
         let (p, dt, e) = (self.p, self.dt, self.etat);
-        let max = p.poussee_max_moteur.min(p.poussee_max_chassis);
-        let cible: V4 = std::array::from_fn(|i| {
-            (commandes[i] * max * p.facteurs[i]).clamp(0.0, p.poussee_max_chassis)
-        });
+        let max = self.max_poussee;
+        let cible: V4 = [
+            (commandes[0] * max * p.facteurs[0]).clamp(0.0, p.poussee_max_chassis),
+            (commandes[1] * max * p.facteurs[1]).clamp(0.0, p.poussee_max_chassis),
+            (commandes[2] * max * p.facteurs[2]).clamp(0.0, p.poussee_max_chassis),
+            (commandes[3] * max * p.facteurs[3]).clamp(0.0, p.poussee_max_chassis),
+        ];
         // Between two bounded values, the exponential response stays bounded.
-        let [f_mid, f_fin] = self.reponse.map(|r| {
-            std::array::from_fn::<f64, 4, _>(|i| e.poussees[i] + r * (cible[i] - e.poussees[i]))
-        });
+        let [r_mid, r_fin] = self.reponse;
+        let f0 = e.poussees;
+        let f_mid: V4 = [
+            f0[0] + r_mid * (cible[0] - f0[0]),
+            f0[1] + r_mid * (cible[1] - f0[1]),
+            f0[2] + r_mid * (cible[2] - f0[2]),
+            f0[3] + r_mid * (cible[3] - f0[3]),
+        ];
+        let f_fin: V4 = [
+            f0[0] + r_fin * (cible[0] - f0[0]),
+            f0[1] + r_fin * (cible[1] - f0[1]),
+            f0[2] + r_fin * (cible[2] - f0[2]),
+            f0[3] + r_fin * (cible[3] - f0[3]),
+        ];
         self.etat.poussees = f_fin;
 
         let (t_fin, c_fin) = self.effort(f_fin);
@@ -313,7 +371,7 @@ impl Dynamique {
             self.force = [0.0, 0.0, G];
             return Ok(());
         }
-        let (t0, c0) = self.effort(e.poussees);
+        let (t0, c0) = self.effort(f0);
         let (t_mid, c_mid) = self.effort(f_mid);
 
         let (v, q, o) = (e.vitesse, e.q, e.omega);
@@ -341,7 +399,9 @@ impl Dynamique {
             self.force = [0.0, 0.0, G];
         } else {
             self.etat.au_sol = false;
-            self.force = self.force_specifique();
+            if calculer_force {
+                self.force = self.force_specifique();
+            }
         }
         Ok(())
     }
