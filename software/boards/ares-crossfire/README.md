@@ -1,12 +1,13 @@
 # Ares Crossfire flight board
 
 **Remove the propellers and the battery before touching the board. PC tests only: nothing was flashed or powered.**
-The board is probably Naze32-compatible (USB is a CP2102). Chip, crystal and **every pin are *not verified***.
+The chips were read on photos on 2026-12-25: **STM32F103CBT6** (128 KiB flash, 20 KiB RAM) and CP2102 for USB. No brand on the board.
+It is probably Naze32-compatible. The crystal has no readable marking, and **every pin is still *not verified***.
 Written from ST and InvenSense documents and public hardware notes only, no GPL code.
 
-STM32F103, 72 MHz, no FPU, 20 KiB RAM, assumed 64 KiB flash. The [integer kernel](../../fixed/README.md) runs at 2 kHz.
+STM32F103, 72 MHz, no FPU, 20 KiB RAM, 128 KiB flash. The images also stay under 64 KiB. The [integer kernel](../../fixed/README.md) runs at 2 kHz.
 A crystal of 8 or 12 MHz is recognised at start, anything else stops with all motor pins low. The window is -3 to +2.6 %, the
-drift of the internal clock: a crystal up to 5 % too fast could still pass, so read its marking.
+drift of the internal clock: a crystal up to 5 % too fast could still pass, and its marking cannot be read: compare the clock with a logic analyser.
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
@@ -83,7 +84,7 @@ would grow past full throttle.
 
 ## What a human must check, without propellers
 
-1. Chip and crystal marking, every pad with a multimeter, `ACTIVE_MOTORS`, motor order and direction.
+1. Every pad with a multimeter, `ACTIVE_MOTORS`, motor order and direction.
 2. Default image: the six pads stay low during power-up, reset and run.
 3. `STATS` with a debugger, without halting the processor (the watchdog then resets it), 32-bit words: fast parts, mode, lost readings, damaged radio bytes, longest gyro end to pulse and longest slow
    part (cycles), crystal in MHz. Lost readings must stay near 0. Compare the cycles with the table above.
@@ -109,6 +110,17 @@ the kernel, not values of this drone.
   2 to 3 µs. After 100 µs the bus counts as dead.
 - **Priorities:** TIM2 1, I2C2 2, USART2 3, TIM3 and DMA 5. The last two share one priority, so the chain never interrupts itself.
 
+## Marked on the board (photos of 2026-12-25)
+
+| Marking | What it says |
+|---|---|
+| `BOOT0`, two free holes next to the processor | join them during power-up to enter the ROM bootloader |
+| `PWM1` "Picth", `PWM2` "Roll", `PWM3` to `PWM6` | the first two look meant for a camera mount: this fits `SERVO_TILT`, *not verified* |
+| `SBUS_IN`, `VCC5`, `GND`, three free holes | own input for S-BUS. An inverter behind it is likely, *not verified* |
+| `RC-CH1` to `RC-CH8` | the old receiver used one wire per channel |
+| White arrow | front, towards the GPS plug. Check `IMU_ROTATION` with it |
+| `BAT` and `GND`, two pads | battery voltage, pin of the chip unknown |
+
 ## Naze32-compatible pins to verify (`src/pins.rs` — all *not verified*)
 
 Sources: [juju.nz Naze32 Rev5 notes](https://juju.nz/michaelh/note/naze32/), [OpenNaze Rev6 schematic](https://github.com/jaygreco/OpenNaze) (`Naze32.sch`), [DroneTrest Rev6 guide](https://www.dronetrest.com/t/naze-32-revision-6-flight-controller-guide/1605), [Karooza Rev6 pinout](https://karooza.net/programming-naze32-with-arduino/), ST DS5319/RM0008/AN2606.
@@ -122,21 +134,13 @@ Sources: [juju.nz Naze32 Rev5 notes](https://juju.nz/michaelh/note/naze32/), [Op
 | USB / Bootloader | `PA9`, `PA10` | `USART1_TX`/`RX` -> CP2102 USB bridge and ST ROM bootloader |
 | SWD / LEDs | `PA13`/`PA14`, `PB4`/`PB3` | SWD debug (JTAG disabled); active-low status LEDs on `PB4` (LED0) and `PB3` (LED1) |
 
-## Save the original firmware FIRST (ST ROM bootloader)
+## Save the original firmware FIRST
 
-The STM32F103 has an unerasable USART1 ROM bootloader (ST AN2606 Table 4, AN3155). **Always back up the original flash before writing anything:**
-
-1. Disconnect battery and propellers. Connect USB (through the CP2102 wired to `PA9`/`PA10`) with the `BOOT0` pads bridged to 3.3 V (`BOOT1`/`PB2` LOW), then power/reset.
-2. Identify chip and flash size (`C8` = 64 KiB, `CB` = 128 KiB), then read two copies:
-   ```sh
-   stm32flash /dev/ttyUSB0
-   stm32flash -r backup-original.bin /dev/ttyUSB0
-   ```
-   Verify the file is 65,536 B (C8) or 131,072 B (CB) and not all `0xFF`.
+Follow [`backup/README.md`](backup/README.md) before anything is written. The tool can only read. The file must have 131,072 bytes.
 
 ## Read-Out Protection (RDP) warning
 
-On STM32F103 (ST RM0008 §3.4.2, PM0075 §2.4.1), if RDP is enabled on the stock board, the bootloader refuses reads (`NACK`). **Disabling RDP triggers a hardware mass erase of the entire internal flash**, permanently destroying the original firmware. If `stm32flash -r` is refused due to RDP, **stop** unless you accept losing the stock firmware.
+On STM32F103 (ST RM0008 §3.4.2, PM0075 §2.4.1), if RDP is enabled on the stock board, the bootloader refuses reads (`NACK`). **Disabling RDP triggers a hardware mass erase of the entire internal flash**, permanently destroying the original firmware. If the backup is refused because of RDP, **stop** unless you accept losing the stock firmware.
 
 ## Flashing and going back
 
@@ -146,4 +150,4 @@ On STM32F103 (ST RM0008 §3.4.2, PM0075 §2.4.1), if RDP is enabled on the stock
   stm32flash -w ares-crossfire.bin -v /dev/ttyUSB0
   ```
   Unbridge `BOOT0` and reset, then do the checks of the next section before any `motors` image.
-- **Restore the original firmware:** bridge `BOOT0`, reset, and run `stm32flash -w backup-original.bin -v /dev/ttyUSB0`, then unbridge `BOOT0` and reset.
+- **Restore the original firmware:** bridge `BOOT0`, reset, and run `stm32flash -w backup/saved/original.bin -v /dev/ttyUSB0`, then unbridge `BOOT0` and reset.
