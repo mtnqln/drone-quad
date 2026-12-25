@@ -14,7 +14,7 @@ The flight turns the body speeds into ZYX angle derivatives at the
 midpoint, at 400 or 500 Hz. Near vertical, if the cosine of the pitch
 falls below 0.0001 in absolute value, the conversion fails and the flight stops.
 With the motors stopped, this failure does not lock the kernel.
-`cascade.rs` shares motor headroom in priority order (roll and pitch first, then throttle, yaw last), caps low-throttle upward shift at `0.15` (below hover of both drones, an assumption) to avoid surprise climbs, and freezes integral growth (allowing unwind toward zero) whenever a motor or axis reaches its limit.
+`cascade.rs` shares motor headroom in priority order (roll and pitch first, then throttle, yaw last), raises a low throttle to `0.15` at most for a normal correction (below hover of both drones, an assumption) and higher only for a hard knock, so that tilt control is never weaker than when each motor was clamped alone, and freezes integral growth (allowing unwind toward zero) whenever a motor or axis reaches its limit.
 
 - `guard.rs` requires a valid radio and IMU and a throttle of at most 0.05
   at start. The first frame stays under radio control.

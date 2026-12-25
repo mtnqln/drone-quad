@@ -135,25 +135,25 @@ fn low_throttle_keeps_tilt_without_climb_or_yaw_spin() {
     assert!(z.abs() < 1e-6, "yaw={z} m={m:?}");
     assert!(t <= 0.15 + 1e-6, "surprise climb throttle={t} m={m:?}");
 
-    // Zero throttle with huge tilt + yaw: scaled tilt direction preserved, mean thrust <= 0.15.
+    // Zero throttle with huge tilt + yaw: tilt direction preserved, no more thrust than needed.
     let m = mix(0.0, [0.40, 0.20, 0.30]).unwrap();
     let (t, [x, y, z]) = decode(m);
-    assert!((x - 0.10).abs() < 1e-6, "roll={x} m={m:?}");
-    assert!((y - 0.05).abs() < 1e-6, "pitch={y} m={m:?}");
+    assert!((x - 0.20).abs() < 1e-6, "roll={x} m={m:?}");
+    assert!((y - 0.10).abs() < 1e-6, "pitch={y} m={m:?}");
     assert!(z.abs() < 1e-6, "yaw={z} m={m:?}");
-    assert!(t <= 0.15 + 1e-6, "surprise climb throttle={t} m={m:?}");
+    assert!(t <= 0.30 + 1e-6, "surprise climb throttle={t} m={m:?}");
 
     // Zero throttle with zero tilt: motors stay off, even with yaw demand.
     assert_eq!(mix(0.0, [0.0, 0.0, 0.0]), Some([0.0; 4]));
     assert_eq!(mix(0.0, [0.0, 0.0, 0.5]), Some([0.0; 4]));
     assert_eq!(mix(0.0, [0.0, 0.0, -0.5]), Some([0.0; 4]));
 
-    // Mid-low throttle (above boost cap): throttle is never raised by yaw or roll/pitch.
+    // Mid-low throttle: raised by roll and pitch only, as much as clamping each motor would.
     let m = mix(0.20, [0.20, 0.05, 0.30]).unwrap();
     let (t, [x, y, z]) = decode(m);
-    assert!((t - 0.20).abs() < 1e-6, "throttle={t} m={m:?}");
-    assert!((x - 0.16).abs() < 1e-6, "roll={x} m={m:?}");
-    assert!((y - 0.04).abs() < 1e-6, "pitch={y} m={m:?}");
+    assert!((t - 0.225).abs() < 1e-6, "throttle={t} m={m:?}");
+    assert!((x - 0.18).abs() < 1e-6, "roll={x} m={m:?}");
+    assert!((y - 0.045).abs() < 1e-6, "pitch={y} m={m:?}");
     assert!(z.abs() < 1e-6, "yaw={z} m={m:?}");
 }
 
@@ -246,12 +246,24 @@ fn priority_mix_invariants_across_full_grid_and_edges() {
                     if x.abs() + y.abs() <= rp_cap + 1e-6 {
                         assert!((rx - x).abs() < 1e-5 && (ry - y).abs() < 1e-5);
                     }
-                    // No surprise climb at low throttle, and yaw never shifts throttle.
-                    if t <= 0.15 {
-                        assert!(mt <= 0.15 + 1e-5, "climb at t={t}: mt={mt}");
-                    } else if t <= 0.5 {
-                        assert!((mt - t).abs() < 1e-5, "raised throttle at t={t}: mt={mt}");
+                    // Throttle rises only for the tilt, never for yaw.
+                    let tilt = x.abs() + y.abs();
+                    let highest = t.max(0.15_f32.min(tilt)).max(0.5 * (t + tilt));
+                    if t <= 0.5 {
+                        assert!(mt <= highest + 1e-5, "climb at t={t}: mt={mt}");
                     }
+                    // Never less tilt control than clamping each motor alone.
+                    let alone = [t - x + y, t - x - y, t + x + y, t + x - y];
+                    let spread = |m: [f32; 4]| {
+                        let m = m.map(|v| v.clamp(0.0, 1.0));
+                        m.iter().fold(0.0, |a: f32, v| a.max(*v))
+                            - m.iter().fold(1.0, |a: f32, v| a.min(*v))
+                    };
+                    let level = mix(t, [x, y, 0.0]).unwrap();
+                    assert!(
+                        spread(level) >= spread(alone) - 1e-5,
+                        "weak at {t} {x} {y}: {level:?}"
+                    );
                     if x == 0.0 && y == 0.0 {
                         assert!((mt - t).abs() < 1e-5);
                         if t == 0.0 {

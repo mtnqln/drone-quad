@@ -3,7 +3,7 @@
 
 /// Maximum effective throttle when lifting a low throttle to keep tilt control.
 /// Below hover of both drones (petit ~0.263, min ~0.206; grand ~0.349, min ~0.273)
-/// so low throttle never causes a surprise climb. Assumption.
+/// so a normal correction at low throttle never causes a climb. Assumption.
 const LOW_THROTTLE_BOOST_CAP: f32 = 0.15;
 
 /// Finite-only min/max: avoids IEEE NaN checks on Cortex-M4F after inputs are validated.
@@ -36,7 +36,10 @@ fn mix_limited(throttle: f32, [mut x, mut y, z]: [f32; 3]) -> Option<([f32; 4], 
         return None;
     }
     // 1. Roll and pitch first: keep tilt direction; cap upward shift at low throttle to prevent climb.
-    let rp_cap = fmin(fmax(throttle, LOW_THROTTLE_BOOST_CAP), 0.5);
+    // Above the cap, a hard knock still gets what clamping each motor alone would give: the largest
+    // difference between two motors is then throttle + rp_max, for the same mean thrust.
+    let knocked = 0.5 * (throttle + rp_max);
+    let rp_cap = fmin(fmax(fmax(throttle, LOW_THROTTLE_BOOST_CAP), knocked), 0.5);
     let rp_clipped = rp_max > rp_cap;
     let rp_span = if rp_clipped {
         let scale = rp_cap / rp_max;
