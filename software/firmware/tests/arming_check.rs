@@ -720,13 +720,9 @@ mod motor_test_checks {
     }
 }
 
-/// Proves Defect 5 in `software/vol/src/guard.rs` (do not edit `software/vol/`):
-/// Guard::at calls inactive(Idle) while disarmed, resetting `previous` and `repeats` every tick.
-/// A gyro frozen for > 1 s before arming therefore still arms and spins all 4 motors for 50 ms!
-/// Run with: `cargo test --features grand-drone --test arming_check -- --ignored`
+/// A gyro frozen before arming used to start the four motors for 50 ms.
 #[test]
-#[ignore = "defect in software/vol/src/guard.rs: frozen gyro before arming spins motors for 50 ms"]
-fn vol_guard_defect_frozen_imu_before_arming_spins_motors_for_50ms() {
+fn gyro_frozen_before_arming_never_starts_the_motors() {
     let mut rig = Rig::new(ready());
     // 1.125 s of identical frozen gyro on the ground while disarmed.
     for _ in 0..9000 {
@@ -740,8 +736,7 @@ fn vol_guard_defect_frozen_imu_before_arming_spins_motors_for_50ms() {
         };
         assert!(rig.fc.tick(rig.now, Some(frozen), false).motors.is_none());
     }
-    // Flip arm switch ON while gyro is STILL frozen: motors must stay off,
-    // but vol/src/guard.rs outputs Mode::Pilot for 399 ticks (49.875 ms).
+    // Arm switch on, gyro still frozen: the motors must stay off.
     let mut active_ticks = 0u32;
     for _ in 0..450 {
         rig.now += PERIOD;

@@ -93,6 +93,13 @@ impl Guard {
             assisted: false,
         }
     }
+    /// Motors off, but the frozen gyro check goes on: a sensor frozen on the ground blocks the start.
+    fn waiting(&mut self) -> Decision {
+        let (previous, repeats) = (self.previous, self.repeats);
+        let decision = self.inactive(Mode::Idle);
+        (self.previous, self.repeats) = (previous, repeats);
+        decision
+    }
     /// Chaque appel représente exactement un pas simulé.
     pub fn step(&mut self, input: Input) -> Decision {
         self.at(
@@ -117,25 +124,29 @@ impl Guard {
         if !imu_valide {
             return self.inactive(if self.mode == Idle { Idle } else { Stop });
         }
-        if radio.is_some_and(|r| !r.enabled) {
-            return self.inactive(Idle);
-        }
-        if matches!(self.mode, Cut | Stop) {
-            return self.inactive(self.mode);
-        }
-        let starting = self.mode == Idle;
-        if starting && !(level && radio.is_some_and(|r| r.throttle <= LOW_THROTTLE)) {
-            return self.inactive(Idle);
-        }
         self.repeats = if self.previous == Some(input.gyro) {
             self.repeats.saturating_add(dt_us)
         } else {
             periode
         };
         self.previous = Some(input.gyro);
+        if radio.is_some_and(|r| !r.enabled) {
+            return self.waiting();
+        }
+        if matches!(self.mode, Cut | Stop) {
+            return self.inactive(self.mode);
+        }
+        let starting = self.mode == Idle;
+        if starting && !(level && radio.is_some_and(|r| r.throttle <= LOW_THROTTLE)) {
+            return self.waiting();
+        }
         // 50 ms de mesures identiques, soit 20 pas à 400 Hz comme vol/securite.py.
         if self.repeats >= 50_000 {
-            return self.inactive(Stop);
+            return if starting {
+                self.waiting()
+            } else {
+                self.inactive(Stop)
+            };
         }
         let Some(pilot) = radio else {
             if !self.flown {
