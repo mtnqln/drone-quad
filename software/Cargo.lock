@@ -41,6 +41,8 @@ name = "m3"
 version = "0.1.0"
 dependencies = [
  "controle",
+ "fixed",
+ "simu",
 ]
 
 [[package]]

@@ -34,6 +34,15 @@ fn measures_and_refuses() {
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
+    // One label for all, or only the unlabelled rest.
+    let program = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/proof-3");
+    for (labels, name) in [("0x0 nowhere\n", "other"), ("bad\n", "bad line")] {
+        let file = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("labels.txt");
+        std::fs::write(&file, labels).unwrap();
+        let options = ["--call", "p_multiply", "--labels", file.to_str().unwrap()];
+        let (_, text) = m3("label.txt", "1 2\n", &options);
+        assert!(text.contains(name), "{program}: {text}");
+    }
     for (inputs, options, error) in [
         ("", &[][..], "no input"),
         ("1 x\n", &[], "not a 32-bit word: x"),

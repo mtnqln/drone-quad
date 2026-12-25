@@ -12,3 +12,8 @@ for level in 3 s; do
 done
 compile -C opt-level=3 --crate-type rlib --crate-name controle ../vol/src/lib.rs -o "$out/libcontrole.rlib"
 compile -C opt-level=3 -C lto --extern controle="$out/libcontrole.rlib" probe/tick.rs -o "$out/tick"
+# The integer kernel, with line numbers for tools/labels.py. They do not change the code.
+for level in 2 3; do
+    compile -C opt-level=$level -C debuginfo=line-tables-only --crate-type rlib --crate-name fixed ../fixed/src/lib.rs -o "$out/libfixed.rlib"
+    compile -C opt-level=$level -C debuginfo=line-tables-only -C lto --extern fixed="$out/libfixed.rlib" probe/integer.rs -o "$out/integer-$level"
+done

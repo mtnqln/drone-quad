@@ -1,14 +1,24 @@
 #![allow(dead_code)]
 use controle::{guard::Request, Mesures, Profil, Vol};
-use std::{path::PathBuf, process::Command, sync::OnceLock};
+use std::{io::Write, path::PathBuf, process::Command, sync::OnceLock};
 
+#[path = "../../examples/crossfire.rs"]
+pub mod crossfire;
 #[path = "../../examples/flight.rs"]
 pub mod flight;
 
 /// `probe/proof.rs` for the Cortex-M3, saved so that a PC without this target can run the proof.
 pub const PROOFS: [&[u8]; 2] = [include_bytes!("../proof-3"), include_bytes!("../proof-s")];
 
-/// Build the probes. None, with a message, where the Cortex-M3 target is not installed.
+/// Written directly: the test program hides what a passed test prints with `eprintln!`.
+pub fn skipped(test: &str) {
+    let text = format!(
+        "\nSKIPPED {test}: rust target thumbv7m-none-eabi is not installed, see m3/README.md\n"
+    );
+    std::io::stderr().write_all(text.as_bytes()).unwrap();
+}
+
+/// Build the probes. None where the Cortex-M3 target is not installed.
 pub fn build() -> Option<&'static PathBuf> {
     static FOLDER: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOLDER
@@ -20,7 +30,6 @@ pub fn build() -> Option<&'static PathBuf> {
                 .output();
             let library = query.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
             if !library.is_ok_and(|l| !l.is_empty() && PathBuf::from(l).exists()) {
-                eprintln!("SKIPPED: rust target thumbv7m-none-eabi is not installed");
                 return None;
             }
             let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("m3");

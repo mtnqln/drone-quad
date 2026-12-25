@@ -9,7 +9,7 @@ pub use clock::Bounds;
 use clock::Clock;
 use cpu::{Cpu, Kind, RAM};
 use elf::{Function, Segment};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// Wait states of the STM32F103 flash at 72 MHz.
 pub const WAIT: u64 = 2;
@@ -33,6 +33,8 @@ pub struct Run {
     /// Cycles inside the watched function, with the functions it calls.
     pub watched: Bounds,
     pub instructions: u64,
+    /// For each label of `Machine::label`, inside the watched function if there is one.
+    pub labels: Vec<Bounds>,
     /// Largest stack in bytes.
     pub stack: u32,
 }
@@ -44,6 +46,8 @@ pub struct Machine {
     parts: Vec<Part>,
     kinds: BTreeSet<Kind>,
     watched: Option<u32>,
+    labels: HashMap<u32, usize>,
+    names: usize,
     /// Wait states of the flash.
     pub wait: u64,
     /// Largest number of instructions in one call.
@@ -86,6 +90,8 @@ impl Machine {
             parts,
             kinds: BTreeSet::new(),
             watched: None,
+            labels: HashMap::new(),
+            names: 0,
             wait: WAIT,
             limit: 100_000_000,
             ram: (base, top),
@@ -123,6 +129,12 @@ impl Machine {
     pub fn watch(&mut self, name: &str) -> Result<(), String> {
         self.watched = Some(self.address(name)?);
         Ok(())
+    }
+    /// Sum the cycles of instructions by label, from 0. An address without a label counts for
+    /// the label that called it, or else for one more label at the end.
+    pub fn label(&mut self, labels: HashMap<u32, usize>) {
+        self.names = labels.values().max().map_or(0, |x| x + 1);
+        self.labels = labels;
     }
     pub fn parts(&self) -> &[Part] {
         &self.parts
@@ -163,6 +175,9 @@ impl Machine {
         let mut lowest = top;
         let mut entered: Option<(u32, u32, Bounds)> = None;
         let mut part = (0, 0, 0);
+        run.labels = vec![Bounds::default(); self.names + 1];
+        // Calls in progress: return address, stack, label of the caller.
+        let mut callers: Vec<(u32, u32, usize)> = vec![];
         while self.cpu.r[15] != END {
             let pc = self.cpu.r[15];
             if !(part.0..part.1).contains(&pc) {
@@ -179,6 +194,12 @@ impl Machine {
             if self.watched == Some(pc) && entered.is_none() {
                 entered = Some((lr & !1, sp, now));
             }
+            while callers.last().is_some_and(|c| c.0 == pc && sp >= c.1) {
+                callers.pop();
+            }
+            let caller = callers.last().map_or(self.names, |c| c.2);
+            let label = self.labels.get(&pc).copied().unwrap_or(caller);
+            let inside = self.watched.is_none() || entered.is_some();
             let place =
                 |parts: &[Part], e: &str| format!("{e}, at {pc:#010x} in {}", parts[part.2].name);
             let done = self.cpu.step();
@@ -186,6 +207,12 @@ impl Machine {
             clock.step(pc, size, &op);
             let after = clock.now();
             self.parts[part.2].own += after - now;
+            if inside {
+                run.labels[label] += after - now;
+            }
+            if matches!(kind, ("branch", 2) | ("bx", 1)) {
+                callers.push((self.cpu.r[14] & !1, sp, label));
+            }
             now = after;
             self.kinds.insert(kind);
             run.instructions += 1;

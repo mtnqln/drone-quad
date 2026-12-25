@@ -74,7 +74,7 @@ fn both_optimisations_give_the_same_bits() {
 #[test]
 fn the_saved_programs_match_their_source() {
     let Some(folder) = common::build() else {
-        return;
+        return common::skipped("the_saved_programs_match_their_source");
     };
     for (name, saved) in ["proof-3", "proof-s"].into_iter().zip(common::PROOFS) {
         let fresh = std::fs::read(folder.join(name)).unwrap();
@@ -86,16 +86,52 @@ fn the_saved_programs_match_their_source() {
     }
 }
 
+fn proved() -> std::collections::BTreeSet<m3::cpu::Kind> {
+    let check = |file: &&[u8]| check(file, 200).kinds().clone();
+    common::PROOFS.iter().flat_map(check).collect()
+}
+
+/// The integer kernel of the board, in simulated flights: same bits, no unproved instruction.
+#[test]
+fn the_integer_kernel_gives_the_same_bits() {
+    let Some(folder) = common::build() else {
+        return common::skipped("the_integer_kernel_gives_the_same_bits");
+    };
+    let proved = proved();
+    for (program, hz) in [("integer-2", 2000), ("integer-3", 1000)] {
+        let file = std::fs::read(folder.join(program)).unwrap();
+        for name in common::crossfire::NAMES {
+            // Without optimisation, only the shortest one.
+            if cfg!(debug_assertions) && name != "readme" {
+                continue;
+            }
+            let record = common::crossfire::record(name, hz);
+            let mut machine = Machine::load(&file, 20480).unwrap();
+            let at = machine.reserve(64).unwrap();
+            machine.write(at, &record.setup).unwrap();
+            assert_eq!(machine.call("setup", &[at, 4]).unwrap().registers[0], 1);
+            for (i, (input, output)) in record.ticks.iter().enumerate() {
+                machine.write(at, input).unwrap();
+                let run = machine.call("step", &[at, 15]).unwrap();
+                let got = machine.read(run.registers[0], 13).unwrap();
+                assert_eq!(got, output, "{program} {name} call {i}");
+            }
+            let left: Vec<_> = machine.kinds().difference(&proved).collect();
+            assert!(
+                left.is_empty(),
+                "{program} {name}, not in the proof: {left:?}"
+            );
+        }
+    }
+}
+
 /// Bit for bit equal to the kernel of the PC, and no instruction outside the proof.
 #[test]
 fn the_present_tick_gives_the_same_bits() {
     let Some(folder) = common::build() else {
-        return;
+        return common::skipped("the_present_tick_gives_the_same_bits");
     };
-    let mut proved = std::collections::BTreeSet::new();
-    for file in common::PROOFS {
-        proved.extend(check(file, 200).kinds().iter().copied());
-    }
+    let proved = proved();
     let file = std::fs::read(folder.join("tick")).unwrap();
     let mut left = std::collections::BTreeSet::new();
     for (small, seed) in [(false, 1), (true, 1), (false, 2), (true, 3)] {

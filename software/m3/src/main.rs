@@ -3,12 +3,13 @@ use m3::{Bounds, Machine, CPU_HZ};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: m3 PROGRAM INPUTS [--call NAME] [--setup NAME] [--watch NAME] [--ram BYTES] [--hz RATE]
+    "Usage: m3 PROGRAM INPUTS [--call NAME] [--setup NAME] [--watch NAME] [--labels FILE] [--ram BYTES] [--hz RATE]
   PROGRAM  linked ELF for thumbv7m-none-eabi, with its symbols
   INPUTS   text, one call per line: 32-bit words, decimal or 0x..., # for a comment
   --call   function to measure, called as f(words, count) (default: step)
   --setup  function called once with the first line, not measured, 0 means refused
   --watch  measure only this function, called at most once per line
+  --labels split the cycles, one line per address: 0x..., space, name (see tools/labels.py)
   --ram    memory for the inputs and the stack (default: 20480)
   --hz     loop rate, to print the share of the available cycles (default: 2000)";
 
@@ -27,7 +28,7 @@ fn rank(sorted: &[u64], percent: usize) -> u64 {
 
 fn run(arguments: &[String]) -> Result<(), String> {
     let mut files = vec![];
-    let (mut call, mut setup, mut watch) = ("step", None, None);
+    let (mut call, mut setup, mut watch, mut labels) = ("step", None, None, None);
     let (mut ram, mut hz) = (20480, 2000);
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
@@ -40,6 +41,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
             "--call" => call = value,
             "--setup" => setup = Some(value),
             "--watch" => watch = Some(value),
+            "--labels" => labels = Some(value),
             "--ram" => ram = word(value)?,
             "--hz" => hz = u64::from(word(value)?),
             _ => return Err(USAGE.into()),
@@ -75,6 +77,23 @@ fn run(arguments: &[String]) -> Result<(), String> {
     if let Some(name) = watch {
         machine.watch(name)?;
     }
+    let mut names: Vec<String> = vec![];
+    if let Some(file) = labels {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+        let mut all = std::collections::HashMap::new();
+        for line in text.lines() {
+            let (at, name) = line.split_once(' ').ok_or("bad line in the labels")?;
+            let known = names.iter().position(|n| n == name);
+            let i = known.unwrap_or_else(|| {
+                names.push(name.into());
+                names.len() - 1
+            });
+            all.insert(word(at)?, i);
+        }
+        machine.label(all);
+        names.push("other".into());
+    }
+    let mut split: Vec<Vec<Bounds>> = vec![vec![]; names.len()];
     let lines: Vec<_> = lines.collect();
     let longest = lines.iter().map(Vec::len).max().ok_or("no input")?;
     let at = machine.reserve(4 * longest as u32)?;
@@ -97,6 +116,9 @@ fn run(arguments: &[String]) -> Result<(), String> {
             worst = (cycles.high, i + 1);
         }
         total += run.cycles;
+        for (all, one) in split.iter_mut().zip(&run.labels) {
+            all.push(*one);
+        }
         low.push(cycles.low);
         high.push(cycles.high);
         stack = stack.max(run.stack);
@@ -120,6 +142,27 @@ fn run(arguments: &[String]) -> Result<(), String> {
     show("99 %", rank(&low, 99), rank(&high, 99));
     show("worst seen", rank(&low, 100), rank(&high, 100));
     println!("worst at input {}, stack at most {stack} bytes", worst.1);
+    if !names.is_empty() {
+        println!("\nBy label, with the unlabelled functions called: mean, 99 %, worst, at the worst input");
+        let mut rows = vec![];
+        for (name, all) in names.iter().zip(&split) {
+            let side = |f: fn(&Bounds) -> u64| {
+                let mut one: Vec<_> = all.iter().map(f).collect();
+                let at = one[worst.1 - 1];
+                one.sort_unstable();
+                let mean = one.iter().sum::<u64>() / one.len() as u64;
+                [mean, rank(&one, 99), rank(&one, 100), at]
+            };
+            rows.push((side(|b| b.low), side(|b| b.high), name));
+        }
+        rows.sort_by_key(|r| std::cmp::Reverse(r.1[0]));
+        for (low, high, name) in rows.iter().filter(|r| r.1[2] > 0) {
+            for (low, high) in low.iter().zip(high) {
+                print!("{low:>6} to {high:>6}  ");
+            }
+            println!("{name}");
+        }
+    }
     println!("\nOwn cycles per call of {call}, without the functions called:");
     let calls = low.len() as f64;
     let mut parts: Vec<_> = machine.parts().iter().filter(|p| p.own.high > 0).collect();

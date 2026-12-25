@@ -71,6 +71,74 @@ fn indexed(m: &mut [u32; 4], x: u32) -> (u32, u32) {
     (last, 2)
 }
 
+/// Operands shifted by a constant, with the carry in and out.
+#[cfg(target_arch = "arm")]
+fn shifted(a: u32, b: u32) -> u32 {
+    let o: u32;
+    unsafe {
+        core::arch::asm!(
+            "ands {t}, {a}, {b}, lsl #5", "adc {o}, {t}, #0",
+            "bic {t}, {a}, {b}, asr #9", "eor {o}, {o}, {t}",
+            "orr {t}, {a}, {b}, asr #9", "add {o}, {o}, {t}",
+            "add {t}, {a}, {b}, asr #31", "eor {o}, {o}, {t}",
+            "sub {t}, {a}, {b}, asr #4", "add {o}, {o}, {t}",
+            "adds {t}, {a}, {b}", "adc {o}, {o}, {b}, asr #3",
+            "subs {t}, {a}, {b}", "sbcs {t}, {o}, {b}, asr #3", "adc {o}, {t}, #0",
+            "it mi", "addmi {o}, {o}, #9", "it vs", "addvs {o}, {o}, #17",
+            "sxth.w {t}, {a}", "eor {o}, {o}, {t}", "uxth.w {t}, {b}", "add {o}, {o}, {t}",
+            "bics.w {t}, {a}, {b}", "it eq", "addeq {o}, {o}, #3", "eor {o}, {o}, {t}",
+            a = in(reg) a, b = in(reg) b, t = out(reg) _, o = out(reg) o,
+        );
+    }
+    o
+}
+#[cfg(not(target_arch = "arm"))]
+fn shifted(a: u32, b: u32) -> u32 {
+    let asr = |n: u32| (b as i32 >> n) as u32;
+    let mut o = (a & b << 5).wrapping_add(b >> 27 & 1);
+    o ^= a & !asr(9);
+    o = o.wrapping_add(a | asr(9));
+    o ^= a.wrapping_add(asr(31));
+    o = o.wrapping_add(a.wrapping_sub(asr(4)));
+    let carry = u32::from(a.checked_add(b).is_none());
+    o = o.wrapping_add(asr(3)).wrapping_add(carry);
+    // o - (b >> 3) - 1 if a < b: once unsigned for the carry, once signed for the overflow.
+    let borrow = a < b;
+    let wide = i64::from(o) - i64::from(asr(3)) - i64::from(borrow);
+    let signed = i64::from(o as i32) - i64::from(b as i32 >> 3) - i64::from(borrow);
+    let x = wide as u32;
+    o = x.wrapping_add(u32::from(wide >= 0));
+    o = o.wrapping_add(if x >> 31 != 0 { 9 } else { 0 });
+    o = o.wrapping_add(if i32::try_from(signed).is_err() {
+        17
+    } else {
+        0
+    });
+    o ^= a as i16 as i32 as u32;
+    o = o.wrapping_add(b & 0xffff);
+    o.wrapping_add(if a & !b == 0 { 3 } else { 0 }) ^ (a & !b)
+}
+
+/// 16-bit stores at a base plus a register.
+#[cfg(target_arch = "arm")]
+fn registers(m: &mut [u32; 2], x: u32, y: u32) -> u32 {
+    let last: u32;
+    unsafe {
+        core::arch::asm!(
+            "movs r3, #4", "str r1, [r0, r3]", "movs r3, #2", "strh r2, [r0, r3]",
+            "movs r3, #1", "strb r1, [r0, r3]", "ldr r3, [r0, r3]",
+            in("r0") m.as_mut_ptr(), in("r1") x, in("r2") y, out("r3") last,
+        );
+    }
+    last
+}
+#[cfg(not(target_arch = "arm"))]
+fn registers(m: &mut [u32; 2], x: u32, y: u32) -> u32 {
+    m[1] = x;
+    m[0] = m[0] & 0xff | (x & 0xff) << 8 | y << 16;
+    m[0] >> 8 | m[1] << 24
+}
+
 /// The compiler seldom writes CBNZ in short functions, so it is written here.
 #[cfg(target_arch = "arm")]
 fn seven_if_zero(x: u32, mut y: u32) -> u32 {
@@ -283,6 +351,12 @@ proofs! {
             steps += 1;
         }
         pair(at, steps)
+    }
+    p_shifted(a, b, c, d) { pair(shifted(a, b), shifted(c, d)) }
+    p_registers(a, b, c, d) {
+        let mut m = hide([a, b]);
+        let last = registers(&mut m, c, d);
+        pair(hide(m)[0] ^ last, m[1])
     }
     p_indexed(a, b, c, d) {
         let mut m = hide([a, b, c, d]);

@@ -6,3 +6,5 @@ publish = false
 
 [dev-dependencies]
 controle = { path = "../vol" }
+fixed = { path = "../fixed" }
+simu = { path = "../simu" }
