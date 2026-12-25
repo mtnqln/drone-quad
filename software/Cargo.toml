@@ -1,5 +1,5 @@
 [workspace]
-members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "fixed", "backup"]
+members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "fixed", "backup", "m3"]
 exclude = ["firmware", "boards/ares-crossfire"]
 resolver = "2"
 
