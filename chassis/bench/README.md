@@ -51,9 +51,9 @@ A version prints another mount, so three limits may have their own value in `lim
 ## Strength
 [`strength/test_strength.py`](strength/test_strength.py) reads the CAD, the solid zones and the print profile. It gives one safety factor per case, with the place and the direction. `--size 5` changes the mesh, `--all` lists every direction, `--solid` removes the infill.
 
-**Solver:** gmsh (mesh), scikit-fem (quadratic tetrahedra) and CHOLMOD of cvxopt, pinned with hashes in `strength/requirements.lock`, installed by `tools.sh` in `build/cad-tools/fem`. 4 CPUs. Each part is solved alone for unit loads, then every case is a sum.
+**Solver:** gmsh (mesh), scikit-fem (quadratic tetrahedra) and CHOLMOD of cvxopt, pinned with hashes in `strength/requirements.lock`, installed by `tools.sh` in `build/cad-tools/fem`. Up to 4 CPUs (capped to available CPU affinity). Each part is solved alone for unit loads, then every case is a sum.
 
-**Proof:** `strength/verify.py` compares bars with exact formulas. `test_runner.py` runs it and refuses more than 3 % with elements of 3 mm.
+**Proof:** `strength/verify.py` compares bars with exact formulas (`test_runner.py` refuses more than 3 % at 3 mm), and `strength/unit.py` checks mass balance, exact CAD screw clamping area, multi-bolt joints and conservative rounding.
 
 | Bar of 120 x 12 x 8 mm, error on the highest stress | 8 mm | 5 mm | 3 mm |
 |---|---|---|---|
@@ -64,7 +64,7 @@ A version prints another mount, so three limits may have their own value in `lim
 
 **Cases,** always with the heaviest battery and module: 4 motors, 2 opposite motors, 5 g landing on 2 feet and on 1 foot (8 side directions), the same with the front module, a side load on one arm, and the pressure under the screw heads. The drone is free in the air: its own inertia balances the loads.
 
-**Plastic,** all `hypothese`, nothing measured: 2500 MPa stiffness, 45 MPa in the layers, 20 MPa between them (from `VERIFICATION.md`). Added here: shear between layers 20/√3 = 11.5 MPa (von Mises rule), Poisson 0.35, side force = 0.5 x vertical force (ratio of the large drone's hard landing), screw friction 0.2, module centre of mass 10 mm above its base. As in `VERIFICATION.md`, the 2 mm³ with the highest stress are left out.
+**Plastic,** all `hypothese`, nothing measured: 2500 MPa stiffness, 45 MPa in the layers, 20 MPa between them (from `VERIFICATION.md`). Added here: shear between layers 20/√3 = 11.5 MPa (von Mises rule), Poisson 0.35, side force = 0.5 x vertical force (ratio of the large drone's hard landing), screw friction 0.2. As in `VERIFICATION.md`, the 2 mm³ with the highest stress are left out.
 
 **Verdict:** `strength.min_safety_factor` has no value, so the factors are reported and not judged. The 5 g landing limit is judged: the design is rejected if the plastic breaks before 5 g (factor below 1). Factor 1 has no margin.
 
@@ -83,27 +83,25 @@ Positions in the drone, in mm. The solid zones and the position of each part are
 | `centre_with_front` | mass in g of the centre module when the front module is at its limit |
 | `clamps` | screws: name, part, `z` under the head, `at`, screw and head diameters, `limit` of torque, optional lower `torque` of the motor version |
 
-### Results, 2026-12-24
-**These factors are wrong: 3 motors out of 4 had no mass. The fix and an independent check are in #155. Do not print the large parts before that.**
-
-Safety factors. "Published" is the closest case of `VERIFICATION.md`. "Tension only" leaves out the shear between layers, which was not in the published assumptions.
+### Results, 2026-12-25
+Safety factors (rounded down to 2 decimals, confirmed by independent calculation after the mass, guard and clamping fixes in #155). "Published" is the closest case of `VERIFICATION.md`. "Tension only" leaves out the shear between layers, which was not in the published assumptions.
 
 | Case | Large: bench | tension only | published | Small: bench | tension only | published |
 |---|---|---|---|---|---|---|
-| 4 motors at 12 N | 13.6 | 22.5 | - | 7.3 | 7.6 | 8.6 at 8 N, so 5.7 at 12 N |
-| 2 opposite motors at 12 N | 13.5 | 18.1 | 9 (one arm held, motor torque) | 6.1 | 6.3 | 5.6 |
-| 5 g, 2 feet | 5.8 | 7.0 | 6.7 | 4.8 | 5.4 | 5.3 |
-| 5 g, 1 foot | 3.0 | 4.0 | 4.2 at 39 N instead of 68 N | 2.8 | 3.4 | 3.3 |
-| 5 g, 2 feet, front module | 2.0 | 3.1 | 3 | 4.3 | 5.3 | - |
-| 5 g, 1 foot, front module | 1.7 | 2.5 | - | 2.6 | 3.3 | 3.2 |
-| Side load on one arm | 7.2 | 12.7 | - | 10.6 | 10.6 | - |
-| Arm bolts / upper deck screws | 3.1 | - | - | 2.4 | - | - |
-| Motor screws | 3.9 | - | - | 2.6 | - | - |
+| 4 motors at 12 N | 16.27 | 25.53 | - | 8.71 | 8.99 | 8.6 at 8 N, so 5.7 at 12 N |
+| 2 opposite motors at 12 N | 14.66 | 19.28 | 9 (one arm held, motor torque) | 6.36 | 6.81 | 5.6 |
+| 5 g, 2 feet | 5.31 | 6.65 | 6.7 | 4.99 | 5.57 | 5.3 |
+| 5 g, 1 foot | 2.86 | 3.82 | 4.2 at 39 N instead of 78 N | 3.44 | 4.06 | 3.3 |
+| 5 g, 2 feet, front module | 3.03 | 4.22 | 3 | 4.76 | 5.57 | - |
+| 5 g, 1 foot, front module | 3.00 | 4.02 | - | 3.00 | 3.84 | 3.2 |
+| Side load on one arm | 7.65 | 14.79 | - | 11.43 | 11.44 | - |
+| Arm bolts / upper deck screws | 3.05 | - | - | 1.98 | - | - |
+| Motor screws | 3.18 | - | - | 2.26 | - | - |
 
-- **Gap at landing:** 10 to 35 % below the published values. Without the shear between layers the comparable cases come within 5 %. The old scripts are lost, so this explanation is likely, not proven. The bench keeps the shear: it is the careful choice.
+- **Gap at landing:** 6 to 22 % below the published values with shear between layers; without shear between layers, 5 g on 2 feet matches the published large drone (6.65 vs 6.7) and the small drone is slightly above published. The old scripts are lost, so this explanation is likely, not proven. The bench keeps the shear: it is the careful choice.
 - **Gap in thrust:** here the drone is free and there is no motor torque; the old calculation held one arm.
-- **Mesh:** between 4 and 9.5 mm (large) and 4.5 and 9 mm (small), landing factors move by at most 15 %, about 3 % between the two finest for the large drone, except thrust, which still falls from 13.6 to 11.6 (stress at the edge of the motor contact). Read thrust factors as +/- 20 %. The "tension only" columns of the large drone use elements of 7 mm.
-- **Printed mass found by the model:** 370 g and 172 g, published 375 g and 171 g.
+- **Mesh and infill:** between 4 and 9.5 mm (large) and 4.5 and 9 mm (small), landing factors move by at most 15 %, about 3 % between the two finest for the large drone. Read thrust factors as +/- 20 % (stress at the edge of the motor contact). Both "tension only" columns use the default meshes (5 mm large, 6 mm small). Linear 15 % infill stiffness is an upper bound on cubic infill; if core stiffness drops to 0.05–0.075 E, infill shear strains lower 1-foot factors to 1.4–1.8 (large) and 2.1–2.7 (small).
+- **Printed mass found by the model:** 371 g and 172 g, published 375 g and 171 g.
 
 ## Vibration
 [`vibration/test_vibration.py`](vibration/test_vibration.py) computes the lowest 12 natural frequencies (free in the air) without modules and with the maximum centre and front modules, plus the extra motors of the active family in [`motors.yaml`](../motors.yaml). `--size 6` changes the mesh, `--solid` removes the infill, `--modes 12` sets the mode count.
