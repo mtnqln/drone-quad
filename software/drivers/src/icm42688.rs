@@ -307,7 +307,14 @@ impl Icm42688 {
     /// A new sample. The status is read first: a sample that arrives between the two reads is
     /// used now and once more at the next call, see `Sample::date_us` for the date error.
     fn sample(&self, bus: &mut impl Bus, now_us: u64) -> Result<Sample, Fault> {
-        if read(bus, INT_STATUS)? & DATA_READY == 0 {
+        let status = read(bus, INT_STATUS)?;
+        if status == 0xff {
+            return Err(Fault::NoAnswer);
+        }
+        if status & RESET_DONE != 0 {
+            return Err(Fault::Reset);
+        }
+        if status & DATA_READY == 0 {
             return Err(Fault::NoData);
         }
         let mut bytes = [0; 12];

@@ -123,6 +123,8 @@ pub struct Radio {
     mapping: Mapping,
     /// Date of the last good frame, its request and its assist switch.
     last: Option<(u64, Request, bool)>,
+    /// Valid switch-off seen in an out-of-range frame (e.g. after failsafe cleared `last`).
+    switch_off: bool,
     link: Link,
 }
 
@@ -132,6 +134,7 @@ impl Radio {
             decoder: Decoder::default(),
             mapping,
             last: None,
+            switch_off: false,
             link: Link::Waiting,
         })
     }
@@ -145,14 +148,17 @@ impl Radio {
         // Open human choice: a failsafe throttle with the switch off counts as a lost link.
         if (m.failsafe.low..=m.failsafe.high).contains(&channels[m.failsafe.channel]) {
             self.last = None;
+            self.switch_off = false;
             self.link = Link::Failsafe;
             return;
         }
         let in_range = |c: &usize| (RANGE[0]..=RANGE[1]).contains(&channels[*c]);
         if !m.used().iter().all(in_range) {
+            let off = in_range(&m.arm) && channels[m.arm] < m.switch_on;
             if let Some((_, request, _)) = &mut self.last {
-                request.enabled &= !in_range(&m.arm) || channels[m.arm] >= m.switch_on;
+                request.enabled &= !off;
             }
+            self.switch_off = off;
             self.link = Link::OutOfRange;
             return;
         }
@@ -178,6 +184,7 @@ impl Radio {
                 / f32::from(HIGH - LOW),
         };
         self.last = Some((now_us, request, channels[m.assist] >= m.switch_on));
+        self.switch_off = false;
         self.link = Link::Good;
     }
 
@@ -188,6 +195,19 @@ impl Radio {
         Some(Request {
             age_us: i64::try_from(now_us.checked_sub(date)?).ok()?,
             ..request
+        })
+    }
+
+    /// Same as `request`, plus a stale disarm when an out-of-range frame carried a valid
+    /// switch-off after a failsafe cleared `last`. Never fresh, so it can only disarm.
+    pub fn request_for_gate(&self, now_us: u64) -> Option<Request> {
+        self.request(now_us).or_else(|| {
+            self.switch_off.then_some(Request {
+                age_us: i64::MAX,
+                enabled: false,
+                axes: [0.; 3],
+                throttle: 0.,
+            })
         })
     }
 

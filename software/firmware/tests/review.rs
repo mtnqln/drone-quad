@@ -8,7 +8,7 @@ fn frame(arm: u16, yaw: u16) -> [u8; 32] {
     let mut bytes = [0; 32];
     bytes[..2].copy_from_slice(&[0x20, 0x40]);
     for (i, pair) in bytes[2..30].as_chunks_mut::<2>().0.iter_mut().enumerate() {
-        let v = [1500, 1500, 1000, yaw, arm][i.min(4)];
+        let v = [1500, 1500, 1000, yaw, arm].get(i).copied().unwrap_or(1500);
         pair.copy_from_slice(&v.to_le_bytes());
     }
     let sum = bytes[..30].iter().fold(u16::MAX, |a, b| a - u16::from(*b));

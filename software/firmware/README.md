@@ -136,7 +136,7 @@ No hardware timing or flash behavior has been verified.
 
 The [settings crate](../settings/README.md) gives the radio channels, tilt and yaw limits, sensor position and motor outputs,
 read once at power up. All images, motor test included, refuse arming until the settings are confirmed and saved.
-Empty or damaged memory gives the defaults, and no arming. After a refusal, turn the switch off then on.
+Empty or damaged memory gives the defaults, and no arming. Each saved slot stores the drone tag (`grand-drone` or `petit-drone`), so settings saved by the other drone also refuse arming until checked and saved again. After a refusal, turn the switch off then on.
 
 - `motor_directions` accepts only `normal`: the ESC commands to reverse a motor do not exist here. Swap two motor wires instead.
 - **Place:** sectors 10 and 11, 128 KiB each, the end of the 1 MiB flash. [memory.x](memory.x) gives the image the first 768 KiB

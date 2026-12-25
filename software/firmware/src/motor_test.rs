@@ -84,7 +84,8 @@ impl MotorTest {
         let healthy = on_time && !failed && age.is_some_and(|a| a <= MAX_AGE_US);
         let radio = self.radio.request(now);
         self.setup.hold(&mut self.gate);
-        self.gate.update(now, radio, healthy, false);
+        self.gate
+            .update(now, radio, healthy, self.radio.assist_requested());
         Output {
             motors: self.motors(now),
             feed: healthy && age == Some(PERIOD),

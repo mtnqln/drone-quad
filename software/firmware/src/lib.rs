@@ -246,7 +246,12 @@ impl Controller {
         vbat_raw: u16,
     ) -> Option<Option<[f32; 4]>> {
         self.setup.hold(&mut self.gate);
-        let request = self.gate.update(now, self.radio.request(now), true, false);
+        let request = self.gate.update(
+            now,
+            self.radio.request_for_gate(now),
+            true,
+            self.radio.assist_requested(),
+        );
         let out = self.kernel.pas_battery(
             Mesures {
                 temps_us: now,
