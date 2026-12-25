@@ -152,20 +152,25 @@ impl<const F: u32> Vol<F> {
     /// making up an accelerometer reading. Gives the time left for the current sample, in µs.
     #[cold]
     #[inline(never)]
-    fn missed_ticks(&mut self, mut left: u64) -> Option<u64> {
-        let periode = 1_000_000 / F.max(1) as u64;
+    fn missed_ticks(&mut self, mut left: u32) -> Option<u32> {
+        let periode = 1_000_000 / F.max(1);
         let (_, mut gyro, _) = self.imu?;
         // The guard already refused a bad sample: keep it out of the filters.
         if !gyro.iter().all(|x| x.abs() <= 35.) {
             gyro = [0.; 3];
         }
+        // Keep filter state and sums in registers across missed slots.
+        let mut filter = self.filtre.snapshot();
+        let mut sums = self.somme;
         while left >= 2 * periode {
-            let filtered = self.filtre.filter::<F>(gyro)?;
-            for (s, x) in self.somme.iter_mut().zip(filtered) {
+            let filtered = filter.filter::<F>(gyro)?;
+            for (s, x) in sums.iter_mut().zip(filtered) {
                 *s += x * periode as f32;
             }
             left -= periode;
         }
+        self.filtre = filter;
+        self.somme = sums;
         Some(left)
     }
     /// Motors stopped. A large turn by hand can end one turn away, or with a wrong angle after
@@ -257,13 +262,13 @@ impl<const F: u32> Vol<F> {
                 }
             }
         }
+        let dt_us = ecart as u32;
         let reste = if ecart >= 2 * periode {
-            self.missed_ticks(ecart)?
+            self.missed_ticks(dt_us)?
         } else {
-            ecart
+            dt_us
         };
         self.imu = Some((m.imu_us, m.gyro, m.accel));
-        let dt_us = ecart as u32;
         let mut radio = input.radio_valide();
         // Trame plus vieille que possible, ou modifiée à date égale : traitée comme une perte radio.
         if let Some((age, axes)) = &mut self.radio_precedente {
@@ -301,7 +306,7 @@ impl<const F: u32> Vol<F> {
         if valide {
             g = self.filtre.filter::<F>(g)?;
             // After catch-up the remainder is below two periods (at most 5000 us).
-            let remaining_us = reste as u32;
+            let remaining_us = reste;
             for (s, x) in self.somme.iter_mut().zip(g) {
                 *s += x * remaining_us as f32;
             }

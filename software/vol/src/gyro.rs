@@ -15,6 +15,12 @@ pub struct GyroFilter {
 }
 
 impl GyroFilter {
+    pub(crate) fn snapshot(&self) -> Self {
+        Self {
+            axes: self.axes,
+            coeff: self.coeff,
+        }
+    }
     // Même coupe-bande Q=2, PT1 à 90 Hz que vol/filtres.py.
     pub fn new(freq: f32) -> Option<Self> {
         Self::at::<HZ>(freq)
@@ -43,15 +49,19 @@ impl GyroFilter {
         let mut axes = self.axes;
         let [b, c, d] = self.coeff;
         let alpha = dt / (dt + 1. / (TAU * 90.));
+        // Drop the sign. Infinity and every NaN sort above all finite magnitudes.
+        let finite = |x: f32| (x.to_bits() << 1) < (f32::INFINITY.to_bits() << 1);
+        let mut valid = true;
         for (sample, state) in gyro.iter_mut().zip(&mut axes) {
             let y = b * *sample + state.z1;
             state.z1 = c * *sample - c * y + state.z2;
             state.z2 = b * *sample - d * y;
             state.low += alpha * (y - state.low);
             *sample = state.low;
-            if !state.low.is_finite() || !state.z1.is_finite() || !state.z2.is_finite() {
-                return None;
-            }
+            valid &= finite(state.low) & finite(state.z1) & finite(state.z2);
+        }
+        if !valid {
+            return None;
         }
         self.axes = axes;
         Some(gyro)
