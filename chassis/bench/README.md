@@ -82,6 +82,8 @@ Positions in the drone, in mm. The solid zones and the position of each part are
 | `clamps` | screws: name, part, `z` under the head, `at`, screw and head diameters, `limit` of torque, optional lower `torque` of the motor version |
 
 ### Results, 2026-12-24
+**These factors are wrong: 3 motors out of 4 had no mass. The fix and an independent check are in #155. Do not print the large parts before that.**
+
 Safety factors. "Published" is the closest case of `VERIFICATION.md`. "Tension only" leaves out the shear between layers, which was not in the published assumptions.
 
 | Case | Large: bench | tension only | published | Small: bench | tension only | published |
