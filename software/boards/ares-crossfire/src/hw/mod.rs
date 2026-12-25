@@ -3,16 +3,18 @@
 //! Every possible motor pin is held LOW from the first instructions and in every fault/panic handler.
 
 use board_f103::{
-    combine_timer,
-    pins::{Pin, Port, LED, POSSIBLE_MOTOR_PINS},
+    chain::{Io, Read},
+    combine_timer, late_us,
+    pins::{pad_mask, pad_setup, Pin, Port, LED, POSSIBLE_MOTOR_PINS},
     prio, select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
-    TIM2_PSC, TIM3_ARR, TIM3_PSC,
+    TIM3_ARR, TIM_US_PSC,
 };
 use core::cell::Cell;
 use cortex_m::interrupt::{free, InterruptNumber, Mutex};
 use cortex_m_rt::{exception, ExceptionFrame};
+use drivers::mpu6xxx::{ACCEL, GYRO};
 
-pub mod i2c;
+pub mod bus;
 #[cfg(feature = "motors")]
 pub mod motors;
 pub mod serial;
@@ -61,6 +63,7 @@ const AFIO: Block = Block(0x4001_0000);
 const GPIO: [Block; 3] = [Block(0x4001_0800), Block(0x4001_0c00), Block(0x4001_1000)];
 #[cfg(feature = "motors")]
 pub(super) const TIM1: Block = Block(0x4001_2c00);
+pub(super) const DMA1: Block = Block(0x4002_0000);
 pub(super) const RCC: Block = Block(0x4002_1000);
 const FLASH: Block = Block(0x4002_2000);
 const DWT: Block = Block(0xe000_1000);
@@ -98,6 +101,7 @@ pub(super) fn gpio_read(pin: Pin) -> bool {
 #[derive(Clone, Copy)]
 #[repr(u16)]
 pub(super) enum Irq {
+    Dma1Ch5 = 15,
     Tim2 = 28,
     Tim3 = 29,
     I2c2Ev = 33,
@@ -124,15 +128,9 @@ pub(super) fn set_irq_priority(irq: Irq, level: u8) {
     );
 }
 
-/// Configures 4 preemption / 0 subpriority bits (`PRIGROUP = 3`) and `PendSV` priority.
+/// 4 preemption / 0 subpriority bits (`PRIGROUP = 3`).
 fn init_priorities() {
     SCB.write(0x0c, prio::AIRCR_PRIGROUP_VALUE);
-    // SCB.SHPR3 bits [23:16] = PendSV priority (ST PM0056 §4.4.8).
-    SCB.modify(
-        0x20,
-        0xff << 16,
-        u32::from(prio::encode(prio::SLOW_LOOP)) << 16,
-    );
     cortex_m::asm::dsb();
 }
 
@@ -149,14 +147,73 @@ pub fn cycles() -> u32 {
     DWT.read(0x04)
 }
 
-/// Triggers the lower-priority `PendSV` exception for the 500 Hz slow kernel (`SCB.ICSR.PENDSVSET`).
-#[inline]
-pub fn pend_slow() {
-    SCB.write(0x04, 1 << 28);
+/// What the flight chain sees of the hardware.
+pub struct Hardware;
+
+impl Io for Hardware {
+    fn start(&mut self, read: Read) -> bool {
+        let (register, len) = match read {
+            Read::Gyro => GYRO,
+            Read::Accel => ACCEL,
+        };
+        bus::start(register, None, len)
+    }
+    fn recover(&mut self) {
+        bus::recover();
+    }
+    #[cfg(feature = "motors")]
+    fn motors(&mut self, values: [u16; 4]) -> bool {
+        motors::send(values)
+    }
+    /// The default image has no motor code.
+    #[cfg(not(feature = "motors"))]
+    fn motors(&mut self, _: [u16; 4]) -> bool {
+        true
+    }
+    fn feed(&mut self) {
+        feed_watchdog();
+    }
 }
 
+// Before the RAM is ready, the reset code calls this: the six possible motor pads become outputs.
+// Their level is written low first (RM0008 §9.2.6). In assembly, since Rust needs the RAM.
+core::arch::global_asm!(
+    ".section .text.__pre_init, \"ax\", %progbits",
+    ".global __pre_init",
+    ".type __pre_init, %function",
+    ".thumb_func",
+    "__pre_init:",
+    "ldr r0, =0x40021018", // RCC_APB2ENR: ports A and B
+    "ldr r1, [r0]",
+    "orr r1, r1, #12",
+    "str r1, [r0]",
+    "ldr r1, [r0]",
+    "ldr r0, =0x40010800", // GPIOA
+    "ldr r1, ={am}",
+    "str r1, [r0, #0x14]", // BRR
+    "ldr r1, ={al}",
+    "str r1, [r0]",
+    "ldr r1, ={ah}",
+    "str r1, [r0, #4]",
+    "ldr r0, =0x40010c00", // GPIOB
+    "ldr r1, ={bm}",
+    "str r1, [r0, #0x14]",
+    "ldr r1, ={bl}",
+    "str r1, [r0]",
+    "ldr r1, ={bh}",
+    "str r1, [r0, #4]",
+    "bx lr",
+    ".ltorg",
+    am = const pad_mask(Port::A),
+    bm = const pad_mask(Port::B),
+    al = const pad_setup(Port::A, false),
+    ah = const pad_setup(Port::A, true),
+    bl = const pad_setup(Port::B, false),
+    bh = const pad_setup(Port::B, true),
+);
+
 /// Immediately forces EVERY possible Naze32 motor pin (PA8, PA11, PB6, PB7, PB8, PB9) LOW
-/// as push-pull outputs. Called as the first instruction at entry and on every halt/fault.
+/// as push-pull outputs. Called at entry and on every halt/fault.
 pub fn inactive_motors() {
     // Enable AFIO, GPIOA, GPIOB, GPIOC clocks so every motor pad can be driven immediately.
     RCC.modify(0x18, 0, (1 << 4) | (1 << 3) | (1 << 2) | 1);
@@ -174,6 +231,10 @@ pub fn set_led(on: bool) {
 
 /// Safe halt: masks IRQs, disables TIM1/TIM4 outputs, forces all possible motor pins LOW,
 /// and spins until IWDG resets the chip.
+///
+/// A running pulse is cut at once. It only becomes shorter: less throttle than the pulse asked, or
+/// below 125 µs. Waiting for its end is worse: after a crystal stop the timers run 9 times slower,
+/// and the pulse would grow past full throttle. No pulse follows.
 pub fn halt() -> ! {
     cortex_m::interrupt::disable();
     #[cfg(feature = "motors")]
@@ -292,7 +353,8 @@ pub fn init() -> Option<HseClock> {
 
     // Configure PLL for exact 72 MHz, APB1 = /2 (36 MHz), APB2 = /1 (72 MHz).
     RCC.write(0x04, hse.rcc_cfgr());
-    RCC.modify(0x00, 0, 1 << 24); // PLLON
+    // PLLON, and CSSON: if the crystal stops, the chip continues on HSI and calls the NMI, which halts.
+    RCC.modify(0x00, 0, 1 << 24 | 1 << 19);
     RCC.wait(0x00, 1 << 25, 1 << 25, 500_000)?;
 
     // Switch SYSCLK to PLL.
@@ -307,7 +369,7 @@ pub fn init() -> Option<HseClock> {
     let _ = RCC.read(0x1c);
 
     // TIM2: 72 MHz / 72 = 1 MHz 16-bit free-running counter with highest-priority wrap IRQ.
-    TIM2.write(0x28, u32::from(TIM2_PSC));
+    TIM2.write(0x28, u32::from(TIM_US_PSC));
     TIM2.write(0x2c, 0xffff);
     TIM2.write(0x14, 1); // UG: load PSC/ARR
     TIM2.write(0x10, 0); // clear UIF caused by UG
@@ -317,35 +379,35 @@ pub fn init() -> Option<HseClock> {
     // SAFETY: TIM2 ISR only touches TIM2.SR and critical-section-guarded TIMER_HIGH.
     unsafe { cortex_m::peripheral::NVIC::unmask(Irq::Tim2) };
 
-    i2c::init();
+    bus::init();
     serial::init();
     Some(hse)
 }
 
-/// Starts the periodic `LOOP_HZ` fast-loop timer (`TIM3`, priority `prio::FAST_LOOP`).
-/// Caller must have initialized `FAST_STATE` and `SLOW_STATE` before calling this.
-pub fn start_fast_loop() {
+/// Starts TIM3: a tick every period, and two events just after each `late_us`.
+/// The clock of `Board::new` was read a few µs before, so the chain never sees an event too early.
+pub fn start_chain() {
     TIM3.write(0x00, 0);
-    TIM3.write(0x28, u32::from(TIM3_PSC));
+    TIM3.write(0x28, u32::from(TIM_US_PSC));
     TIM3.write(0x2c, u32::from(TIM3_ARR));
+    TIM3.write(0x34, late_us(Read::Accel) as u32 + 1); // CCR1
+    TIM3.write(0x38, late_us(Read::Gyro) as u32 + 1); // CCR2
     TIM3.write(0x14, 1); // UG: load PSC/ARR
     TIM3.write(0x10, 0); // clear UIF caused by UG
-    TIM3.write(0x0c, 1); // UIE
-    set_irq_priority(Irq::Tim3, prio::FAST_LOOP);
-    // SAFETY: fast-loop state is fully initialized and exclusively owned by TIM3_IRQ.
-    unsafe { cortex_m::peripheral::NVIC::unmask(Irq::Tim3) };
+    TIM3.write(0x0c, 7); // UIE, CC1IE, CC2IE
+    for irq in [Irq::Tim3, Irq::Dma1Ch5] {
+        set_irq_priority(irq, prio::CHAIN);
+        cortex_m::peripheral::NVIC::unpend(irq); // left by the start-up
+                                                 // SAFETY: the board is ready, and only these two handlers and masked code use it.
+        unsafe { cortex_m::peripheral::NVIC::unmask(irq) };
+    }
     TIM3.write(0x00, 1); // CEN
 }
 
-/// Checks and clears the `TIM3` update interrupt flag.
-#[inline]
-pub fn clear_fast_loop_irq() -> bool {
-    if TIM3.read(0x10) & 1 != 0 {
-        TIM3.write(0x10, 0);
-        true
-    } else {
-        false
-    }
+/// Clears the events of TIM3. The chain reads the clock after it, so no event is missed.
+pub fn clear_chain_timer() {
+    TIM3.write(0x10, 0);
+    let _ = TIM3.read(0x10);
 }
 
 /// Monotonic 64-bit microsecond timestamp derived from 16-bit TIM2 + wrap IRQ.
@@ -382,6 +444,7 @@ pub fn feed_watchdog() {
 extern "C" {
     fn DefaultHandler();
     fn TIM3_IRQ();
+    fn DMA1_CH5_IRQ();
 }
 
 #[no_mangle]
@@ -408,21 +471,22 @@ pub static __INTERRUPTS: [Vector; 43] = {
     let mut table = [Vector {
         handler: DefaultHandler,
     }; 43];
+    table[Irq::Dma1Ch5 as usize] = Vector {
+        handler: DMA1_CH5_IRQ,
+    };
     table[Irq::Tim2 as usize] = Vector { handler: TIM2_IRQ };
     table[Irq::Tim3 as usize] = Vector { handler: TIM3_IRQ };
     table[Irq::I2c2Ev as usize] = Vector {
-        handler: i2c::I2C2_EV_IRQ,
+        handler: bus::I2C2_EV_IRQ,
     };
     table[Irq::I2c2Er as usize] = Vector {
-        handler: i2c::I2C2_ER_IRQ,
+        handler: bus::I2C2_ER_IRQ,
     };
     table[Irq::Usart2 as usize] = Vector {
         handler: serial::USART2_IRQ,
     };
     table
 };
-
-const _: Port = Port::A;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {

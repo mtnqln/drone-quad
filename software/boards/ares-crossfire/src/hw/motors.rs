@@ -10,18 +10,17 @@
 use super::*;
 use board_f103::{
     pins::{ccr_offset, timer_masks, TimerMask, ACTIVE_MOTORS, ACTIVE_MOTOR_OUTPUTS, MOTOR_PINS},
-    MOTOR_TIM_PSC,
+    MOTOR_TIMING, MOTOR_TIM_PSC,
 };
-use drivers::oneshot125::Timing;
 
 const T1_MASK: TimerMask = timer_masks(ACTIVE_MOTORS, 1);
 const T4_MASK: TimerMask = timer_masks(ACTIVE_MOTORS, 4);
 
 /// Initializes the timer(s) selected by `pins::ACTIVE_MOTORS` in One-Pulse Mode parked LOW.
-pub fn init(timing: Timing) {
+pub fn init() {
     let psc = u32::from(MOTOR_TIM_PSC);
-    let arr = u32::from(timing.arr());
-    let off = u32::from(timing.off_compare());
+    let arr = u32::from(MOTOR_TIMING.arr());
+    let off = u32::from(MOTOR_TIMING.off_compare());
 
     if T1_MASK.used {
         // Enable TIM1 on APB2 (bit 11, RM0008 §7.3.7).
@@ -73,13 +72,15 @@ pub fn is_busy() -> bool {
     (T1_MASK.used && (TIM1.read(0x00) & 1 != 0)) || (T4_MASK.used && (TIM4.read(0x00) & 1 != 0))
 }
 
-/// Attempts to fire one synchronized OneShot125 pulse across the four outputs selected by
-/// `pins::ACTIVE_MOTORS`. Returns `false` if a previous pulse is still running (caller skips
-/// and counts it via `PulseTracker`, stopping only after `MAX_GAP_US`).
-pub fn try_emit(compares: [u16; 4]) -> bool {
+/// One synchronized OneShot125 pulse per motor, 0..=2000, zero stopped.
+/// False: a previous pulse is still running, nothing is sent.
+pub fn send(values: [u16; 4]) -> bool {
     if is_busy() {
         return false;
     }
+    let compares = MOTOR_TIMING
+        .pulses(values, true, false)
+        .map(|p| MOTOR_TIMING.pwm2_compare(p));
     let mut i = 0;
     while i < 4 {
         let out = ACTIVE_MOTOR_OUTPUTS[i];

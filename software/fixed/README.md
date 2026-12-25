@@ -37,7 +37,9 @@ costs 39618, previously 42540.
   disarm inhibit fast immediately. Other cuts use the same input tick as step
   plus slow processing and preemption. Targets apply next tick. Stalled slow
   latches off on the first tick past 2500 µs from the last published sample
-  (3000 µs at 2 kHz). The board needs a fast-loop watchdog.
+  (3000 µs at 2 kHz). The board needs a fast-loop watchdog:
+  feed it only when `fast.healthy()` is true. Hold a lost reading only when `fast.flying()`.
+  A held reading may become invalid on the same date, never valid again. A new one then clears it.
 - **Read acceleration every second tick at 2 kHz, not every fourth.** Older than
   2500 µs it stops the motors in flight: with a read every 2000 µs only one
   retry fits. Every 1000 µs leaves three. Gyro plus acceleration take 405 of 500 µs.

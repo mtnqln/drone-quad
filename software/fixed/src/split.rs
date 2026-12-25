@@ -2,7 +2,8 @@
 //! Only publish needs exclusive access to Fast from the lower priority.
 use super::*;
 
-const MAX_AGE: u64 = 2500;
+/// Oldest gyro, acceleration and answer of the slow part that still fly.
+pub const MAX_AGE: u64 = 2500;
 
 #[derive(Default)]
 pub(super) struct Setpoint {
@@ -10,6 +11,8 @@ pub(super) struct Setpoint {
     pub throttle: i32,
     bias: [i32; 3],
     mode: Mode,
+    flown: bool,
+    failed: bool,
 }
 
 /// Immutable input to the lower priority. Never contains a correction.
@@ -59,6 +62,8 @@ impl Slow {
             .kernel
             .run(&job.sample, job.accel_us, job.radio, &mut plan);
         plan.mode = output.mode;
+        plan.flown = self.kernel.guard.flown;
+        plan.failed = self.kernel.failed;
         plan.bias = self.kernel.observer.unbias([0; 3]);
         Some(Decision {
             seq: job.seq,
@@ -107,6 +112,26 @@ impl Kernel {
 }
 
 impl Fast {
+    /// True once the throttle was raised, until the motors stop. The board
+    /// may then hold the last reading for a lost one.
+    pub fn flying(&self) -> bool {
+        !self.stopped() && self.plan.flown
+    }
+
+    /// The board feeds its watchdog only after a tick where this is true.
+    /// A stop by the safety rules or by the pilot is healthy. A dead sensor,
+    /// a dead slow part or a latched timing failure is not.
+    pub fn healthy(&self) -> bool {
+        !self.failed
+            && self.published != 0
+            && self.previous.is_some_and(|s| {
+                s.gyro_valid
+                    && s.accel_valid
+                    && s.time_us.saturating_sub(self.accel_us) <= MAX_AGE
+                    && s.time_us.saturating_sub(self.stamp) <= MAX_AGE
+            })
+    }
+
     fn stopped(&self) -> bool {
         self.failed
             || self.published < self.inhibit
@@ -121,7 +146,8 @@ impl Fast {
         self.failed |= d.seq != self.published.saturating_add(1)
             || d.seq > self.seq
             || d.time > now
-            || now.saturating_sub(d.time) > MAX_AGE;
+            || now.saturating_sub(d.time) > MAX_AGE
+            || d.plan.failed;
         self.published = d.seq;
         self.stamp = d.time;
         self.plan = d.plan;
@@ -156,7 +182,7 @@ impl Fast {
                     && (s.gyro != old.gyro || s.gyro_valid != old.gyro_valid))
                 || accel_us < self.accel_us
                 || (accel_us == self.accel_us
-                    && (s.accel != old.accel || s.accel_valid != old.accel_valid));
+                    && (s.accel != old.accel || (s.accel_valid && !old.accel_valid)));
             dt = gap.min(5000) as u32;
         }
         self.previous = Some(s);

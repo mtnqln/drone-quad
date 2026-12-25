@@ -13,7 +13,7 @@ pub use power::{Fault, Level};
 pub use safety::CutReason;
 use safety::Safety;
 use split::Setpoint;
-pub use split::{Decision, Fast, Job, Slow};
+pub use split::{Decision, Fast, Job, Slow, MAX_AGE};
 
 #[derive(Clone, Copy)]
 pub struct Settings {
@@ -219,6 +219,7 @@ pub struct Kernel {
     period: u32,
     failed: bool,
     previous: Option<Sample>,
+    previous_accel: u64,
     corrected: Option<u64>,
     radio: Option<Command>,
     restart: Option<Restart>,
@@ -245,6 +246,7 @@ impl Kernel {
             period: 1_000_000 / cfg.hz.max(1),
             failed,
             previous: None,
+            previous_accel: 0,
             corrected: None,
             radio: None,
             restart: None,
@@ -331,7 +333,9 @@ impl Kernel {
     ) -> Option<Output> {
         let p = self.period;
         let old = self.previous.replace(*s);
+        let old_accel = core::mem::replace(&mut self.previous_accel, accel_us);
         let mut dt = p;
+        // A held value may become invalid with age. It never becomes valid again on the same date.
         if s.time_us.checked_sub(s.imu_us)? > 2500 {
             return None;
         }
@@ -340,10 +344,10 @@ impl Kernel {
             if gap < u64::from(p)
                 || s.imu_us < prev.imu_us
                 || (s.imu_us == prev.imu_us
-                    && (prev.gyro != s.gyro
-                        || prev.accel != s.accel
-                        || prev.gyro_valid != s.gyro_valid
-                        || prev.accel_valid != s.accel_valid))
+                    && (prev.gyro != s.gyro || prev.gyro_valid != s.gyro_valid))
+                || accel_us < old_accel
+                || (accel_us == old_accel
+                    && (prev.accel != s.accel || (s.accel_valid && !prev.accel_valid)))
             {
                 return None;
             }

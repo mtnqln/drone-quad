@@ -1,90 +1,113 @@
-# Ares Crossfire — STM32F103 Board Layer (Issue 211)
+# Ares Crossfire flight board
 
-**Safety first:** remove all propellers and disconnect the battery before touching the board. **PC build only — nothing has been flashed or powered on hardware.** USB is confirmed as a CP2102, so the board is most probably Naze32-compatible, **but opening the case to read the exact MCU markings (`STM32F103C8` vs `CB`) and the crystal (`8` vs `12` MHz), and tracing every pad with a multimeter, is still needed.** Every pin below is a hypothesis (`not verified`).
+**Remove the propellers and the battery before touching the board. PC tests only: nothing was flashed or powered.**
+The board is probably Naze32-compatible (USB is a CP2102). Chip, crystal and **every pin are *not verified***.
+Written from ST and InvenSense documents and public hardware notes only, no GPL code.
 
-From-scratch `no_std` Rust board layer (`thumbv7m-none-eabi`, 72 MHz, no FPU, 20 KiB RAM, assumed 64 KiB flash), written only from ST (RM0008, DS5319, PM0056, AN2606, AN3155, PM0075), InvenSense (MPU-6050 / MPU-6500), and published Naze32 hardware docs (zero GPL code). Until issue 210 is merged, it calls local `Kernel` (fast) and `SlowKernel` (500 Hz) traits backed by `FakeKernel` / `FakeSlowKernel` (motors always zero).
+STM32F103, 72 MHz, no FPU, 20 KiB RAM, assumed 64 KiB flash. The [integer kernel](../../fixed/README.md) runs at 2 kHz.
+A crystal of 8 or 12 MHz is recognised at start, anything else stops with all motor pins low. The window is -3 to +2.6 %, the
+drift of the internal clock: a crystal up to 5 % too fast could still pass, so read its marking.
 
-## Images and sizes (release, `opt-level = "s"`, LTO, `LOOP_HZ = 1000`)
-
-| Image | Build command (from `software/boards/ares-crossfire/`) | Flash (`text+data`) | RAM (`data+bss`) | Motor output |
-|---|---|---:|---:|---|
-| Default (safe) | `cargo build --offline --locked --release --target thumbv7m-none-eabi` | 15,524 B (23.7% of 64 KiB) | 684 B (3.3% of 20 KiB) | **Disabled** (TIM1/TIM4 not linked; all 6 possible motor pins held LOW from entry) |
-| Motors | `cargo build --offline --locked --release --target thumbv7m-none-eabi --features motors` | 16,312 B (25.0% of 64 KiB) | 708 B (3.5% of 20 KiB) | Synchronized OneShot125 OPM on the 4 outputs selected by `pins::ACTIVE_MOTORS`; other 2 stay LOW |
-
-Zero soft-float routines are linked. At boot, HSE is measured against internal 8 MHz HSI over RTC(LSI): 8 MHz picks PLL ×9, 12 MHz picks PLL ×6 (72 MHz), anything else halts with all motor pins LOW.
-
-## Sensor filter choice (`DLPF_CFG = 0`) and I²C2 bus times
-
-From InvenSense `RM-MPU-6000A-00` rev 4.2 §4.3 (MPU-6050) and `RM-MPU-6500A-00` rev 2.1 §4.2–4.3 (MPU-6500, `FCHOICE_B = 00`):
-
-| `DLPF_CFG` | Chip | Gyro BW | Gyro delay | Gyro ODR (`Fs`) | Accel BW / delay / ODR |
-|---:|---|---:|---:|---:|---|
-| **`0` (chosen)** | MPU-6050 | 256 Hz | **0.98 ms** | **8 kHz** | 260 Hz / 0 ms / 1 kHz |
-| **`0` (chosen)** | MPU-6500 | 250 Hz | **0.97 ms** | **8 kHz** | `ACCEL_CONFIG2 = 1`: 184 Hz / 5.80 ms / 1 kHz |
-| `1` (previous) | MPU-6050 | 188 Hz | 1.90 ms | 1 kHz | 184 Hz / 2.0 ms / 1 kHz |
-| `1` (previous) | MPU-6500 | 184 Hz | 2.90 ms | 1 kHz | `ACCEL_CONFIG2 = 1`: 184 Hz / 5.80 ms / 1 kHz |
-
-**Why `DLPF_CFG = 0` + `SMPLRT_DIV = 0`:** it cuts sensor group delay by ~0.9 ms (MPU-6050) or ~1.9 ms (MPU-6500), keeps both chips at an **8 kHz** internal gyro rate (max 125 µs sampling wait instead of 1000 µs at 1 kHz), and is **required** to run any loop faster than 1 kHz (with `DLPF_CFG = 1`, gyro output caps at 1 kHz). Because 250–256 Hz hardware bandwidth passes more motor/propeller vibration, **the software vibration filter of the issue-210 flight kernel must handle the extra noise**.
-
-**I²C2 Fast Mode (400 kHz, STM32F103 max spec per DS5319 §5.3.16) transfer times** (`(3 + len) × 9` SCL clocks at 2.5 µs/clock + ~10 µs estimated START/Sr/STOP/IRQ overhead):
-
-| Transfer | Registers | Bytes | Pure wire time | Est. total (`+10 µs` *estimate*) | Cadence |
-|---|---|---:|---:|---:|---|
-| Gyro alone (fast path) | `0x43..=0x48` (`GYRO_XOUT_H`) | 6 B | **202.5 µs** (81 clk) | **~213 µs** | Every fast loop (`LOOP_HZ`), before kernel + motor emit |
-| Accel alone (for reference) | `0x3B..=0x40` (`ACCEL_XOUT_H`) | 6 B | **202.5 µs** (81 clk) | **~213 µs** | — |
-| `INT_STATUS` + Accel (used) | `0x3A..=0x40` | 7 B | **225.0 µs** (90 clk) | **~235 µs** | 500 Hz, **after** motor emit (adds 0 µs to gyro→motor lag) |
-
-Reading `INT_STATUS` + accel together (7 B) at 500 Hz catches dead/brownout sensors (`DATA_RDY = 0`) and open lines (`0xFF`) within `MAX_AGE_US` for only +22.5 µs over a 6 B accel read, instead of spending 90 µs on a separate `INT_STATUS` transfer every loop.
-
-## Loop rate feasibility (`LOOP_HZ` = 1000, 2000, or 4000 Hz)
-
-`LOOP_HZ` in `src/lib.rs` defaults to **`1000` Hz** until the issue-210 kernel is ready. Every slot, I²C, rest (100 ms), 500 Hz slow-divider, `TIM3`, and IWDG budget is computed from `LOOP_HZ` by `budget_for(LOOP_HZ)` and asserted at compile time:
-
-| `LOOP_HZ` | Slot | Cycles @ 72 MHz | Gyro-only headroom (`slot - 213 µs`) | 500 Hz accel-slot headroom (`slot - 448 µs`) | OneShot125 (250 µs max) | Feasible on 400 kHz I²C2? |
-|---:|---:|---:|---:|---:|---|---|
-| **1000 Hz** (default) | 1000 µs | 72,000 | **~787 µs** (~56.7k cyc) | **~552 µs** (~39.7k cyc) | 25% of slot | **Yes** — ample margin + 105 µs recovery fits |
-| **2000 Hz** | 500 µs | 36,000 | **~287 µs** (~20.7k cyc) | **~52 µs** (~3.7k cyc) | 50% of slot | **Yes, tight** — fast kernel must stay `< 50 µs` on 500 Hz accel ticks (105 µs recovery only fits on gyro-only slots) |
-| **4000 Hz** | 250 µs | 18,000 | **~37 µs** (~2.7k cyc) | **−198 µs** (overrun) | 100% of slot (skips every 2nd pulse at full throttle) | **No** — rejected at compile time on 400 kHz I²C2 (even 6 B gyro alone leaves only 37 µs, no room for accel or recovery) |
-
-## End-to-end delay (sensor to motor)
-
-| Stage | MPU-6050 | MPU-6500 | Basis |
+| Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| Hardware MEMS + DLPF (`DLPF_CFG = 0`) | 980 µs | 970 µs | Datasheet (`RM-MPU-6000A-00` / `RM-MPU-6500A-00`) |
-| Unsynchronized sampling age (8 kHz ODR) | 63 µs (0–125 µs) | 63 µs (0–125 µs) | Calculated (`SMPLRT_DIV = 0`) |
-| I²C2 6-byte gyro read at 400 kHz | 203 µs wire (~213 µs) | 203 µs wire (~213 µs) | Calculated wire + **estimate** (+10 µs framing/IRQ) |
-| Fast kernel + S-BUS drain + OneShot125 setup | ~50–150 µs | ~50–150 µs | **Estimate** (FakeKernel ~5 µs; real issue-210 kernel TBD; measured on board in `STATS[8..10]`) |
-| OneShot125 pulse transmission (to falling edge) | 188 µs (125–250 µs) | 188 µs (125–250 µs) | Protocol spec (125 µs stop .. 250 µs full) |
-| **Board total (gyro -> ESC latch, excl. kernel filter & ESC)** | **~1.49–1.59 ms** (1.37–1.77 ms) | **~1.48–1.58 ms** (1.36–1.76 ms) | **Partially estimated** (down from ~3.18 ms with `DLPF_CFG = 1` + 14 B) |
-| Kernel vibration filter group delay (issue 210) | TBD (~1.5–2.5 ms) | TBD (~1.5–2.5 ms) | **Estimate** (belongs to issue 210) |
-| Stock Crossfire ESC internal lag + commutation | ~200–1000 µs | ~200–1000 µs | **Estimate**, *not verified* |
+| `ares-crossfire` | 45,708 B, 70 % of 64 KiB | 1,176 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 46,588 B, 71 % | 1,176 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
-## Interrupt priorities, data ownership, and on-board DWT `STATS`
+The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 
-`SCB.AIRCR` uses `PRIGROUP = 3` (4 preemption bits, 0 subpriority bits; lower number = higher urgency):
+## One loop, 500 µs
 
-| Priority (`0..15`) | Interrupt | Role | Exclusive owner / handoff |
-|---:|---|---|---|
-| **1** | `TIM2` | 1 MHz clock rollover | Owns `TIMER_HIGH` (read via 4-instruction critical section) |
-| **2** | `I2C2_EV`, `I2C2_ER` | Sensor I²C2 state machine | Services transfers initiated only by `TIM3` |
-| **3** | `USART2` | S-BUS RX byte push | Pushes to `RX` ring; popped only by `TIM3` |
-| **5** | `TIM3` | **Fast loop** (`LOOP_HZ`: gyro, fast kernel, motors, 500 Hz accel) | Owns `FAST_STATE` (`Supervisor`, `I2c2Bus`, `Load`, `PhaseCycles`, `PulseTracker`) and writes `STATS` |
-| **12** | `PendSV` | **Slow part** (500 Hz placeholder: `FakeSlowKernel`) | Owns `SLOW_STATE`. Copies `SlowInput` out of `MAILBOX` by value at entry, computes unlocked (**preemptible anywhere**), publishes `SlowOutput` at exit |
+| Time | What happens | Processor |
+|---:|---|---|
+| 0 | TIM3: gyro reading starts, then the radio bytes are decoded | free after 1 to 45 µs |
+| ~213 µs | Last gyro byte (DMA): fast part, then the motor pulse | 42 µs at most |
+| ~255 µs | Every second loop: status and acceleration reading starts | free |
+| ~490 µs | Its end. If it passes the next tick, the gyro follows after the STOP | at most 10 µs of waiting |
 
-Cortex-M3 `DWT.CYCCNT` (72 MHz) brackets sensor, fast kernel, and output phases; worst-case cycles and counters live in `STATS[0..13]`:
-`[0] ticks, [1] fault, [2] armed, [3] rx_lost, [4] imu_code, [5] load_max_us, [6] load_mean_us, [7] hse_mhz, [8] sensor_max_cyc, [9] kernel_max_cyc, [10] output_max_cyc, [11] motor_skips, [12] slow_ticks`.
+- [`chain.rs`](src/chain.rs) decides all this without a register. The board and the simulator run the same file.
+- The slow part of the kernel is the main thread. Every interrupt can cut it. In an interrupt, only the end of a STOP is waited for.
+- Every decision comes from the clock, not from the interrupt that woke the chain. Merged ticks count as one, with one fast part.
+- A reading keeps the date of the tick in which it started.
+- A reading still missing at 70 µs (acceleration) or 350 µs (gyro) is given up. The main thread repairs the bus in about 50 µs.
+  A tick seen more than 137 µs late flies at once with the last gyro.
+- In flight a lost reading keeps the last value for at most 2.5 ms. On the ground it disarms.
+- **Arming:** the rules of the F405 board, `drivers::arming::Lock`. Switch seen off, radio steady for 1 s, throttle low, level, assist
+  switch (channel 6) off, sensor and kernel ready. A refusal or a stop stays until the switch is off again. Before the loop, the drone must be still and level for 100 ms.
+- **From sensor to motor:** 0.98 ms filter in the chip, 0 to 125 µs sample age, ~213 µs bus, ~42 µs fast part, 125 to 250 µs pulse:
+  about 1.4 to 1.6 ms. The kernel filter and the ESC come on top. Bus overhead (10 µs) and motor registers are estimates.
 
-## Fault and motor-launch policy (matches F405)
+## Processor budget at 2 kHz, 36,000 cycles per loop
 
-Flight rules start once armed throttle > 5% (`50/1000`) or descent begins, until disarm or stop. Every fault and elapsed `time_us` is passed to the kernel. IWDG run reload scales with `LOOP_HZ` (`PR=0 /4, RLR=100` at 1 kHz -> 6.7–13.5 ms at 30–60 kHz LSI, surviving `MAX_GAP_US + PERIOD_US`).
+Counted with [`m3`](../../m3/README.md) on the simulated flights of `tests/flight.rs`: 137,992 fast
+parts, same motor values as on the PC each time. The program that did it is not in the repository. Low to high bound. "Worst" is the worst seen, not a proof.
 
-| Event / Fault | Ground, including arming | Flight and descent |
-|---|---|---|
-| Previous OneShot125 pulse still running (`try_emit` busy) | Skip, count in `STATS[11]`, disarm (`overrun`) — never halts MCU | Skip and count in `STATS[11]`; stop only if gap without a new pulse exceeds `MAX_GAP_US` (halt only if timer hardware stays stuck busy past `MAX_GAP_US`) |
-| Missed slot (`gap > PERIOD_US`) | Stop | Use elapsed time up to `MAX_GAP_US` (`PERIOD_US + 2500 µs`), then stop |
-| Failed IMU transfer / stuck bus | Stop | Keep last IMU sample up to `MAX_AGE_US` (2500 µs), then stop |
-| Dead / frozen sensor, gap > `MAX_GAP_US`, invalid output | Stop | Stop |
-| Loop overrun (`work >= PERIOD_US`) | Stop | Continue; feed watchdog only on fresh step within `MAX_GAP_US` |
+| Part | Mean | Worst |
+|---|---:|---:|
+| Tick with radio decoding | 182 to 274 | 2,187 to 3,185 |
+| Gyro end: fast part, job for the slow part | 1,854 to 2,652 | 2,085 to 3,004 |
+| End of the acceleration, per loop | 144 to 223 | 288 to 446 |
+| Two late checks | 210 to 288 | 240 to 340 |
+| Slow part | 3,436 to 4,923 | 11,312 to 16,215 |
+| Answer to the fast part, interrupts off | 184 to 268 | 215 to 321 |
+| ***Estimate***: ~15 interrupt entries, bus, DMA and motor registers, STOP | 2,000 | 3,000 |
+| **Sum** | **8,000 to 10,600, 22 to 30 %** | **19,300 to 26,500, 54 to 74 %** |
+
+A late check that gives up a reading takes the place of the gyro end, 1,965 to 2,812. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 5 KB, from the
+frames in the image (main 3,330, slow part 832, tick 636, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
+
+## Faults
+
+"Motors" is the last pulse that turns a motor. After it, the pads send stop pulses or stay low. **What the ESC does without pulses is *not verified*.**
+The watchdog resets the board 5.6 to 11.2 ms after the last feed. It is fed only after a motor pulse with a healthy kernel.
+
+| Fault in flight | Motors | Then | Seen on the PC |
+|---|---|---|---|
+| One or two lost readings, error or stuck bus | go on | | flies on |
+| Interrupts blocked up to 1.6 ms, slow part 1 ms late | go on | | flies on |
+| Interrupts blocked 1.6 to 2 ms | go on, or stop when the acceleration is 2.5 ms old | stays stopped until the switch is off | 1 of 5 stops |
+| Gyro, acceleration or bus dead, sensor reset | 3 ms | watchdog. If the sensor comes back first: no reset, stopped until the switch is off | 1.9 ms |
+| Pilot switches off | next fast part after the second S-BUS frame, even if the slow part is blocked | can arm again | 1 ms after the frame |
+| Stop decided by the slow part | no new turning pulse, the running one ends in 0.25 ms. Stop pulse at once or at the next tick | stays stopped until the switch is off | same |
+| Slow part blocked | 3 ms | watchdog | 2.3 ms |
+| Fast part, timer or DMA interrupt blocked | no new pulse, the running one ends in 0.25 ms | watchdog | 0 |
+| Panic, HardFault, unknown interrupt | pins low in a few µs, a running pulse is cut | watchdog | not tested |
+| Crystal stops | clock monitor, then as a panic. Delay *not verified* | watchdog | not tested |
+| Motor timer blocked | no new pulse | watchdog | 0 |
+| Gyro frozen | 50 ms | stays stopped until the switch is off | 49.8 ms |
+| Radio lost | descent after 0.5 s, then cut | | on the ground at 3.5 s, from 2 m |
+
+**Cut a running pulse?** A stop by the program lets it end, because a stop pulse follows. If the interrupts were just blocked for about
+a whole tick, that pulse can come one tick later. A fault cuts it: the pulse only gets shorter, so it asks for less
+throttle or is below 125 µs, and nothing follows. Waiting would be worse: after a crystal stop the timers are 9 times slower, and the pulse
+would grow past full throttle.
+
+## What a human must check, without propellers
+
+1. Chip and crystal marking, every pad with a multimeter, `ACTIVE_MOTORS`, motor order and direction.
+2. Default image: the six pads stay low during power-up, reset and run.
+3. `STATS` with a debugger, without halting the processor (the watchdog then resets it), 32-bit words: fast parts, mode, lost readings, damaged radio bytes, longest gyro end to pulse and longest slow
+   part (cycles), crystal in MHz. Lost readings must stay near 0. Compare the cycles with the table above.
+4. With a logic analyser: bus timing, the gyro that follows an acceleration, one pulse per loop.
+5. Pull SDA low, then SCL, stop the radio, block each part in a test image: measure the stop times, and what the ESC does.
+6. Orientation of the sensor (`IMU_ROTATION`), signs and range of the sticks, failsafe of the receiver.
+7. `PB2`: on a Rev6 it may drive the inverter of the radio line. The program does not touch it. *Not verified.*
+8. The start needs an acceleration within 3 % of 1 g while still. A sensor with a larger offset never starts: measure it.
+
+**Not done:** battery voltage (pin unknown, the kernel gets `None`), log, settings. Descent thrust and drag are the defaults of
+the kernel, not values of this drone.
+
+## Choices
+
+- **Sensor filter `DLPF_CFG = 0`:** gyro at 8 kHz, 256 Hz wide, 0.98 ms late. `DLPF_CFG = 1` gives 1.9 ms (MPU-6050) or 2.9 ms (MPU-6500)
+  and only 1 kHz. The software filter must remove more vibration. Sources: RM-MPU-6000A-00 rev 4.2 §4.3, RM-MPU-6500A-00 rev 2.1 §4.2.
+- **Status with the acceleration, 7 bytes:** shows a sensor that reset alone, whose range would be wrong.
+- **4 kHz does not fit:** the gyro alone takes 203 of 250 µs at 400 kHz, the limit of the chip.
+- **DMA:** I2C2_RX is DMA1 channel 5 (RM0008 rev 21 table 78). It avoids the deadlines of ES096 rev 15 §2.8.1 and §2.8.2.
+  The repair follows §2.8.7 and checks that both lines move. The interrupt of the DMA sends the STOP (RM0008 §26.3.7), and a
+  START waits until the chip cleared it (§26.6.1).
+- **Repeated START:** after the register byte, BTF stays set until the START is on the wire (§26.6.6), so the interrupt repeats for about
+  2 to 3 µs. After 100 µs the bus counts as dead.
+- **Priorities:** TIM2 1, I2C2 2, USART2 3, TIM3 and DMA 5. The last two share one priority, so the chain never interrupts itself.
 
 ## Naze32-compatible pins to verify (`src/pins.rs` — all *not verified*)
 
@@ -94,7 +117,7 @@ Sources: [juju.nz Naze32 Rev5 notes](https://juju.nz/michaelh/note/naze32/), [Op
 |---|---|---|
 | HSE crystal | `PD0` / `PD1` | 8 or 12 MHz (measured against HSI before PLL). Open case to verify |
 | PWM1..PWM6 (6 motor/servo pads) | `PA8`, `PA11`, `PB6`, `PB7`, `PB8`, `PB9` | `TIM1_CH1`, `TIM1_CH4`, `TIM4_CH1..CH4` — **motor order and pads depend on original board settings: standard quad uses `PWM1..PWM4` (`PA8, PA11, PB6, PB7`); with `SERVO_TILT` on, `PWM1`/`PWM2` drive servos and the 4 ESCs sit on `PWM3..PWM6` (`PB6..PB9`).** Chosen via one constant `pins::ACTIVE_MOTORS` (default `[0, 1, 2, 3]`; `SERVO_TILT`: `[2, 3, 4, 5]`). Unused pads stay GPIO LOW |
-| IMU I²C2 | `PB10` (SCL), `PB11` (SDA) | 400 kHz IRQ-driven + 9-clock bus recovery; MPU-6050 (`0x68`) / MPU-6500 (`0x70`), `AD0=0`; `PC13` reserved for `MPU_INT` |
+| IMU I²C2 | `PB10` (SCL), `PB11` (SDA) | 400 kHz, DMA1 channel 5 for the bytes; MPU-6050 (`0x68`) / MPU-6500 (`0x70`), `AD0=0`; `PC13` reserved for `MPU_INT` |
 | S-BUS RX | `PA3` (`PA2` TX) | `USART2_RX` (RC_CH4), 100,000 baud 8E2. **STM32F103 cannot invert UART in hardware (RM0008 §27.6):** Rev5 needs an external inverter; Rev6 adds an onboard XOR inverter (`PB2`). Confirm `PA3` idles HIGH (~3.3 V) |
 | USB / Bootloader | `PA9`, `PA10` | `USART1_TX`/`RX` -> CP2102 USB bridge and ST ROM bootloader |
 | SWD / LEDs | `PA13`/`PA14`, `PB4`/`PB3` | SWD debug (JTAG disabled); active-low status LEDs on `PB4` (LED0) and `PB3` (LED1) |
@@ -119,8 +142,8 @@ On STM32F103 (ST RM0008 §3.4.2, PM0075 §2.4.1), if RDP is enabled on the stock
 
 - **Write the default (no-motors) image first:**
   ```sh
-  arm-none-eabi-objcopy -O binary target/thumbv7m-none-eabi/release/board-f103 board-f103.bin
-  stm32flash -w board-f103.bin -v /dev/ttyUSB0
+  arm-none-eabi-objcopy -O binary ../../target/thumbv7m-none-eabi/release/ares-crossfire ares-crossfire.bin
+  stm32flash -w ares-crossfire.bin -v /dev/ttyUSB0
   ```
-  Unbridge `BOOT0` and reset. Verify detected HSE MHz (`STATS[7]`), I²C2 WHO_AM_I, DWT worst-case cycles (`STATS[8..10]`), S-BUS, and that `PA8, PA11, PB6, PB7, PB8, PB9` stay LOW before ever building `--features motors`.
+  Unbridge `BOOT0` and reset, then do the checks of the next section before any `motors` image.
 - **Restore the original firmware:** bridge `BOOT0`, reset, and run `stm32flash -w backup-original.bin -v /dev/ttyUSB0`, then unbridge `BOOT0` and reset.

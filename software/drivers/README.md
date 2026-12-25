@@ -11,8 +11,8 @@ No standard library, no allocation, no waiting, no `unsafe`. **Nothing was teste
 | `sbus.rs` | reads S-BUS receivers such as RadioLink ([RADIO.md](RADIO.md#6-radiolink-at9-and-s-bus)) |
 | `radio.rs` | turns channels into the pilot request, detects the failsafe values |
 | `icm42688.rs` | starts, checks and reads the gyro and accelerometer |
-| `mpu6xxx.rs` | MPU-6050 and MPU-6500 over I²C (integer, stuck-bus recovery, frozen/damaged checks) |
-| `arming.rs` | decides if the motors may turn |
+| `mpu6xxx.rs` | MPU-6050 and MPU-6500 over I²C (integer): start-up on a blocking bus, then decoding of the bursts that the board reads |
+| `arming.rs` | decides if the motors may turn, for both boards: `Lock` in integers, `Gate` in SI units |
 | `dshot.rs` | writes the motor frames, reads the motor speed |
 | `oneshot125.rs` | OneShot125 pulse timing (125–250 µs, integer, stop pulse on any fault) |
 | `flight.rs` | one full loop: radio, sensor, arming, flight kernel, motor frames |
