@@ -1,6 +1,9 @@
 use crate::board::{is_allowed_command, Board, LinkError};
 use crate::live::Movement;
-use drivers::{arming::State, radio::Link};
+use drivers::{
+    arming::{ReasonSet, State},
+    radio::Link,
+};
 use firmware::live::Live;
 use firmware::{
     console::{Console, RESTART},
@@ -121,6 +124,7 @@ pub enum SimFault {
 /// Simulated board running the real `firmware::console::Console` and `firmware::serial::Text`.
 pub struct SimBoard {
     pub fault: Option<SimFault>,
+    pub extra_reasons: ReasonSet,
     flash: SimFlash,
     console: Console,
     text: Text,
@@ -153,6 +157,7 @@ impl SimBoard {
             sent: Vec::new(),
             disconnect_after: None,
             fault: None,
+            extra_reasons: ReasonSet::EMPTY,
         }
     }
 
@@ -175,6 +180,7 @@ impl SimBoard {
             sent: Vec::new(),
             disconnect_after: None,
             fault: None,
+            extra_reasons: ReasonSet::EMPTY,
         }
     }
 
@@ -209,6 +215,7 @@ impl SimBoard {
             sent: Vec::new(),
             disconnect_after: None,
             fault: None,
+            extra_reasons: ReasonSet::EMPTY,
         }
     }
 
@@ -274,6 +281,7 @@ impl SimBoard {
             sticks: (link == Link::Good).then_some(sticks),
             link: Some(link),
             state: Some(State::Disarmed),
+            reasons: self.extra_reasons,
             ..Live::default()
         });
         self.console.set_battery(0, Default::default());

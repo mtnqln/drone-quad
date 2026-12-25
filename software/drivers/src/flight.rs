@@ -2,7 +2,7 @@
 //! The board code pushes the radio bytes, calls `tick` on time and sends the frames.
 //! It must also have a watchdog: without a call, nothing here can stop the motors.
 use crate::{
-    arming::{Gate, State},
+    arming::{accel_level, angles_level, Gate, State},
     dshot,
     icm42688::{Bus, Config, Fault, Icm42688, Rotation},
     radio::Radio,
@@ -14,6 +14,7 @@ pub struct Flight<const F: u32> {
     imu: Icm42688,
     gate: Gate,
     kernel: Vol<F>,
+    last_angles: Option<[f32; 3]>,
     bidirectional: bool,
 }
 
@@ -38,6 +39,7 @@ impl<const F: u32> Flight<F> {
             imu: Icm42688::new(Config::new(F, board)?),
             gate: Gate::default(),
             kernel: Vol::initialiser(profile)?,
+            last_angles: None,
             bidirectional,
         })
     }
@@ -51,10 +53,13 @@ impl<const F: u32> Flight<F> {
         assist: Option<Request>,
     ) -> Output {
         let reading = self.imu.poll(bus, now_us);
+        let tilt_ok = reading.is_ok_and(|s| accel_level(s.accel))
+            && self.last_angles.is_none_or(angles_level);
         let request = self.gate.update(
             now_us,
             self.radio.request_for_gate(now_us),
             reading.is_ok(),
+            tilt_ok,
             self.radio.assist_requested(),
         );
         let mut measured = self
@@ -62,6 +67,7 @@ impl<const F: u32> Flight<F> {
             .measurements(&reading, now_us, self.radio.assist_requested());
         measured.rpm = rpm.map(|r| (now_us, r));
         let kernel = self.kernel.pas(measured, request, assist);
+        self.last_angles = Some(kernel.angles);
         let motors = self.gate.motors(kernel.mode, kernel.moteurs);
         let frame = |i: usize| dshot::encode(motors.map(|m| m[i]), self.bidirectional);
         Output {

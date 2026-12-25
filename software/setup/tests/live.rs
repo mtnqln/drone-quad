@@ -102,9 +102,88 @@ fn rejects_inconsistent_or_partial_readings() {
         line.replace("link=good failsafe=0", "link=failsafe failsafe=1"),
         line.replace("assist=0", "assist=na"),
         line.replace("block=unconfirmed", "block=armed"),
+        line.replace("block=unconfirmed", "block=unknown-reason"),
+        line.replace("block=unconfirmed", "block=tilt,"),
+        line.replace("block=unconfirmed", "block=,tilt"),
         line.replace("tilt_deg=0,1", "tilt_deg=0,181"),
         line.trim().to_owned(),
     ] {
         assert!(Reading::parse(&bad).is_none(), "{bad}");
     }
+}
+
+#[test]
+fn setup_shows_every_reason_with_sentence_and_action() {
+    use drivers::arming::{ReasonSet, REASONS};
+
+    for info in REASONS {
+        let mut board = SimBoard::with_saved_defaults();
+        let mut set = ReasonSet::EMPTY;
+        set.add(info.reason);
+        board.extra_reasons = set;
+
+        let mut session = Session::new(board);
+        session.submit("yes");
+        session.submit("check");
+
+        let body = session.view().body.join("\n");
+        assert!(body.contains(info.code), "missing code for {:?}:\n{body}", info.reason);
+        assert!(
+            body.contains(info.sentence),
+            "missing sentence for {:?}:\n{body}",
+            info.reason
+        );
+        assert!(
+            body.contains(info.action),
+            "missing action for {:?}:\n{body}",
+            info.reason
+        );
+    }
+}
+
+#[test]
+fn setup_shows_multiple_reasons_live_most_important_first() {
+    use drivers::arming::{Reason, ReasonSet};
+
+    let mut board = SimBoard::new(); // unconfirmed
+    let mut set = ReasonSet::EMPTY;
+    // Add out of priority order on purpose.
+    set.add(Reason::Motors);
+    set.add(Reason::Throttle);
+    set.add(Reason::Tilt);
+    set.add(Reason::Battery);
+    board.extra_reasons = set;
+
+    let mut session = Session::new(board);
+    session.submit("yes");
+    session.submit("check");
+
+    let body = session.view().body.join("\n");
+    assert!(body.contains("5 reasons, most important first"), "{body}");
+    let order = [
+        Reason::SettingsNotConfirmed,
+        Reason::Battery,
+        Reason::Tilt,
+        Reason::Throttle,
+        Reason::Motors,
+    ];
+    let positions: Vec<usize> = order
+        .iter()
+        .map(|r| {
+            let info = r.info();
+            assert!(body.contains(info.sentence), "missing sentence for {r:?}");
+            assert!(body.contains(info.action), "missing action for {r:?}");
+            body.find(info.code).expect("missing code")
+        })
+        .collect();
+    assert!(positions.windows(2).all(|w| w[0] < w[1]), "{body}");
+}
+
+#[test]
+fn setup_shows_ready_when_no_reasons_block_arming() {
+    let mut session = Session::new(SimBoard::with_saved_defaults());
+    session.submit("yes");
+    session.submit("check");
+    let body = session.view().body.join("\n");
+    assert!(body.contains("ready to arm"), "{body}");
 }

@@ -250,7 +250,7 @@ fn throttle_not_zero_and_arm_on_at_power_on() {
             axes: [0.; 3],
             throttle: 0.0,
         });
-        let seen = gate.update(i * 1000, req, true, false);
+        let seen = gate.update(i * 1000, req, true, true, false);
         assert!(!seen.unwrap().enabled);
         assert_eq!(gate.motors(Mode::Idle, [0.; 4]), None);
         assert_eq!(gate.state(), State::Blocked(Reason::SwitchNotOff));
@@ -265,7 +265,7 @@ fn throttle_not_zero_and_arm_on_at_power_on() {
             axes: [0.; 3],
             throttle: 0.5,
         });
-        gate.update(i * 1000, req, true, false);
+        gate.update(i * 1000, req, true, true, false);
         gate.motors(Mode::Idle, [0.; 4]);
     }
     assert_eq!(gate.state(), State::Disarmed);
@@ -275,7 +275,7 @@ fn throttle_not_zero_and_arm_on_at_power_on() {
         axes: [0.; 3],
         throttle: 0.06,
     });
-    gate.update(1_101_000, high, true, false);
+    gate.update(1_101_000, high, true, true, false);
     assert_eq!(gate.state(), State::Blocked(Reason::Throttle));
     let low = Some(Request {
         age_us: 0,
@@ -284,7 +284,7 @@ fn throttle_not_zero_and_arm_on_at_power_on() {
         throttle: 0.0,
     });
     for i in 1..=1000u64 {
-        let seen = gate.update(1_101_000 + i * 1000, low, true, false);
+        let seen = gate.update(1_101_000 + i * 1000, low, true, true, false);
         assert!(!seen.unwrap().enabled);
         assert_eq!(gate.state(), State::Blocked(Reason::Throttle));
     }

@@ -1,3 +1,5 @@
+use drivers::arming::{Reason, ReasonSet};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Movement {
     NoseDown,
@@ -46,6 +48,48 @@ pub struct Reading {
     arm_off: bool,
     good: bool,
     lost: bool,
+    reasons: Vec<Reason>,
+}
+
+fn parse_reasons(block: &str) -> Option<Vec<Reason>> {
+    if matches!(block, "" | "armed") {
+        return None;
+    }
+    if block == "switch-off" {
+        return Some(Vec::new());
+    }
+    let mut set = ReasonSet::EMPTY;
+    for code in block.split(',') {
+        let reason = Reason::from_code(code)?;
+        set.add(reason);
+    }
+    Some(set.iter().collect())
+}
+
+pub fn format_reasons(reasons: &[Reason]) -> Vec<String> {
+    if reasons.is_empty() {
+        return vec!["Live arming status: ready to arm (arm switch is off).".to_string()];
+    }
+    let mut out = Vec::with_capacity(reasons.len() + 1);
+    if reasons.len() == 1 {
+        out.push("Arming refused (live):".to_string());
+    } else {
+        out.push(format!(
+            "Arming refused (live, {} reasons, most important first):",
+            reasons.len()
+        ));
+    }
+    for (i, reason) in reasons.iter().enumerate() {
+        let info = reason.info();
+        out.push(format!(
+            "  {}. [{}] {} {}",
+            i + 1,
+            info.code,
+            info.sentence,
+            info.action
+        ));
+    }
+    out
 }
 
 fn values<const N: usize>(text: &str, limit: i16) -> Option<Option<[i16; N]>> {
@@ -83,6 +127,7 @@ impl Reading {
         let failsafe = field("failsafe=")?;
         let battery = field("battery_mv=")?;
         let block = field("block=")?;
+        let reasons = parse_reasons(block)?;
         let good = link == "good";
         if !matches!(arm, "0" | "1" | "na")
             || !matches!(assist, "0" | "1" | "na")
@@ -90,7 +135,6 @@ impl Reading {
             || !matches!(failsafe, "0" | "1")
             || (link == "failsafe") != (failsafe == "1")
             || (battery != "na" && battery.parse::<u16>().is_err())
-            || matches!(block, "" | "armed")
             || good != sticks.is_some()
             || good != (arm != "na")
             || good != (assist != "na")
@@ -106,7 +150,12 @@ impl Reading {
             arm_off: arm == "0",
             good,
             lost: link == "failsafe",
+            reasons,
         })
+    }
+
+    pub fn reasons(&self) -> &[Reason] {
+        &self.reasons
     }
 
     pub fn baseline(&self, movement: Movement) -> Result<(), String> {

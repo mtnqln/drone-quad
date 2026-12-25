@@ -493,7 +493,7 @@ fn live_fits_one_command_slot_and_drains_in_packets() {
     let s = std::str::from_utf8(&b.usb.seen).unwrap();
     assert!(s.contains("tilt_deg=-32768,-32768 gyro_dps=-32768,-32768,-32768 sticks_pct=-100,-100,-100,100 arm=0 assist=1 link=good failsafe=0"));
     assert!(s.contains("battery_mv=12100 "));
-    assert!(s.ends_with("block=unconfirmed\n") && s.len() <= console::ANSWER);
+    assert!(s.ends_with("block=unconfirmed,calibrating\n") && s.len() <= console::ANSWER);
     b.usb.seen.clear();
     b.usb.push_packet(b"live\n");
     assert!(!b.text.step_with_live(
@@ -506,4 +506,44 @@ fn live_fits_one_command_slot_and_drains_in_packets() {
     ));
     assert_eq!(b.steps(false, 10), 0);
     assert!(b.usb.seen.is_empty());
+}
+
+#[test]
+fn live_with_every_reason_at_once_fits_the_answer() {
+    let mut reasons = drivers::arming::ReasonSet::EMPTY;
+    for r in drivers::arming::REASONS {
+        reasons.add(r.reason);
+    }
+    let mut b = ReviewBench::new();
+    b.console.set_battery(4095, Default::default());
+    b.usb.push_packet(b"live\n");
+    let full = live::Live {
+        tilt: Some([i16::MIN; 2]),
+        gyro: Some([i16::MIN; 3]),
+        sticks: Some([i16::MIN; 4]),
+        link: Some(drivers::radio::Link::Good),
+        reasons,
+        ..Default::default()
+    };
+    b.text.step_with_live(
+        false,
+        true,
+        &mut b.usb,
+        &mut b.console,
+        &mut b.flash,
+        || Some(full),
+    );
+    b.steps(false, 20);
+    let s = std::str::from_utf8(&b.usb.seen).unwrap();
+    let block = s.trim_end().split("block=").nth(1).unwrap();
+    assert_eq!(
+        block.split(',').count(),
+        drivers::arming::REASONS.len(),
+        "{s}"
+    );
+    assert!(
+        s.ends_with('\n') && s.len() < console::ANSWER / 2,
+        "{}",
+        s.len()
+    );
 }

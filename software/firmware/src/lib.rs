@@ -225,6 +225,13 @@ impl Controller {
     pub fn state(&self) -> State {
         self.gate.state()
     }
+    pub fn tilt_ok(&self, s: Sample) -> bool {
+        drivers::arming::accel_level(s.accel)
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|out| drivers::arming::angles_level(out.angles))
+    }
     pub fn battery(&self) -> BatteryStatus {
         self.kernel.battery()
     }
@@ -247,10 +254,12 @@ impl Controller {
         vbat_raw: u16,
     ) -> Option<Option<[f32; 4]>> {
         self.setup.hold(&mut self.gate);
+        let tilt_ok = self.tilt_ok(s);
         let request = self.gate.update(
             now,
             self.radio.request_for_gate(now),
             true,
+            tilt_ok,
             self.radio.assist_requested(),
         );
         let out = self.kernel.pas_battery(

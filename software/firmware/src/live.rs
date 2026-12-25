@@ -1,7 +1,7 @@
 //! Read the active mapping and the last kernel estimate only on a USB request.
 use crate::{Sample, Supervisor};
 use drivers::{
-    arming::{Reason, State, RADIO_AGE_US},
+    arming::{accel_level, angles_level, Reason, ReasonSet, State, RADIO_AGE_US},
     radio::Link,
 };
 
@@ -14,6 +14,7 @@ pub struct Live {
     pub assist: bool,
     pub link: Option<Link>,
     pub state: Option<State>,
+    pub reasons: ReasonSet,
 }
 
 impl Supervisor {
@@ -25,6 +26,10 @@ impl Supervisor {
             ..Live::default()
         };
         let Some(fc) = &self.controller else {
+            live.reasons.add(Reason::Calibrating);
+            if sample.is_some_and(|s| !accel_level(s.accel)) {
+                live.reasons.add(Reason::Tilt);
+            }
             return live;
         };
         live.tilt = fc
@@ -33,6 +38,18 @@ impl Supervisor {
             .map(|o| [degrees(o.angles[0]), degrees(o.angles[1])]);
         live.state = Some(fc.state());
         live.link = Some(fc.radio.link());
+        let imu_ok = sample.is_some();
+        let tilt_ok = match sample {
+            Some(s) => fc.tilt_ok(s),
+            None => fc.latest.as_ref().is_none_or(|o| angles_level(o.angles)),
+        };
+        live.reasons = fc.gate.reasons(
+            now,
+            fc.radio.request_for_gate(now),
+            imu_ok,
+            tilt_ok,
+            fc.radio.assist_requested(),
+        );
         if let Some(r) = fc
             .radio
             .request(now)
@@ -57,33 +74,28 @@ impl Supervisor {
 }
 
 impl Live {
-    fn block(&self, settings: u32, low: bool) -> &'static str {
+    fn all_reasons(&self, settings: u32, low: bool) -> ReasonSet {
+        let mut all = self.reasons;
+        if self.state == Some(State::Armed) {
+            return ReasonSet::EMPTY;
+        }
         match settings {
-            1 => return "unconfirmed",
-            2 => return "unsaved",
-            3 => return "directions",
+            1 => all.add(Reason::SettingsNotConfirmed),
+            2 => all.add(Reason::SettingsNotSaved),
+            3 => all.add(Reason::MotorDirections),
             _ => {}
         }
         if low {
-            return "battery";
+            all.add(Reason::Battery);
         }
-        match self.state {
-            None => "calibrating",
-            Some(State::Blocked(reason)) => match reason {
-                Reason::SwitchNotOff => "switch-not-off",
-                Reason::Throttle => "throttle",
-                Reason::Imu => "imu",
-                Reason::Radio => "radio",
-                Reason::Assist => "assist",
-                Reason::Kernel => "kernel",
-                Reason::KernelStop => "kernel-stop",
-                Reason::RadioLost => "radio-lost",
-                Reason::Motors => "motors",
-            },
-            Some(State::Disarmed) if self.sticks.is_none() => "radio",
-            Some(State::Disarmed) => "switch-off",
-            Some(State::Armed) => "armed",
+        if self.state.is_none() {
+            all.add(Reason::Calibrating);
+        } else if let Some(State::Blocked(reason)) = self.state {
+            all.add(reason);
+        } else if self.state == Some(State::Disarmed) && self.sticks.is_none() {
+            all.add(Reason::Radio);
         }
+        all
     }
 
     #[inline(never)]
@@ -136,7 +148,21 @@ impl Live {
             out.add("na");
         }
         out.add(" block=");
-        out.add(self.block(settings, low));
+        if self.state == Some(State::Armed) {
+            out.add("armed");
+        } else {
+            let all = self.all_reasons(settings, low);
+            if all.is_empty() {
+                out.add("switch-off");
+            } else {
+                for (i, reason) in all.iter().enumerate() {
+                    if i != 0 {
+                        out.add(",");
+                    }
+                    out.add(reason.code());
+                }
+            }
+        }
         out.add("\n");
         out.len
     }

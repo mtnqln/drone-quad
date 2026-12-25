@@ -768,7 +768,7 @@ fn live_is_read_only_and_silent_while_armed() {
     assert!(reply.starts_with(&format!(
         "live {DRONE} tilt_deg=na gyro_dps=na sticks_pct=na"
     )));
-    assert!(reply.ends_with("battery_mv=na block=unconfirmed\n"));
+    assert!(reply.ends_with("battery_mv=na block=unconfirmed,calibrating\n"));
     assert_eq!(console.line(b"list", false, &mut flash), list);
     assert!(!flash.used());
 }
@@ -810,4 +810,113 @@ fn live_tilt_follows_hand_motion_with_unconfirmed_settings() {
         assert!((18..=26).contains(&tilt[axis]), "{tilt:?}");
         assert!(tilt[1 - axis].abs() < 5);
     }
+}
+
+#[test]
+fn tilt_is_checked_on_every_arming_not_only_first() {
+    use drivers::arming::{Reason, State};
+
+    let mut rig = Rig::new(ready());
+    rig.settle_and_disarm(OFF);
+    // First arming on level ground succeeds.
+    assert!(rig.live(Some(ON)).motors.is_some());
+    assert!(rig.fc.armed());
+
+    // Tilt in flight does not cut motors.
+    let (s, c) = 0.7f32.sin_cos();
+    let fly = [1500, 1500, 1400, 1500, 2000, 1000];
+    for i in 1..=200u64 {
+        let sample = Sample {
+            date_us: rig.now,
+            gyro: [(i % 2) as f32 * 1e-3, 0., 0.],
+            accel: [0., 9.81 * s, 9.81 * c],
+        };
+        assert!(rig.tick(Some(fly), Some(sample), false).motors.is_some());
+    }
+
+    // Disarm while resting on a 0.7 rad slope.
+    let slope = Sample {
+        date_us: rig.now,
+        gyro: [1e-3, 0., 0.],
+        accel: [0., 9.81 * s, 9.81 * c],
+    };
+    assert!(rig.tick(Some(OFF), Some(slope), false).motors.is_none());
+    assert!(!rig.fc.armed());
+
+    // Second arming attempt on the slope is refused with Reason::Tilt.
+    let slope2 = Sample {
+        date_us: rig.now,
+        gyro: [0., 1e-3, 0.],
+        accel: [0., 9.81 * s, 9.81 * c],
+    };
+    assert!(rig.tick(Some(ON), Some(slope2), false).motors.is_none());
+    assert!(!rig.fc.armed());
+    let live = rig.fc.live(rig.now, Some(slope2));
+    assert_eq!(live.state, Some(State::Blocked(Reason::Tilt)));
+    assert!(live.reasons.contains(Reason::Tilt));
+
+    // Return to level, cycle switch OFF then ON: third arming succeeds.
+    for _ in 0..40 {
+        assert!(rig.live(Some(OFF)).motors.is_none());
+    }
+    assert!(rig.live(Some(ON)).motors.is_some());
+    assert!(rig.fc.armed());
+}
+
+#[test]
+fn live_reports_all_active_reasons_most_important_first() {
+    use drivers::arming::{Reason, ReasonSet, REASONS};
+
+    let memory = blank();
+    let mut flash = sectors::Sectors::new(Fake::new(&memory));
+    let mut console = Console::load(&mut flash);
+    let mut rig = Rig::new(loaded(&memory));
+    let bad_sticks = [1500, 1500, 1300, 1500, 1000, 2000];
+    rig.settle_and_disarm(bad_sticks);
+    let (s, c) = 0.7f32.sin_cos();
+    let tilted = Sample {
+        date_us: rig.now,
+        gyro: [1e-3, 0., 0.],
+        accel: [0., 9.81 * s, 9.81 * c],
+    };
+    console.set_live(rig.fc.live(rig.now, Some(tilted)));
+    let reply = console.line(b"live", false, &mut flash);
+    let block = reply
+        .trim()
+        .split_ascii_whitespace()
+        .find_map(|w| w.strip_prefix("block="))
+        .unwrap();
+    let codes: Vec<&str> = block.split(',').collect();
+    assert!(
+        codes.contains(&Reason::SettingsNotConfirmed.code()),
+        "{block}"
+    );
+    assert!(codes.contains(&Reason::Tilt.code()), "{block}");
+    assert!(codes.contains(&Reason::Throttle.code()), "{block}");
+    assert!(codes.contains(&Reason::Assist.code()), "{block}");
+    // Verify priority order matches REASONS.
+    let positions: Vec<usize> = codes
+        .iter()
+        .map(|c| REASONS.iter().position(|r| r.code == *c).unwrap())
+        .collect();
+    assert!(positions.windows(2).all(|w| w[0] < w[1]), "{block}");
+
+    // Every single reason in REASONS can be rendered in `live` without overflowing.
+    let mut all = ReasonSet::EMPTY;
+    for r in REASONS {
+        all.add(r.reason);
+    }
+    console.set_live(firmware::live::Live {
+        state: Some(drivers::arming::State::Disarmed),
+        reasons: all,
+        ..Default::default()
+    });
+    let full = console.line(b"live", false, &mut flash);
+    let full_block = full
+        .trim()
+        .split_ascii_whitespace()
+        .find_map(|w| w.strip_prefix("block="))
+        .unwrap();
+    let expected: Vec<&str> = REASONS.iter().map(|r| r.code).collect();
+    assert_eq!(full_block, expected.join(","));
 }
