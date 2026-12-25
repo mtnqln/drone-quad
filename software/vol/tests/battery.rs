@@ -39,7 +39,7 @@ fn radio(enabled: bool, throttle: f32) -> Request {
 
 /// Slight deterministic ripple so a live battery is not mistaken for a frozen ADC.
 fn live(base_v: f32, step: u64) -> f32 {
-    base_v + if step % 2 == 0 { 0.0 } else { 0.005 }
+    base_v + if step.is_multiple_of(2) { 0.0 } else { 0.005 }
 }
 
 fn arm_kernel<const F: u32>(limits: BatteryLimits, start_v: f32) -> (Vol<F>, u64) {
