@@ -14,7 +14,7 @@ python3 -B chassis/bench/tests/run.py print.bed_z     # one or more limit ids
 
 ## Limits that can NEVER fail today (real `limits.yaml`)
 
-Five of the 35 limits in `limits.yaml` can never reject a design on the common bench today:
+Five of the 35 limits in `limits.yaml` can never reject a design on the common bench today. `clearance.camera_ground` is judged only when the design has a camera: the platform comes later, a frame only needs the module holes (`modules.hole_pattern`):
 
 | Limit | Why it can never fail |
 |---|---|

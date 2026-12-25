@@ -28,7 +28,7 @@ def main():
         ground=min(z for x,y,z,r in d.structure['feet'])
         R.measure(camera,d.camera_z_min-ground,'camera and cradle at worst tilt')
     elif not any(camera in t['limits'] for t in getattr(a,'TESTS',{}).values()):
-        R.check('camera ground clearance',False,'missing camera_z_min',camera)
+        R.write(dict(name='camera ground clearance',ok=None,detail='not judged: no camera on the frame yet',limit=camera))
     placed={(n if len(p.placed)==1 else f'{n} {i+1}'):o for n,p in {**d.parts,**d.modules}.items() for i,o in enumerate(p.placed)}
     everything=lambda o:{n:v for n,p in placed.items() if (v:=volume(o,p))>NOISE}
     say=lambda h:', '.join(f'{v:.1f} mm3 in {n}' for n,v in h.items()) or 'free'

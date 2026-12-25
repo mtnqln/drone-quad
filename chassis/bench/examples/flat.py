@@ -1,7 +1,7 @@
 """Simple flat frame, one part. good.py passes, each bad_*.py has one defect. Also a short example of an adapter.
 As a script, it is the build step: flat.py '{"motor":[80,80]}' writes plateau_1.stl and mods.json."""
 import json,math,sys
-BASE=dict(motor=[80,80],arm=28,thick=4.0,bay=42,floating=False,hollow=False,thin=False,chosen=[28,[16,19]],blocked=False)      # motor: positions, chosen: diameter and hole pattern
+BASE=dict(motor=[80,80],arm=28,thick=4.0,bay=42,floating=False,hollow=False,thin=False,chosen=[28,[16,19]],blocked=False,camera=18.0)      # motor: positions, chosen: diameter and hole pattern
 POST,HOLE=18.0,3.4      # height of the 4 screw columns, module holes
 POSTS=[(x,y) for x in(-35,35) for y in(-35,35)]
 def frame(c):
@@ -35,7 +35,7 @@ def adapter(**change):
         return Design(parts=dict(frame=Part(f,[f])),modules={},mounts=[Mount('frame',[((x,-35),(x,35)) for x in(-35,35)],HOLE)],
             motors=seats,motor_height=16,propeller_z=(T+16,T+26),motor_screws=[(T+3.5,T)],motor=dict(diameter=c['chosen'][0],pattern=c['chosen'][1],screw=3,head=5.5),propeller=127,
             battery=lambda l,w,h:cq.Workplane('XY').box(l,w,h,centered=(True,True,False)).translate((0,0,T)),
-            camera_z_min=POST,stack=(0,0,-27),front_module_x=0,thrust=(500,'example'),masses=dict(components=(200,'example')),columns={1:[(112.5+x,112.5+y,6,POST,HOLE/2) for x,y in POSTS]},
+            camera_z_min=c['camera'],stack=(0,0,-27),front_module_x=0,thrust=(500,'example'),masses=dict(components=(200,'example')),columns={1:[(112.5+x,112.5+y,6,POST,HOLE/2) for x,y in POSTS]},
             loads=dict(motor_thrust=(12,'N','example')),structure=structure)
     return dict(DRONE='petit-drone',BUILD=[['flat.py',json.dumps(c)]],PLATES={1:1},design=design)
 if __name__=='__main__':
