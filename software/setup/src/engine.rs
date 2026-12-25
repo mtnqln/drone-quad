@@ -1,0 +1,1332 @@
+use crate::board::{
+    parse_list, parse_read, ArmingStatus, Board, LinkError, ParsedList, ParsedRead,
+};
+
+const TOTAL_STEPS: usize = 7;
+
+const RADIO_SETTINGS: [&str; 8] = [
+    "roll",
+    "pitch",
+    "yaw",
+    "throttle",
+    "arm",
+    "assist",
+    "max_tilt",
+    "max_yaw_rate",
+];
+
+const SWAP_ROLES: [&str; 6] = ["roll", "pitch", "yaw", "throttle", "arm", "assist"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Propellers,
+    Connect,
+    Sensor,
+    Radio,
+    Failsafe,
+    Motors,
+    Summary,
+    Confirm,
+    Save,
+    Disconnected,
+    SaveFailed,
+    Done,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub step: Step,
+    pub step_number: usize,
+    pub total_steps: usize,
+    pub title: String,
+    pub body: Vec<String>,
+    pub warning: Option<String>,
+    pub question: Option<String>,
+    pub choices: Vec<String>,
+    pub finished: bool,
+    pub ok: bool,
+}
+
+#[derive(Clone, Copy)]
+enum ResumeStep {
+    Sensor,
+    Radio,
+    Failsafe,
+    Motors,
+    Review,
+}
+
+enum RadioMode {
+    Overview,
+    PickSetting,
+    EditValue { name: String, details: ParsedRead },
+    Swap,
+}
+
+enum FailsafeMode {
+    Overview,
+    AskChannel,
+    AskLow { channel: String },
+    AskHigh { channel: String, low: String },
+}
+
+enum Mode {
+    Propellers,
+    Connect { connected: bool },
+    Sensor { editing: bool },
+    Radio(RadioMode),
+    Failsafe(FailsafeMode),
+    Motors { editing: bool },
+    Summary,
+    Confirm,
+    Save,
+    Disconnected { resume_to: ResumeStep },
+    SaveFailed,
+    Done { ok: bool },
+}
+
+pub struct Session<B: Board> {
+    board: B,
+    mode: Mode,
+    list: Option<ParsedList>,
+    sensor_read: Option<ParsedRead>,
+    motor_outputs_read: Option<ParsedRead>,
+    motor_dirs_read: Option<ParsedRead>,
+    info: Option<String>,
+    warning: Option<String>,
+}
+
+impl<B: Board> Session<B> {
+    pub fn new(board: B) -> Self {
+        Self {
+            board,
+            mode: Mode::Propellers,
+            list: None,
+            sensor_read: None,
+            motor_outputs_read: None,
+            motor_dirs_read: None,
+            info: None,
+            warning: None,
+        }
+    }
+
+    pub fn is_done(&self) -> bool {
+        matches!(self.mode, Mode::Done { .. })
+    }
+
+    pub fn is_ok(&self) -> bool {
+        matches!(self.mode, Mode::Done { ok: true })
+    }
+
+    pub fn board(&self) -> &B {
+        &self.board
+    }
+
+    pub fn board_mut(&mut self) -> &mut B {
+        &mut self.board
+    }
+
+    pub fn view(&self) -> Screen {
+        let mut body = Vec::new();
+        if let Some(info) = &self.info {
+            body.push(info.clone());
+        }
+
+        match &self.mode {
+            Mode::Propellers => {
+                body.push(format!("Board: {}", self.board.label()));
+                body.push("Before connecting or changing any setting:".to_string());
+                body.push("1. Remove all four propellers.".to_string());
+                body.push("2. Unplug the battery (use USB power only).".to_string());
+                body.push("3. Keep the drone disarmed.".to_string());
+                body.push("This tool never arms the drone and never turns a motor.".to_string());
+                Screen {
+                    step: Step::Propellers,
+                    step_number: 1,
+                    total_steps: TOTAL_STEPS,
+                    title: "Safety first: remove all propellers".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(
+                        "Have you removed all propellers and unplugged the battery?".to_string(),
+                    ),
+                    choices: vec!["yes".into(), "no".into(), "quit".into()],
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Connect { connected } => {
+                body.push(format!("Board: {}", self.board.label()));
+                if *connected {
+                    if let Some(list) = &self.list {
+                        if let Some(note) = &list.start_note {
+                            body.push(format!("Memory status: {note}"));
+                        } else {
+                            body.push("Memory status: Saved settings loaded.".to_string());
+                        }
+                        body.push(format!("Arming status: {}", describe_arming(&list.arming)));
+                    }
+                    Screen {
+                        step: Step::Connect,
+                        step_number: 2,
+                        total_steps: TOTAL_STEPS,
+                        title: "Board found".to_string(),
+                        body,
+                        warning: self.warning.clone(),
+                        question: Some("Continue to sensor direction?".to_string()),
+                        choices: vec!["next".into(), "retry".into(), "quit".into()],
+                        finished: false,
+                        ok: false,
+                    }
+                } else {
+                    body.push("What to check:".to_string());
+                    body.push(
+                        "- Use a data USB cable (charge-only cables do not work).".to_string(),
+                    );
+                    body.push("- Keep the battery unplugged and the drone disarmed.".to_string());
+                    body.push("- Make sure the board is not in DFU bootloader mode.".to_string());
+                    body.push(
+                        "- On Linux, check /dev/ttyACM* and dialout or uucp permissions."
+                            .to_string(),
+                    );
+                    Screen {
+                        step: Step::Connect,
+                        step_number: 2,
+                        total_steps: TOTAL_STEPS,
+                        title: "Find the board".to_string(),
+                        body,
+                        warning: self.warning.clone(),
+                        question: Some("Try connecting to the board again?".to_string()),
+                        choices: vec!["retry".into(), "quit".into()],
+                        finished: false,
+                        ok: false,
+                    }
+                }
+            }
+
+            Mode::Sensor { editing } => {
+                if let Some(r) = &self.sensor_read {
+                    body.push(format!("Current setting: sensor = {}", r.value));
+                    if !r.help.is_empty() {
+                        body.push(r.help.clone());
+                    }
+                    if !r.details.is_empty() {
+                        body.push(r.details.clone());
+                    }
+                }
+                body.push(
+                    "Not supported over USB yet: the firmware cannot show live tilt or gyro values today."
+                        .to_string(),
+                );
+                body.push(
+                    "Check by hand: confirm how the board sits on the frame (default -x -y +z is an assumption) and verify tilt signs on the bench before arming (software/firmware/BENCH.md, section 2)."
+                        .to_string(),
+                );
+                let (question, choices) = if *editing {
+                    (
+                        "Enter 3 chip axes for forward, left, up (example: +x +y +z or -x -y +z), or cancel:",
+                        vec!["cancel".into(), "quit".into()],
+                    )
+                } else {
+                    (
+                        "Keep this sensor direction, or change it?",
+                        vec!["keep".into(), "change".into(), "back".into(), "quit".into()],
+                    )
+                };
+                Screen {
+                    step: Step::Sensor,
+                    step_number: 3,
+                    total_steps: TOTAL_STEPS,
+                    title: "Sensor direction".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(question.to_string()),
+                    choices,
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Radio(sub) => {
+                if let Some(list) = &self.list {
+                    body.push("Current radio and feel settings:".to_string());
+                    for name in RADIO_SETTINGS {
+                        if let Some(val) = list.get(name) {
+                            let extra = match name {
+                                "max_tilt" => " (unit: 0.01 rad; 50 is about 29 deg)",
+                                "max_yaw_rate" => " (unit: 0.01 rad/s; 200 is about 115 deg/s)",
+                                _ => "",
+                            };
+                            body.push(format!("  {name} = {val}{extra}"));
+                        }
+                    }
+                }
+                body.push(
+                    "Not supported over USB yet: the firmware cannot show live radio sticks or switches today."
+                        .to_string(),
+                );
+                body.push(
+                    "Check by hand: bind FlySky FS-i6X + FS-iA6B on i-BUS (PA3, 115200 baud) and verify stick order and directions on the bench (software/drivers/RADIO.md and BENCH.md, section 3)."
+                        .to_string(),
+                );
+                let (question, choices) = match sub {
+                    RadioMode::Overview => (
+                        "Keep these radio settings, change one, or swap two channels?".to_string(),
+                        vec![
+                            "keep".into(),
+                            "change".into(),
+                            "swap".into(),
+                            "back".into(),
+                            "quit".into(),
+                        ],
+                    ),
+                    RadioMode::PickSetting => (
+                        "Which setting do you want to change? (roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, or cancel)".to_string(),
+                        vec!["cancel".into(), "quit".into()],
+                    ),
+                    RadioMode::EditValue { name, details } => {
+                        body.push(format!("Editing {name} (current: {})", details.value));
+                        if !details.help.is_empty() {
+                            body.push(details.help.clone());
+                        }
+                        if !details.details.is_empty() {
+                            body.push(details.details.clone());
+                        }
+                        (
+                            format!("Enter new value for {name} (or cancel):"),
+                            vec!["cancel".into(), "quit".into()],
+                        )
+                    }
+                    RadioMode::Swap => (
+                        "Enter two radio roles to swap channels, separated by a space (example: roll pitch), or cancel:".to_string(),
+                        vec!["cancel".into(), "quit".into()],
+                    ),
+                };
+                Screen {
+                    step: Step::Radio,
+                    step_number: 4,
+                    total_steps: TOTAL_STEPS,
+                    title: "Radio sticks and switches".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(question),
+                    choices,
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Failsafe(sub) => {
+                if let Some(list) = &self.list {
+                    body.push("Current failsafe settings:".to_string());
+                    for name in ["failsafe_channel", "failsafe_low", "failsafe_high"] {
+                        if let Some(val) = list.get(name) {
+                            let unit = if name == "failsafe_channel" {
+                                ""
+                            } else {
+                                " us"
+                            };
+                            body.push(format!("  {name} = {val}{unit}"));
+                        }
+                    }
+                }
+                body.push(
+                    "Normal sticks are 950 to 2050 us. When your transmitter turns off, the receiver must send a value inside failsafe_low..failsafe_high (default: channel 3 between 0 and 940 us). If the receiver holds the last stick values, the drone can fly away — do not fly."
+                        .to_string(),
+                );
+                body.push(
+                    "Not supported over USB yet: the firmware cannot show live receiver pulses today. Test turning the transmitter off by hand with propellers off (software/drivers/RADIO.md sections 4-5 and BENCH.md section 4)."
+                        .to_string(),
+                );
+                let (question, choices) = match sub {
+                    FailsafeMode::Overview => (
+                        "Keep these failsafe settings, or change them?".to_string(),
+                        vec!["keep".into(), "change".into(), "back".into(), "quit".into()],
+                    ),
+                    FailsafeMode::AskChannel => (
+                        "Enter failsafe_channel (1 to 14, or cancel):".to_string(),
+                        vec!["cancel".into(), "quit".into()],
+                    ),
+                    FailsafeMode::AskLow { channel } => (
+                        format!(
+                            "Channel {channel}: enter failsafe_low in us (0 to 4095, or cancel):"
+                        ),
+                        vec!["cancel".into(), "quit".into()],
+                    ),
+                    FailsafeMode::AskHigh { channel, low } => (
+                        format!(
+                            "Channel {channel}, low {low} us: enter failsafe_high in us (0 to 4095, or cancel):"
+                        ),
+                        vec!["cancel".into(), "quit".into()],
+                    ),
+                };
+                Screen {
+                    step: Step::Failsafe,
+                    step_number: 5,
+                    total_steps: TOTAL_STEPS,
+                    title: "Failsafe (lost radio link)".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(question),
+                    choices,
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Motors { editing } => {
+                body.push(
+                    "Keep all propellers OFF. This tool never arms and never spins a motor."
+                        .to_string(),
+                );
+                if let Some(r) = &self.motor_outputs_read {
+                    body.push(format!("Current motor_outputs = {}", r.value));
+                    body.push(
+                        "Order: rear right (M1), front right (M2), rear left (M3), front left (M4)."
+                            .to_string(),
+                    );
+                }
+                if let Some(r) = &self.motor_dirs_read {
+                    body.push(format!("Current motor_directions = {}", r.value));
+                }
+                body.push(
+                    "Expected spin seen from above: rear right and front left clockwise; front right and rear left counter-clockwise."
+                        .to_string(),
+                );
+                body.push(
+                    "Not supported over USB yet: there is no USB motor test command. To test one motor at a time by hand (propellers off, frame clamped), flash the separate motor-test image (firmware-DRONE-motor-test; see software/firmware/README.md and BENCH.md section 6)."
+                        .to_string(),
+                );
+                body.push(
+                    "Wrong order? Change motor_outputs here. Wrong spin direction? Unplug the battery and swap any two of that motor's three wires (this firmware refuses reversed in motor_directions)."
+                        .to_string(),
+                );
+                let has_reversed = self.motor_dirs_reversed();
+                let (question, choices) = if *editing {
+                    (
+                        "Enter 4 board outputs for rear-right, front-right, rear-left, front-left (1 2 3 4 in any order), or cancel:",
+                        vec!["cancel".into(), "quit".into()],
+                    )
+                } else if has_reversed {
+                    (
+                        "motor_directions has a reversed motor. Type fix to reset directions to normal, or keep / change / back / quit:",
+                        vec![
+                            "fix".into(),
+                            "keep".into(),
+                            "change".into(),
+                            "back".into(),
+                            "quit".into(),
+                        ],
+                    )
+                } else {
+                    (
+                        "Keep these motor settings, or change motor_outputs?",
+                        vec!["keep".into(), "change".into(), "back".into(), "quit".into()],
+                    )
+                };
+                Screen {
+                    step: Step::Motors,
+                    step_number: 6,
+                    total_steps: TOTAL_STEPS,
+                    title: "Motor order without propellers".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(question.to_string()),
+                    choices,
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Summary => {
+                self.push_summary_lines(&mut body);
+                body.push("The board already has these settings confirmed and saved.".to_string());
+                Screen {
+                    step: Step::Summary,
+                    step_number: 7,
+                    total_steps: TOTAL_STEPS,
+                    title: "Summary".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some("Finish setup now, reset to defaults, or go back?".to_string()),
+                    choices: vec!["done".into(), "reset".into(), "back".into(), "quit".into()],
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Confirm => {
+                self.push_summary_lines(&mut body);
+                if self
+                    .list
+                    .as_ref()
+                    .is_some_and(|l| matches!(l.arming, ArmingStatus::DirectionsBlocked(_)))
+                {
+                    body.push(
+                        "Warning: motor_directions still has a reversed motor. Type back, then fix it before confirming."
+                            .to_string(),
+                    );
+                }
+                body.push(
+                    "For safety, this tool never types confirm for you. Read every line above carefully."
+                        .to_string(),
+                );
+                Screen {
+                    step: Step::Confirm,
+                    step_number: 7,
+                    total_steps: TOTAL_STEPS,
+                    title: "Summary and confirmation".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(
+                        "Type confirm to accept every setting above (or back / reset / quit):"
+                            .to_string(),
+                    ),
+                    choices: vec![
+                        "confirm".into(),
+                        "back".into(),
+                        "reset".into(),
+                        "quit".into(),
+                    ],
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Save => {
+                body.push("The board accepted your confirmation.".to_string());
+                body.push(
+                    "Saving writes to internal flash (1-2 seconds) and restarts the board. After restart, this tool will reconnect and verify that list ends with Confirmed and saved."
+                        .to_string(),
+                );
+                Screen {
+                    step: Step::Save,
+                    step_number: 7,
+                    total_steps: TOTAL_STEPS,
+                    title: "Save to board memory".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(
+                        "Type save to write settings to flash and restart the board (or back / quit):"
+                            .to_string(),
+                    ),
+                    choices: vec!["save".into(), "back".into(), "quit".into()],
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Disconnected { .. } => {
+                body.push("The USB connection to the board was lost.".to_string());
+                body.push("What to do:".to_string());
+                body.push("1. Keep all propellers off and the battery unplugged.".to_string());
+                body.push("2. Make sure the drone is disarmed (arm switch off).".to_string());
+                body.push("3. Reconnect the data USB cable firmly.".to_string());
+                Screen {
+                    step: Step::Disconnected,
+                    step_number: 2,
+                    total_steps: TOTAL_STEPS,
+                    title: "Connection lost".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some("Reconnect and check the board now?".to_string()),
+                    choices: vec!["retry".into(), "quit".into()],
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::SaveFailed => {
+                body.push("The board did not save your settings cleanly.".to_string());
+                if let Some(list) = &self.list {
+                    body.push("Settings currently found in board memory:".to_string());
+                    for (k, v) in &list.values {
+                        body.push(format!("  {k} = {v}"));
+                    }
+                }
+                Screen {
+                    step: Step::SaveFailed,
+                    step_number: 7,
+                    total_steps: TOTAL_STEPS,
+                    title: "Save failed".to_string(),
+                    body,
+                    warning: self.warning.clone(),
+                    question: Some(
+                        "Retry from board check (redo changes, confirm, save), or quit?"
+                            .to_string(),
+                    ),
+                    choices: vec!["retry".into(), "quit".into()],
+                    finished: false,
+                    ok: false,
+                }
+            }
+
+            Mode::Done { ok } => {
+                if *ok {
+                    body.push("Setup finished: Confirmed and saved.".to_string());
+                    self.push_bench_reminders(&mut body);
+                } else {
+                    body.push("Setup stopped before saving. If this board was already set up, its old saved settings remain and it can still arm: keep the propellers off.".to_string());
+                }
+                Screen {
+                    step: Step::Done,
+                    step_number: TOTAL_STEPS,
+                    total_steps: TOTAL_STEPS,
+                    title: if *ok {
+                        "Setup complete".to_string()
+                    } else {
+                        "Setup stopped".to_string()
+                    },
+                    body,
+                    warning: self.warning.clone(),
+                    question: None,
+                    choices: Vec::new(),
+                    finished: true,
+                    ok: *ok,
+                }
+            }
+        }
+    }
+
+    pub fn submit(&mut self, input: &str) {
+        let trimmed = input.trim();
+        self.info = None;
+        self.warning = None;
+
+        match std::mem::replace(&mut self.mode, Mode::Propellers) {
+            Mode::Propellers => match trimmed {
+                "yes" => self.enter_connect(),
+                "no" => {
+                    self.warning = Some(
+                        "Stop here. Remove all four propellers and unplug the battery before using this tool."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Propellers;
+                }
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some(
+                        "Please type yes (propellers removed and battery unplugged), no, or quit."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Propellers;
+                }
+            },
+
+            Mode::Connect { connected } => match (connected, trimmed) {
+                (true, "next") => self.enter_sensor(),
+                (_, "retry") => self.enter_connect(),
+                (_, "quit") => self.mode = Mode::Done { ok: false },
+                (true, _) => {
+                    self.warning = Some("Type next, retry, or quit.".to_string());
+                    self.mode = Mode::Connect { connected: true };
+                }
+                (false, _) => {
+                    self.warning = Some(
+                        "Board is not connected yet. Check the USB data cable, then type retry or quit."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Connect { connected: false };
+                }
+            },
+
+            Mode::Sensor { editing: false } => match trimmed {
+                "keep" => self.enter_radio(),
+                "change" => self.mode = Mode::Sensor { editing: true },
+                "back" => self.enter_connect(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some("Type keep, change, back, or quit.".to_string());
+                    self.mode = Mode::Sensor { editing: false };
+                }
+            },
+
+            Mode::Sensor { editing: true } => match trimmed {
+                "cancel" => self.mode = Mode::Sensor { editing: false },
+                "quit" => self.mode = Mode::Done { ok: false },
+                "" => {
+                    self.warning = Some(
+                        "Enter 3 chip axes (example: +x +y +z or -x -y +z), or type cancel."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Sensor { editing: true };
+                }
+                val => {
+                    let cmd = format!("write sensor {val}");
+                    match self.board.send(&cmd) {
+                        Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                            self.warning =
+                                Some(format!("{} Examples: +x +y +z or -x -y +z.", reply.trim()));
+                            self.mode = Mode::Sensor { editing: true };
+                        }
+                        Ok(_) => {
+                            self.enter_sensor();
+                            if let Some(r) = &self.sensor_read {
+                                self.info = Some(format!(
+                                    "Check passed: board reports sensor = {}.",
+                                    r.value
+                                ));
+                            }
+                        }
+                        Err(e) => self.handle_link_error(
+                            e,
+                            ResumeStep::Sensor,
+                            Mode::Sensor { editing: true },
+                        ),
+                    }
+                }
+            },
+
+            Mode::Radio(RadioMode::Overview) => match trimmed {
+                "keep" => self.enter_failsafe(),
+                "change" => self.mode = Mode::Radio(RadioMode::PickSetting),
+                "swap" => self.mode = Mode::Radio(RadioMode::Swap),
+                "back" => self.enter_sensor(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some("Type keep, change, swap, back, or quit.".to_string());
+                    self.mode = Mode::Radio(RadioMode::Overview);
+                }
+            },
+
+            Mode::Radio(RadioMode::PickSetting) => match trimmed {
+                "cancel" => self.mode = Mode::Radio(RadioMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                name if RADIO_SETTINGS.contains(&name) => match self.read_setting(name) {
+                    Ok(details) => {
+                        self.mode = Mode::Radio(RadioMode::EditValue {
+                            name: name.to_string(),
+                            details,
+                        });
+                    }
+                    Err(e) => self.handle_link_error(
+                        e,
+                        ResumeStep::Radio,
+                        Mode::Radio(RadioMode::PickSetting),
+                    ),
+                },
+                _ => {
+                    self.warning = Some(
+                        "Unknown setting. Choose one of: roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate (or cancel)."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Radio(RadioMode::PickSetting);
+                }
+            },
+
+            Mode::Radio(RadioMode::EditValue { name, details }) => match trimmed {
+                "cancel" => self.mode = Mode::Radio(RadioMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                "" => {
+                    self.warning = Some(format!("Enter a new value for {name}, or type cancel."));
+                    self.mode = Mode::Radio(RadioMode::EditValue { name, details });
+                }
+                val => {
+                    let cmd = format!("write {name} {val}");
+                    match self.board.send(&cmd) {
+                        Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                            let mut msg = reply.trim().to_string();
+                            if msg.contains("same channel") {
+                                msg.push_str(
+                                    " Tip: type cancel, then swap to exchange two channels together.",
+                                );
+                            }
+                            self.warning = Some(msg);
+                            self.mode = Mode::Radio(RadioMode::EditValue { name, details });
+                        }
+                        Ok(_) => {
+                            self.enter_radio();
+                            if let Some(actual) = self.list.as_ref().and_then(|l| l.get(&name)) {
+                                self.info =
+                                    Some(format!("Check passed: board reports {name} = {actual}."));
+                            }
+                        }
+                        Err(e) => self.handle_link_error(
+                            e,
+                            ResumeStep::Radio,
+                            Mode::Radio(RadioMode::EditValue { name, details }),
+                        ),
+                    }
+                }
+            },
+
+            Mode::Radio(RadioMode::Swap) => match trimmed {
+                "cancel" => self.mode = Mode::Radio(RadioMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                pair => {
+                    let words: Vec<&str> = pair.split_ascii_whitespace().collect();
+                    if words.len() != 2
+                        || !SWAP_ROLES.contains(&words[0])
+                        || !SWAP_ROLES.contains(&words[1])
+                        || words[0] == words[1]
+                    {
+                        self.warning = Some(
+                            "Enter two different roles from: roll, pitch, yaw, throttle, arm, assist (example: roll pitch), or cancel."
+                                .to_string(),
+                        );
+                        self.mode = Mode::Radio(RadioMode::Swap);
+                    } else if let Some(cmd) = self.build_swap_command(words[0], words[1]) {
+                        match self.board.send(&cmd) {
+                            Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                                self.warning = Some(reply.trim().to_string());
+                                self.mode = Mode::Radio(RadioMode::Swap);
+                            }
+                            Ok(_) => {
+                                self.enter_radio();
+                                self.info = Some(format!(
+                                    "Check passed: swapped channels for {} and {}.",
+                                    words[0], words[1]
+                                ));
+                            }
+                            Err(e) => self.handle_link_error(
+                                e,
+                                ResumeStep::Radio,
+                                Mode::Radio(RadioMode::Swap),
+                            ),
+                        }
+                    } else {
+                        self.warning = Some(
+                            "Could not read current channels for swap. Returning to overview."
+                                .to_string(),
+                        );
+                        self.mode = Mode::Radio(RadioMode::Overview);
+                    }
+                }
+            },
+
+            Mode::Failsafe(FailsafeMode::Overview) => match trimmed {
+                "keep" => self.enter_motors(),
+                "change" => self.mode = Mode::Failsafe(FailsafeMode::AskChannel),
+                "back" => self.enter_radio(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some("Type keep, change, back, or quit.".to_string());
+                    self.mode = Mode::Failsafe(FailsafeMode::Overview);
+                }
+            },
+
+            Mode::Failsafe(FailsafeMode::AskChannel) => match trimmed {
+                "cancel" => self.mode = Mode::Failsafe(FailsafeMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                ch => match parse_u16_in(ch, 1, 14) {
+                    Some(n) => {
+                        self.mode = Mode::Failsafe(FailsafeMode::AskLow {
+                            channel: n.to_string(),
+                        });
+                    }
+                    None => {
+                        self.warning =
+                            Some("Enter a channel number from 1 to 14, or cancel.".to_string());
+                        self.mode = Mode::Failsafe(FailsafeMode::AskChannel);
+                    }
+                },
+            },
+
+            Mode::Failsafe(FailsafeMode::AskLow { channel }) => match trimmed {
+                "cancel" => self.mode = Mode::Failsafe(FailsafeMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                low => match parse_u16_in(low, 0, 4095) {
+                    Some(n) => {
+                        self.mode = Mode::Failsafe(FailsafeMode::AskHigh {
+                            channel,
+                            low: n.to_string(),
+                        });
+                    }
+                    None => {
+                        self.warning =
+                            Some("Enter failsafe_low in us from 0 to 4095, or cancel.".to_string());
+                        self.mode = Mode::Failsafe(FailsafeMode::AskLow { channel });
+                    }
+                },
+            },
+
+            Mode::Failsafe(FailsafeMode::AskHigh { channel, low }) => match trimmed {
+                "cancel" => self.mode = Mode::Failsafe(FailsafeMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                high => match parse_u16_in(high, 0, 4095) {
+                    None => {
+                        self.warning = Some(
+                            "Enter failsafe_high in us from 0 to 4095, or cancel.".to_string(),
+                        );
+                        self.mode = Mode::Failsafe(FailsafeMode::AskHigh { channel, low });
+                    }
+                    Some(n) => {
+                        let cmd = format!(
+                            "write failsafe_channel {channel}, failsafe_low {low}, failsafe_high {n}"
+                        );
+                        match self.board.send(&cmd) {
+                            Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                                self.warning = Some(reply.trim().to_string());
+                                self.mode = Mode::Failsafe(FailsafeMode::Overview);
+                            }
+                            Ok(_) => {
+                                self.enter_failsafe();
+                                self.info = Some(
+                                    "Check passed: board updated failsafe settings.".to_string(),
+                                );
+                            }
+                            Err(e) => self.handle_link_error(
+                                e,
+                                ResumeStep::Failsafe,
+                                Mode::Failsafe(FailsafeMode::Overview),
+                            ),
+                        }
+                    }
+                },
+            },
+
+            Mode::Motors { editing: false } => match trimmed {
+                "keep" => self.enter_review(),
+                "change" => self.mode = Mode::Motors { editing: true },
+                "fix" if self.motor_dirs_reversed() => {
+                    match self
+                        .board
+                        .send("write motor_directions normal normal normal normal")
+                    {
+                        Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                            self.warning = Some(reply.trim().to_string());
+                            self.mode = Mode::Motors { editing: false };
+                        }
+                        Ok(_) => {
+                            self.enter_motors();
+                            self.info = Some(
+                                "Check passed: motor_directions set to normal normal normal normal."
+                                    .to_string(),
+                            );
+                        }
+                        Err(e) => self.handle_link_error(
+                            e,
+                            ResumeStep::Motors,
+                            Mode::Motors { editing: false },
+                        ),
+                    }
+                }
+                "back" => self.enter_failsafe(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some(if self.motor_dirs_reversed() {
+                        "Type fix, keep, change, back, or quit.".to_string()
+                    } else {
+                        "Type keep, change, back, or quit.".to_string()
+                    });
+                    self.mode = Mode::Motors { editing: false };
+                }
+            },
+
+            Mode::Motors { editing: true } => match trimmed {
+                "cancel" => self.mode = Mode::Motors { editing: false },
+                "quit" => self.mode = Mode::Done { ok: false },
+                "" => {
+                    self.warning = Some(
+                        "Enter 1 2 3 4 in any order (example: 1 2 3 4), or cancel.".to_string(),
+                    );
+                    self.mode = Mode::Motors { editing: true };
+                }
+                val => {
+                    let cmd = format!("write motor_outputs {val}");
+                    match self.board.send(&cmd) {
+                        Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                            self.warning = Some(format!(
+                                "{} Use 1 2 3 4 in any order, each number once.",
+                                reply.trim()
+                            ));
+                            self.mode = Mode::Motors { editing: true };
+                        }
+                        Ok(_) => {
+                            self.enter_motors();
+                            if let Some(r) = &self.motor_outputs_read {
+                                self.info = Some(format!(
+                                    "Check passed: board reports motor_outputs = {}.",
+                                    r.value
+                                ));
+                            }
+                        }
+                        Err(e) => self.handle_link_error(
+                            e,
+                            ResumeStep::Motors,
+                            Mode::Motors { editing: true },
+                        ),
+                    }
+                }
+            },
+
+            Mode::Summary => match trimmed {
+                "done" => self.mode = Mode::Done { ok: true },
+                "reset" => self.run_reset(),
+                "back" => self.enter_motors(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some("Type done, reset, back, or quit.".to_string());
+                    self.mode = Mode::Summary;
+                }
+            },
+
+            Mode::Confirm => match trimmed {
+                // Safety rule: only send `confirm` when the human types the exact word `confirm`.
+                "confirm" => match self.board.send("confirm") {
+                    Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                        self.warning = Some(reply.trim().to_string());
+                        self.mode = Mode::Confirm;
+                    }
+                    Ok(reply) if reply.trim_start().starts_with("Confirmed.") => {
+                        self.info = Some(reply.trim().to_string());
+                        self.mode = Mode::Save;
+                    }
+                    Ok(reply) => {
+                        self.warning = Some(format!("Unexpected board reply: {}", reply.trim()));
+                        self.mode = Mode::Confirm;
+                    }
+                    Err(e) => self.handle_link_error(e, ResumeStep::Review, Mode::Confirm),
+                },
+                "reset" => self.run_reset(),
+                "back" => self.enter_motors(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some(
+                        "For safety, this tool never types confirm for you. Read every line above, then type the exact word confirm (or back / reset / quit)."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Confirm;
+                }
+            },
+
+            Mode::Save => match trimmed {
+                "save" => self.run_save(),
+                "back" => self.enter_motors(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some(
+                        "Type the exact word save to write to flash and restart the board (or back / quit)."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Save;
+                }
+            },
+
+            Mode::Disconnected { resume_to } => match trimmed {
+                "retry" => match self.reconnect_and_list() {
+                    Ok(()) => {
+                        self.info = Some(
+                            "Reconnected. Board answered with all 14 settings. Check your values if the board restarted."
+                                .to_string(),
+                        );
+                        self.resume(resume_to);
+                    }
+                    Err(msg) => {
+                        self.warning = Some(msg);
+                        self.mode = Mode::Disconnected { resume_to };
+                    }
+                },
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some(
+                        "Check the USB data cable (battery unplugged, drone disarmed), then type retry or quit."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Disconnected { resume_to };
+                }
+            },
+
+            Mode::SaveFailed => match trimmed {
+                "retry" => self.enter_connect(),
+                "quit" => self.mode = Mode::Done { ok: false },
+                _ => {
+                    self.warning = Some(
+                        "Type retry to check the board and try again, or quit. If save fails again, do not fly."
+                            .to_string(),
+                    );
+                    self.mode = Mode::SaveFailed;
+                }
+            },
+
+            Mode::Done { ok } => self.mode = Mode::Done { ok },
+        }
+    }
+
+    fn enter_connect(&mut self) {
+        match self.reconnect_and_list() {
+            Ok(()) => {
+                self.info = Some("Check passed: board answered with all 14 settings.".to_string());
+                self.mode = Mode::Connect { connected: true };
+            }
+            Err(msg) => {
+                self.warning = Some(msg);
+                self.mode = Mode::Connect { connected: false };
+            }
+        }
+    }
+
+    fn reconnect_and_list(&mut self) -> Result<(), String> {
+        self.board
+            .connect()
+            .map_err(|e| format!("Could not connect to board: {e}. Check your USB data cable."))?;
+        let reply = self
+            .board
+            .send("list")
+            .map_err(|e| format!("Board did not answer list: {e}. Check your USB data cable."))?;
+        let parsed = parse_list(&reply)?;
+        self.list = Some(parsed);
+        Ok(())
+    }
+
+    fn enter_sensor(&mut self) {
+        match self.read_setting("sensor") {
+            Ok(read) => {
+                self.sensor_read = Some(read);
+                self.mode = Mode::Sensor { editing: false };
+            }
+            Err(e) => {
+                self.handle_link_error(e, ResumeStep::Sensor, Mode::Connect { connected: false })
+            }
+        }
+    }
+
+    fn enter_radio(&mut self) {
+        match self.refresh_list() {
+            Ok(()) => self.mode = Mode::Radio(RadioMode::Overview),
+            Err(e) => {
+                self.handle_link_error(e, ResumeStep::Radio, Mode::Radio(RadioMode::Overview))
+            }
+        }
+    }
+
+    fn enter_failsafe(&mut self) {
+        match self.refresh_list() {
+            Ok(()) => self.mode = Mode::Failsafe(FailsafeMode::Overview),
+            Err(e) => self.handle_link_error(
+                e,
+                ResumeStep::Failsafe,
+                Mode::Failsafe(FailsafeMode::Overview),
+            ),
+        }
+    }
+
+    fn enter_motors(&mut self) {
+        let outputs = match self.read_setting("motor_outputs") {
+            Ok(r) => r,
+            Err(e) => {
+                self.handle_link_error(e, ResumeStep::Motors, Mode::Motors { editing: false });
+                return;
+            }
+        };
+        let dirs = match self.read_setting("motor_directions") {
+            Ok(r) => r,
+            Err(e) => {
+                self.handle_link_error(e, ResumeStep::Motors, Mode::Motors { editing: false });
+                return;
+            }
+        };
+        self.motor_outputs_read = Some(outputs);
+        self.motor_dirs_read = Some(dirs);
+        if self.motor_dirs_reversed() {
+            self.warning = Some(
+                "Warning: motor_directions contains reversed. This firmware cannot reverse a motor and refuses arming until all four are normal."
+                    .to_string(),
+            );
+        }
+        self.mode = Mode::Motors { editing: false };
+    }
+
+    fn enter_review(&mut self) {
+        match self.refresh_list() {
+            Ok(()) => {
+                let saved = self
+                    .list
+                    .as_ref()
+                    .is_some_and(ParsedList::is_confirmed_and_saved);
+                self.mode = if saved { Mode::Summary } else { Mode::Confirm };
+            }
+            Err(e) => self.handle_link_error(e, ResumeStep::Review, Mode::Confirm),
+        }
+    }
+
+    fn run_reset(&mut self) {
+        match self.board.send("reset") {
+            Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                self.warning = Some(reply.trim().to_string());
+                self.mode = Mode::Confirm;
+            }
+            Ok(reply) => {
+                self.enter_review();
+                self.info = Some(reply.trim().to_string());
+            }
+            Err(e) => self.handle_link_error(e, ResumeStep::Review, Mode::Confirm),
+        }
+    }
+
+    fn run_save(&mut self) {
+        let reply = match self.board.send("save") {
+            Ok(r) => r,
+            Err(e) => {
+                self.handle_link_error(e, ResumeStep::Review, Mode::Save);
+                return;
+            }
+        };
+        let trimmed = reply.trim();
+        if trimmed.starts_with("Error:") {
+            let _ = self.board.reconnect_after_restart();
+            let _ = self.refresh_list();
+            self.warning = Some(format!("{trimmed} If save fails again, do not fly."));
+            self.mode = Mode::SaveFailed;
+            return;
+        }
+        if trimmed.starts_with("Saved.") || trimmed.contains("restarts") {
+            if let Err(e) = self.board.reconnect_after_restart() {
+                self.warning = Some(format!(
+                    "The board restarted after save, but did not reconnect: {e}. Check the USB cable and retry to verify list."
+                ));
+                self.mode = Mode::Disconnected {
+                    resume_to: ResumeStep::Review,
+                };
+                return;
+            }
+        }
+        match self.refresh_list() {
+            Ok(()) => {
+                if self
+                    .list
+                    .as_ref()
+                    .is_some_and(ParsedList::is_confirmed_and_saved)
+                {
+                    self.info = Some(
+                        "Check passed: board restarted and list reports Confirmed and saved."
+                            .to_string(),
+                    );
+                    self.mode = Mode::Done { ok: true };
+                } else {
+                    self.warning = Some(
+                        "After restart, the board did not report Confirmed and saved. Do not fly until settings save cleanly."
+                            .to_string(),
+                    );
+                    self.mode = Mode::SaveFailed;
+                }
+            }
+            Err(e) => self.handle_link_error(e, ResumeStep::Review, Mode::SaveFailed),
+        }
+    }
+
+    fn refresh_list(&mut self) -> Result<(), LinkError> {
+        let reply = self.board.send("list")?;
+        let parsed = parse_list(&reply).map_err(LinkError::Protocol)?;
+        self.list = Some(parsed);
+        Ok(())
+    }
+
+    fn read_setting(&mut self, name: &str) -> Result<ParsedRead, LinkError> {
+        let reply = self.board.send(&format!("read {name}"))?;
+        parse_read(name, &reply).map_err(LinkError::Protocol)
+    }
+
+    fn handle_link_error(&mut self, err: LinkError, resume_to: ResumeStep, stay: Mode) {
+        match err {
+            LinkError::Protocol(msg) => {
+                self.warning = Some(format!("Protocol error: {msg}"));
+                self.mode = stay;
+            }
+            LinkError::Disconnected(msg) | LinkError::NotFound(msg) => {
+                self.warning = Some(msg);
+                self.mode = Mode::Disconnected { resume_to };
+            }
+            LinkError::Timeout => {
+                self.warning = Some(
+                    "The board did not answer in time. Check the USB data cable and keep the drone disarmed."
+                        .to_string(),
+                );
+                self.mode = Mode::Disconnected { resume_to };
+            }
+        }
+    }
+
+    fn resume(&mut self, step: ResumeStep) {
+        match step {
+            ResumeStep::Sensor => self.enter_sensor(),
+            ResumeStep::Radio => self.enter_radio(),
+            ResumeStep::Failsafe => self.enter_failsafe(),
+            ResumeStep::Motors => self.enter_motors(),
+            ResumeStep::Review => self.enter_review(),
+        }
+    }
+
+    fn build_swap_command(&self, a: &str, b: &str) -> Option<String> {
+        let list = self.list.as_ref()?;
+        let (chan_a, dir_a) = split_channel_and_dir(list.get(a)?)?;
+        let (chan_b, dir_b) = split_channel_and_dir(list.get(b)?)?;
+        let next_a = match dir_a {
+            Some(dir) => format!("{chan_b} {dir}"),
+            None => chan_b.to_string(),
+        };
+        let next_b = match dir_b {
+            Some(dir) => format!("{chan_a} {dir}"),
+            None => chan_a.to_string(),
+        };
+        Some(format!("write {a} {next_a}, {b} {next_b}"))
+    }
+
+    fn motor_dirs_reversed(&self) -> bool {
+        self.motor_dirs_read
+            .as_ref()
+            .is_some_and(|r| r.value.contains("reversed"))
+    }
+
+    fn push_summary_lines(&self, body: &mut Vec<String>) {
+        if let Some(list) = &self.list {
+            body.push("Current settings on the board:".to_string());
+            for (k, v) in &list.values {
+                body.push(format!("  {k} = {v}"));
+            }
+            if let Some(note) = &list.start_note {
+                body.push(format!("Memory note: {note}"));
+            }
+            body.push(format!("Status: {}", describe_arming(&list.arming)));
+        }
+        self.push_bench_reminders(body);
+    }
+
+    fn push_bench_reminders(&self, body: &mut Vec<String>) {
+        body.push("Still to check by hand on the bench (propellers OFF):".to_string());
+        body.push(
+            "- Sensor live tilt direction (software/firmware/BENCH.md, section 2)".to_string(),
+        );
+        body.push(
+            "- Radio stick order and direction (software/drivers/RADIO.md, BENCH.md section 3)"
+                .to_string(),
+        );
+        body.push(
+            "- Failsafe with transmitter turned off (RADIO.md sections 4-5, BENCH.md section 4)"
+                .to_string(),
+        );
+        body.push(
+            "- Motor order and spin direction with firmware-DRONE-motor-test (BENCH.md section 6)"
+                .to_string(),
+        );
+    }
+}
+
+fn parse_u16_in(text: &str, min: u16, max: u16) -> Option<u16> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u16>().ok().filter(|n| (min..=max).contains(n))
+}
+
+fn split_channel_and_dir(val: &str) -> Option<(&str, Option<&str>)> {
+    let mut parts = val.split_ascii_whitespace();
+    let chan = parts.next()?;
+    let dir = parts.next();
+    Some((chan, dir))
+}
+
+fn describe_arming(status: &ArmingStatus) -> String {
+    match status {
+        ArmingStatus::Allowed => "Confirmed and saved.".to_string(),
+        ArmingStatus::NotConfirmed => {
+            "Not confirmed yet (arming blocked until confirmed and saved).".to_string()
+        }
+        ArmingStatus::NotSaved => {
+            "Confirmed but not saved yet (arming blocked until saved).".to_string()
+        }
+        ArmingStatus::DirectionsBlocked(msg) => msg.clone(),
+        ArmingStatus::Unknown(msg) => msg.clone(),
+    }
+}

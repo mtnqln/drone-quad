@@ -64,3 +64,5 @@ PC tests (fake flash and fake USB) and all six F405 builds pass. Next, verify US
 
 **Issue 87, both drones** — The tilt error in gusts is smaller: 6 deg instead of 9 to 10 with a gyro bias of 0.01 rad/s, and
 1.9 deg after 3 s of rest on the ground with the motors off (simulation). Next, measure the real drag (#43) and the time on the board.
+
+**Setup tool, both drones** — Step-by-step terminal setup guide in [setup](setup/README.md) with UI-independent state machine (`Session`/`Screen`) and a simulated board running the real `firmware::console::Console` and `firmware::serial::Text`. Zero external crates; 16 tests pass (full session, wrong answers, cable removed, save failure, never auto-confirming). Real USB serial port path is *not verified* on hardware. Live sensor, live radio, live failsafe, and USB motor checks still require manual bench steps until firmware telemetry commands exist.
