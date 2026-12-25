@@ -1,13 +1,13 @@
 # What the software part guarantees or requires. Only the software part modifies this file.
 partie: software
-version: 1.4.1
-maj: 2026-12-24
+version: 1.5.0
+maj: 2026-12-25
 resume: Large drone Rust kernel and offline F405 build. No board tests.
 specs:
   vol:
     controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
     capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/README.md"}
-    radio: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "software/README.md"}
+    radio: {valeur: "i-BUS or S-BUS on UART", unite: "-", statut: hypothese, source: "software/README.md", note: "i-BUS by default, S-BUS by setting (RadioLink). S-BUS needs an inverted line, see software/drivers/RADIO.md section 6. PC tests only"}
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "software/README.md"}
     pile_logicielle: {valeur: "Rust", unite: "-", statut: exigence, source: "partage/decisions/0003-controle-rust.md", note: "Rust required, no_std chosen for the kernel"}
     frequence_boucle: {valeur: 8000, unite: Hz, statut: hypothese, source: "software/firmware/src/lib.rs", note: "Firmware target, timing unmeasured"}
