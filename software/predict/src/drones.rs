@@ -1,6 +1,7 @@
 //! Disjoint randomized Crossfire-class (petit-drone) fleets and scenarios.
 //!
-//! Train, tune, final, and safety use disjoint seed bases so both seeds AND drones differ.
+//! Train, tune, old-final (now tune-only), new final V2, strong-delay, 2 kHz, and safety
+//! use disjoint seed bases so both seeds AND drones differ across splits.
 
 use crate::model::{PhysicsParams, HORIZON_TICKS, RETARD_NOM};
 use simu::{
@@ -16,14 +17,54 @@ use simu::{
 
 pub const TRAIN_SEED_BASE: u64 = 0x1000_0000;
 pub const TUNE_SEED_BASE: u64 = 0x2000_0000;
-pub const FINAL_SEED_BASE: u64 = 0x3000_0000;
+/// Round 1 final set — already seen, so in Round 2 it may serve for tuning ONLY.
+pub const OLD_FINAL_SEED_BASE: u64 = 0x3000_0000;
 pub const SAFETY_SEED_BASE: u64 = 0x4000_0000;
+/// Brand-new Round 2 final held-out set (1 kHz nominal), used ONCE.
+pub const FINAL_SEED_BASE_V2: u64 = 0x5000_0000;
+/// Brand-new Round 2 held-out set for strong delay (tau = 45 ms, retard = 4 ms), used ONCE.
+pub const STRONG_DELAY_FINAL_SEED_BASE: u64 = 0x6000_0000;
+/// Brand-new Round 2 held-out set for 2 kHz check, used ONCE.
+pub const HZ2K_FINAL_SEED_BASE: u64 = 0x7000_0000;
+/// Disjoint train/tune bases for auxiliary checks (strong delay and 2 kHz).
+pub const STRONG_DELAY_TUNE_SEED_BASE: u64 = 0x2100_0000;
+pub const HZ2K_TRAIN_SEED_BASE: u64 = 0x1200_0000;
+pub const HZ2K_TUNE_SEED_BASE: u64 = 0x2200_0000;
 
-pub const LOOP_HZ: u32 = 1_000;
-pub const DT_S: f64 = 1.0 / LOOP_HZ as f64;
 pub const FLIGHT_US: u64 = 6_000_000; // 6 s per flight
-pub const GUST_START_US: u64 = 2_000_000;
-pub const GUST_END_US: u64 = 3_500_000;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SimConfig {
+    pub loop_hz: u32,
+    pub force_tau_s: Option<f64>,
+    pub force_retard_ms: Option<usize>,
+}
+
+impl SimConfig {
+    pub const HZ1K: Self = Self {
+        loop_hz: 1_000,
+        force_tau_s: None,
+        force_retard_ms: None,
+    };
+    pub const STRONG_DELAY_1K: Self = Self {
+        loop_hz: 1_000,
+        force_tau_s: Some(0.045),
+        force_retard_ms: Some(4),
+    };
+    pub const HZ2K: Self = Self {
+        loop_hz: 2_000,
+        force_tau_s: None,
+        force_retard_ms: None,
+    };
+
+    pub fn dt_s(self) -> f64 {
+        1.0 / self.loop_hz as f64
+    }
+
+    pub fn ticks_per_ms(self) -> usize {
+        (self.loop_hz / 1_000).max(1) as usize
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
@@ -55,7 +96,7 @@ pub struct DroneConfig {
 
 impl DroneConfig {
     /// Sample a fresh randomized drone + flight environment from a unique seed.
-    pub fn sample(seed_base: u64, idx: u64, scenario: Scenario) -> Self {
+    pub fn sample(seed_base: u64, idx: u64, scenario: Scenario, sim: SimConfig) -> Self {
         let seed = melanger(seed_base ^ idx.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut rng = Alea::new(seed ^ 0xd1b5_4a32_d192_ed03);
 
@@ -70,7 +111,8 @@ impl DroneConfig {
 
         // Exact prompt ranges: thrust 300..500 g, motor lag 25..45 ms.
         let thrust_per_motor_g = rng.entre(300.0, 500.0);
-        let tau_s = rng.entre(0.025, 0.045);
+        let sampled_tau = rng.entre(0.025, 0.045);
+        let tau_s = sim.force_tau_s.unwrap_or(sampled_tau);
 
         let mut vib_amp_scale = rng.entre(0.5, 2.2);
         let vib_freq_hz = rng.entre(35.0, 85.0);
@@ -114,8 +156,9 @@ impl DroneConfig {
             (None, 1.0, [0.0; 3])
         };
 
-        // Pure loop + sensor + ESC delay: 2, 3, or 4 ticks (2 to 4 ms at 1 kHz).
-        let retard = 2 + rng.parmi(3);
+        // Pure loop + sensor + ESC delay: 2 to 4 ms scaled to loop ticks.
+        let retard_ms = sim.force_retard_ms.unwrap_or_else(|| 2 + rng.parmi(3));
+        let retard = retard_ms * sim.ticks_per_ms();
         let slow_brake = rng.unite() < 0.5;
 
         Self {
@@ -139,7 +182,7 @@ impl DroneConfig {
         }
     }
 
-    pub fn build_trial(&self) -> (Essai, Pilote) {
+    pub fn build_trial(&self, sim: SimConfig) -> (Essai, Pilote) {
         let mut phys = ParamsPhysique::nominal(&PETIT_DRONE);
         phys.masse = self.mass_kg;
         phys.inertie = self.inertia;
@@ -180,7 +223,7 @@ impl DroneConfig {
         let mut essai = Essai::new(&PETIT_DRONE, start, FLIGHT_US, self.seed);
         essai.physique = phys;
         essai.capteurs = cap;
-        essai.imu_hz = LOOP_HZ;
+        essai.imu_hz = sim.loop_hz;
         essai.retard = self.retard;
         essai.gusts = Some(Gusts::STRONG.scaled(self.gust_scale));
 
@@ -188,7 +231,6 @@ impl DroneConfig {
         pilot.equilibre = hover_cmd;
         match self.scenario {
             Scenario::Tracking => {
-                // Step maneuvers exercising roll, pitch, and yaw dynamics.
                 let mut rng = Alea::new(self.seed ^ 0x51a7_c0de);
                 let mut s = |a: f64| rng.entre(-a, a);
                 pilot.manoeuvres = [
@@ -215,7 +257,6 @@ impl DroneConfig {
                 ];
             }
             Scenario::Gust => {
-                // Hover with mild step after gust to check settling; gust burst is injected via wind.
                 pilot.manoeuvres = [
                     Some(Manoeuvre {
                         debut_us: 4_000_000,
@@ -250,23 +291,23 @@ impl DroneConfig {
 
 /// Analytical physics model B for midpoint drone parameters (NOT fitted to data):
 /// mass = 0.63 kg, thrust = 400 g/motor, tau = 35 ms, retard = 3 ms, horizon = 5 ms.
-/// Integrates dω/dt = b*q - (d/I)*ω, dq/dt = (u - q)/tau over H = 5 ticks of 1 ms.
-pub fn analytical_physics_params() -> (PhysicsParams, PhysicsParams) {
+pub fn analytical_physics_params(loop_hz: u32) -> (PhysicsParams, PhysicsParams) {
+    let dt = 1.0 / loop_hz as f64;
+    let tpm = (loop_hz / 1_000).max(1) as usize;
     let mass_mid = 0.63;
     let ratio = mass_mid / PETIT_DRONE.masse_totale_kg;
-    let f_max = 0.400 * 9.81; // 400 g midpoint of 300..500 g
-    let tau = 0.035; // 35 ms midpoint of 25..45 ms
+    let f_max = 0.400 * 9.81;
+    let tau = 0.035;
     let damp = PETIT_DRONE.amortissement_angulaire;
-    let alpha_q15 = ((DT_S / tau) * 32_768.0).round() as i16;
+    let alpha_q15 = ((dt / tau) * 32_768.0).round() as i16;
+    let horizon_ticks = HORIZON_TICKS * tpm;
 
     let build = |b: f64, d: f64| -> PhysicsParams {
-        // Exact discrete impulse/step response over H steps holding u constant.
-        // State vector [w, q] with w' = b*q - d*w, q' = (u - q)/tau.
         let sub = 100usize;
-        let h = DT_S / sub as f64;
+        let h = dt / sub as f64;
         let step_resp = |w0: f64, q0: f64, u0: f64| -> f64 {
             let (mut w, mut q) = (w0, q0);
-            for _ in 0..(HORIZON_TICKS * sub) {
+            for _ in 0..(horizon_ticks * sub) {
                 let dw = b * q - d * w;
                 let dq = (u0 - q) / tau;
                 w += h * dw;
@@ -283,16 +324,14 @@ pub fn analytical_physics_params() -> (PhysicsParams, PhysicsParams) {
             c_q_q12: to_q12(c_q),
             c_w_q12: to_q12(c_w),
             alpha_q15,
-            retard: RETARD_NOM as u8,
+            retard: (RETARD_NOM * tpm) as u8,
         }
     };
 
-    // Roll/pitch: 4 * arm * f_max * effort = torque.
     let i_rp = PETIT_DRONE.inertie_kg_m2[0] * ratio;
     let b_rp = 4.0 * PETIT_DRONE.bras_levier_xy_m * f_max / i_rp;
     let d_rp = damp / i_rp;
 
-    // Yaw: 4 * ratio_couple * f_max * effort = torque.
     let i_yaw = PETIT_DRONE.inertie_kg_m2[2] * ratio;
     let b_yaw = 4.0 * PETIT_DRONE.ratio_couple_poussee_m * f_max / i_yaw;
     let d_yaw = damp / i_yaw;

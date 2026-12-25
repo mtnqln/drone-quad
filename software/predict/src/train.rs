@@ -5,7 +5,7 @@ use crate::{
     data::Sample,
     model::{
         AxisModel, BaseKind, JepaParams, LinearParams, MlpParams, D_HIDDEN, E_HIDDEN, E_LATENT,
-        N_FEAT,
+        MAX_CORR_MRAD, N_FEAT,
     },
 };
 use simu::alea::Alea;
@@ -69,7 +69,7 @@ pub fn fit_linear_ridge(train: &[Sample], val: &[Sample]) -> (LinearParams, f64,
     }
 
     let n = train.len().max(1) as f64;
-    let lambdas = [1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0, 1000.0];
+    let lambdas = [1e-2, 1e-1, 1.0, 10.0, 100.0, 1000.0, 10_000.0];
     let mut best_params = LinearParams::zero();
     let mut best_val_rmse = f64::INFINITY;
     let mut best_lam = lambdas[0];
@@ -79,34 +79,33 @@ pub fn fit_linear_ridge(train: &[Sample], val: &[Sample]) -> (LinearParams, f64,
         for (i, row) in a.iter_mut().enumerate() {
             row[i] += lam * n;
         }
-        let Some(w) = solve_spd(&a, &xty) else {
+        let Some(wf) = solve_spd(&a, &xty) else {
             continue;
         };
-        let mut w_q12 = [0i16; N_FEAT];
-        for i in 0..N_FEAT {
-            w_q12[i] = (w[i] * 4096.0).round().clamp(-32_000.0, 32_000.0) as i16;
+        // Pick largest power-of-two shift <= 12 so NO weight ever clips in i16.
+        let max_abs = wf.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+        let mut shift = 0u8;
+        for s in (0u8..=12).rev() {
+            if max_abs * (1u64 << s) as f64 <= 30_000.0 {
+                shift = s;
+                break;
+            }
         }
-        let p = LinearParams { w_q12 };
+        let scale = (1u64 << shift) as f64;
+        let mut w = [0i16; N_FEAT];
+        for i in 0..N_FEAT {
+            w[i] = (wf[i] * scale).round().clamp(-32_767.0, 32_767.0) as i16;
+        }
+        let p = LinearParams { w, shift };
+        let lim = MAX_CORR_MRAD as i64;
         let mut mse = 0.0;
         for s in val {
-            let mut acc = 0i32;
-            let mut ok = true;
-            for (&xi, &wi) in s.x.iter().zip(&w_q12) {
-                if let (Some(prod), true) = ((xi as i32).checked_mul(wi as i32), ok) {
-                    if let Some(next) = acc.checked_add(prod) {
-                        acc = next;
-                    } else {
-                        ok = false;
-                    }
-                } else {
-                    ok = false;
-                }
+            let mut acc: i64 = 0;
+            for (&xi, &wi) in s.x.iter().zip(&w) {
+                acc += (xi as i64) * (wi as i64);
             }
-            let pred = if ok {
-                (acc / 4096).clamp(-600, 600) as f64
-            } else {
-                0.0
-            };
+            let bias = if acc < 0 { (1i64 << shift) - 1 } else { 0 };
+            let pred = ((acc + bias) >> shift).clamp(-lim, lim) as f64;
             let e = pred - s.target_mrad;
             mse += e * e;
         }

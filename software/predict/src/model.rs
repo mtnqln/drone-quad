@@ -7,12 +7,14 @@
 pub const RATE_LIMIT_MRAD: i16 = 8_000;
 /// Maximum valid normalized torque effort (±1.0 mapped to ±1000).
 pub const EFFORT_LIMIT: i16 = 1_000;
-/// Hard bound on predicted rate correction (mrad/s, ±0.6 rad/s).
-pub const MAX_CORR_MRAD: i16 = 600;
+/// Hard bound on predicted rate correction (mrad/s, ±0.3 rad/s; tightened from 600 in round 2).
+pub const MAX_CORR_MRAD: i16 = 300;
 /// Consecutive identical gyro samples treated as a frozen sensor (20 ms at 1 kHz).
 pub const FROZEN_TICKS: usize = 20;
-/// Ring buffer length in 1 kHz ticks (covers lags 0..25 ms).
+/// Base history span in ms / 1 kHz ticks (covers lags 0..25 ms).
 pub const HIST_LEN: usize = 26;
+/// Ring buffer capacity (covers lags 0..24 ms at up to 2 kHz, i.e. lag_mul <= 2).
+pub const BUF_LEN: usize = 50;
 /// Number of integer features shared by C, D, and E.
 pub const N_FEAT: usize = 16;
 /// Hidden units in candidate D (16*16 + 16 = 272 i8 weights).
@@ -72,15 +74,20 @@ impl PhysicsParams {
     }
 }
 
-/// Candidate C: linear ridge predictor with zero bias for exact odd symmetry (Q12).
+/// Candidate C: linear ridge predictor with zero bias for exact odd symmetry.
+/// Uses adaptive power-of-two `shift` so weights (e.g. collinear `q_fast`/`q_slow`) never clip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinearParams {
-    pub w_q12: [i16; N_FEAT],
+    pub w: [i16; N_FEAT],
+    pub shift: u8,
 }
 
 impl LinearParams {
     pub const fn zero() -> Self {
-        Self { w_q12: [0; N_FEAT] }
+        Self {
+            w: [0; N_FEAT],
+            shift: 12,
+        }
     }
 }
 
@@ -198,6 +205,18 @@ fn div_pow2_trunc(x: i32, shift: u8) -> i32 {
 }
 
 #[inline]
+fn div_pow2_trunc_i64(x: i64, shift: u8) -> i64 {
+    if shift == 0 {
+        return x;
+    }
+    if shift >= 62 {
+        return 0;
+    }
+    let bias = if x < 0 { (1i64 << shift) - 1 } else { 0 };
+    x.saturating_add(bias) >> shift
+}
+
+#[inline]
 fn ema_step(q_q15: i32, target: i16, alpha_q15: i16) -> i32 {
     let target_q15 = (target as i32) * 32_768;
     let diff = target_q15 - q_q15;
@@ -228,6 +247,27 @@ fn clamp_corr(v: i32) -> i16 {
 }
 
 #[inline]
+fn clamp_corr_i64(v: i64) -> i32 {
+    let lim = MAX_CORR_MRAD as i64;
+    if v > lim {
+        MAX_CORR_MRAD as i32
+    } else if v < -lim {
+        -(MAX_CORR_MRAD as i32)
+    } else {
+        v as i32
+    }
+}
+
+#[inline]
+fn norm_mul(lag_mul: u8) -> usize {
+    if lag_mul <= 1 {
+        1
+    } else {
+        2
+    }
+}
+
+#[inline]
 fn quantize_input(x: &[i16; N_FEAT], scale_q12: &[i16; N_FEAT]) -> [i8; N_FEAT] {
     let mut q = [0i8; N_FEAT];
     let mut i = 0;
@@ -247,8 +287,8 @@ fn quantize_input(x: &[i16; N_FEAT], scale_q12: &[i16; N_FEAT]) -> [i8; N_FEAT] 
 
 #[derive(Clone, Copy)]
 pub struct AxisBuffer {
-    pub gyro: [i16; HIST_LEN],
-    pub effort: [i16; HIST_LEN],
+    pub gyro: [i16; BUF_LEN],
+    pub effort: [i16; BUF_LEN],
     pub head: usize,
     pub warmed: u8,
     pub frozen: u8,
@@ -261,8 +301,8 @@ pub struct AxisBuffer {
 impl AxisBuffer {
     pub const fn new() -> Self {
         Self {
-            gyro: [0; HIST_LEN],
-            effort: [0; HIST_LEN],
+            gyro: [0; BUF_LEN],
+            effort: [0; BUF_LEN],
             head: 0,
             warmed: 0,
             frozen: 0,
@@ -279,13 +319,13 @@ impl AxisBuffer {
 
     #[inline]
     pub fn gyro_lag(&self, lag: usize) -> i16 {
-        let idx = (self.head + HIST_LEN - lag) % HIST_LEN;
+        let idx = (self.head + BUF_LEN - lag.min(BUF_LEN - 1)) % BUF_LEN;
         self.gyro[idx]
     }
 
     #[inline]
     pub fn effort_lag(&self, lag: usize) -> i16 {
-        let idx = (self.head + HIST_LEN - lag) % HIST_LEN;
+        let idx = (self.head + BUF_LEN - lag.min(BUF_LEN - 1)) % BUF_LEN;
         self.effort[idx]
     }
 
@@ -296,6 +336,7 @@ impl AxisBuffer {
         prev_effort: i16,
         alpha_phys_q15: i16,
         retard: u8,
+        lag_mul: u8,
         valid: bool,
     ) -> bool {
         if !valid || !valid_gyro(gyro_mrad) || !valid_effort(prev_effort) {
@@ -304,6 +345,7 @@ impl AxisBuffer {
             return false;
         }
 
+        let m = norm_mul(lag_mul);
         if self.warmed > 0 && gyro_mrad == self.last_gyro {
             self.frozen = self.frozen.saturating_add(1);
         } else {
@@ -311,14 +353,16 @@ impl AxisBuffer {
         }
         self.last_gyro = gyro_mrad;
 
-        self.head = (self.head + 1) % HIST_LEN;
+        self.head = (self.head + 1) % BUF_LEN;
         self.gyro[self.head] = gyro_mrad;
         self.effort[self.head] = prev_effort;
 
-        self.q_fast_q15 = ema_step(self.q_fast_q15, prev_effort, ALPHA_FAST_Q15);
-        self.q_slow_q15 = ema_step(self.q_slow_q15, prev_effort, ALPHA_SLOW_Q15);
+        let alpha_fast = ALPHA_FAST_Q15 / m as i16;
+        let alpha_slow = ALPHA_SLOW_Q15 / m as i16;
+        self.q_fast_q15 = ema_step(self.q_fast_q15, prev_effort, alpha_fast);
+        self.q_slow_q15 = ema_step(self.q_slow_q15, prev_effort, alpha_slow);
 
-        let lag = (retard as usize).min(HIST_LEN - 1);
+        let lag = (retard as usize).min(BUF_LEN - 1);
         let u_del = if self.warmed as usize >= lag {
             self.effort_lag(lag)
         } else {
@@ -327,15 +371,18 @@ impl AxisBuffer {
         let alpha = alpha_phys_q15.clamp(0, 32_767);
         self.q_phys_q15 = ema_step(self.q_phys_q15, u_del, alpha);
 
-        if (self.warmed as usize) < HIST_LEN {
+        let warm_need = HIST_LEN * m;
+        let frozen_need = FROZEN_TICKS * m;
+        if (self.warmed as usize) < warm_need {
             self.warmed += 1;
         }
-        (self.warmed as usize) >= HIST_LEN && (self.frozen as usize) < FROZEN_TICKS
+        (self.warmed as usize) >= warm_need && (self.frozen as usize) < frozen_need
     }
 
-    /// Build the shared 16-element integer feature vector.
-    pub fn features(&self) -> Option<[i16; N_FEAT]> {
-        if (self.warmed as usize) < HIST_LEN || (self.frozen as usize) >= FROZEN_TICKS {
+    /// Build the shared 16-element integer feature vector at fixed millisecond lags.
+    pub fn features(&self, lag_mul: u8) -> Option<[i16; N_FEAT]> {
+        let m = norm_mul(lag_mul);
+        if (self.warmed as usize) < HIST_LEN * m || (self.frozen as usize) >= FROZEN_TICKS * m {
             return None;
         }
         let g0 = self.gyro_lag(0);
@@ -344,18 +391,18 @@ impl AxisBuffer {
         let q_slow = (self.q_slow_q15 / 32_768) as i16;
         Some([
             g0,
-            g0 - self.gyro_lag(1),
-            g0 - self.gyro_lag(2),
-            g0 - self.gyro_lag(4),
-            g0 - self.gyro_lag(8),
-            g0 - self.gyro_lag(14),
-            g0 - self.gyro_lag(22),
+            g0 - self.gyro_lag(m),
+            g0 - self.gyro_lag(2 * m),
+            g0 - self.gyro_lag(4 * m),
+            g0 - self.gyro_lag(8 * m),
+            g0 - self.gyro_lag(14 * m),
+            g0 - self.gyro_lag(22 * m),
             u0,
-            self.effort_lag(2),
-            self.effort_lag(4),
-            self.effort_lag(8),
-            self.effort_lag(14),
-            self.effort_lag(24),
+            self.effort_lag(2 * m),
+            self.effort_lag(4 * m),
+            self.effort_lag(8 * m),
+            self.effort_lag(14 * m),
+            self.effort_lag(24 * m),
             q_fast,
             q_slow,
             u0 - q_fast,
@@ -379,14 +426,13 @@ fn eval_physics(p: &PhysicsParams, q_phys_q15: i32, u_now: i16, w_now: i16) -> O
 }
 
 fn eval_linear(p: &LinearParams, x: &[i16; N_FEAT]) -> Option<i32> {
-    let mut acc: i32 = 0;
+    let mut acc: i64 = 0;
     let mut i = 0;
     while i < N_FEAT {
-        let prod = (x[i] as i32).checked_mul(p.w_q12[i] as i32)?;
-        acc = acc.checked_add(prod)?;
+        acc += (x[i] as i64) * (p.w[i] as i64);
         i += 1;
     }
-    Some(div_pow2_trunc(acc, 12))
+    Some(clamp_corr_i64(div_pow2_trunc_i64(acc, p.shift)))
 }
 
 fn eval_mlp(p: &MlpParams, x: &[i16; N_FEAT]) -> Option<i32> {
@@ -475,6 +521,8 @@ pub struct SafePredictor {
     pub kind: Kind,
     pub weights: PredictorWeights,
     pub axes: [AxisBuffer; 3],
+    /// Ticks per millisecond: `1` for 1 kHz, `2` for 2 kHz.
+    pub lag_mul: u8,
     /// Test hook for saturated-output safety tests. Always `None` in normal flight.
     pub forced_output: Option<i16>,
 }
@@ -485,8 +533,14 @@ impl SafePredictor {
             kind,
             weights,
             axes: [AxisBuffer::new(); 3],
+            lag_mul: 1,
             forced_output: None,
         }
+    }
+
+    pub fn set_rate_div(&mut self, lag_mul: u8) {
+        self.lag_mul = norm_mul(lag_mul) as u8;
+        self.reset();
     }
 
     pub fn reset(&mut self) {
@@ -542,6 +596,7 @@ impl SafePredictor {
             prev_effort,
             m.physics.alpha_q15,
             m.physics.retard,
+            self.lag_mul,
             valid,
         );
         if !ok {
@@ -550,7 +605,7 @@ impl SafePredictor {
         if let Some(forced) = self.forced_output {
             return clamp_corr(forced as i32);
         }
-        let x = match self.axes[axis].features() {
+        let x = match self.axes[axis].features(self.lag_mul) {
             Some(v) => v,
             None => return 0,
         };

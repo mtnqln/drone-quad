@@ -2,7 +2,7 @@
 
 use crate::{
     controller::{PredictController, RateGains},
-    drones::{DroneConfig, Scenario, DT_S, LOOP_HZ},
+    drones::{DroneConfig, Scenario, SimConfig},
     model::{AxisModel, BaseKind, Kind, PredictorWeights, HORIZON_TICKS, N_FEAT},
 };
 use simu::boucle::simuler;
@@ -27,28 +27,37 @@ pub struct Dataset {
 pub fn collect(
     seed_base: u64,
     n_flights: usize,
-    stride: usize,
+    stride_ms: usize,
+    sim: SimConfig,
     base_weights: PredictorWeights,
 ) -> Dataset {
     let mut rp = Vec::new();
     let mut yaw = Vec::new();
 
-    // Zero linear weights: identical flight to A, while filling AxisBuffer features.
     let mut zero_lin = base_weights;
-    zero_lin.rp.linear.w_q12 = [0; N_FEAT];
-    zero_lin.yaw.linear.w_q12 = [0; N_FEAT];
+    zero_lin.rp.linear.w = [0; N_FEAT];
+    zero_lin.yaw.linear.w = [0; N_FEAT];
 
+    let tpm = sim.ticks_per_ms();
+    let horizon = HORIZON_TICKS * tpm;
+    let stride = stride_ms.max(1) * tpm;
     let scenarios = [Scenario::Tracking, Scenario::Gust, Scenario::Damaged];
 
     for i in 0..n_flights {
         let sc = scenarios[i % scenarios.len()];
-        let cfg = DroneConfig::sample(seed_base, i as u64, sc);
-        let (essai, pilot) = cfg.build_trial();
-        let mut ctrl = PredictController::new(Kind::Linear, zero_lin, RateGains::DEFAULT, true);
-        let mut true_omega: Vec<[f64; 3]> = Vec::with_capacity((essai.duree_us / 1000) as usize);
+        let cfg = DroneConfig::sample(seed_base, i as u64, sc, sim);
+        let (essai, pilot) = cfg.build_trial(sim);
+        let mut ctrl = PredictController::new(
+            Kind::Linear,
+            zero_lin,
+            RateGains::DEFAULT,
+            sim.loop_hz,
+            true,
+        );
+        let cap = (essai.duree_us / 1000) as usize * tpm + 1;
+        let mut true_omega: Vec<[f64; 3]> = Vec::with_capacity(cap);
 
-        let res = simuler(&essai, LOOP_HZ, &mut ctrl, &pilot, None, |tour| {
-            // tour.avant.omega is the true body rate at the moment the controller runs.
+        let res = simuler(&essai, sim.loop_hz, &mut ctrl, &pilot, None, |tour| {
             true_omega.push(tour.avant.omega);
         });
         if res.is_err() {
@@ -58,15 +67,15 @@ pub fn collect(
             continue;
         };
         let n = trace.len().min(true_omega.len());
-        if n <= HORIZON_TICKS {
+        if n <= horizon {
             continue;
         }
         let mut k = 0;
-        while k + HORIZON_TICKS < n {
+        while k + horizon < n {
             let t0 = &trace[k];
-            let tf = &trace[k + HORIZON_TICKS];
+            let tf = &trace[k + horizon];
             if t0.valid && tf.valid {
-                for (axis, (&tw, &gf)) in true_omega[k + HORIZON_TICKS]
+                for (axis, (&tw, &gf)) in true_omega[k + horizon]
                     .iter()
                     .zip(&t0.gyro_filt)
                     .enumerate()
@@ -91,11 +100,10 @@ pub fn collect(
                     }
                 }
             }
-            k += stride.max(1);
+            k += stride;
         }
     }
 
-    let _ = DT_S;
     Dataset { rp, yaw }
 }
 

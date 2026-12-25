@@ -1,4 +1,4 @@
-//! 1 kHz flight controller wrapping `controle`'s filter, attitude estimator, and Quad-X mixer.
+//! 1 kHz / 2 kHz flight controller wrapping `controle`'s filter, attitude estimator, and Quad-X mixer.
 //!
 //! Safety separation: the predictor ONLY adds a bounded delta to the P term of the rate loop
 //! during `Mode::Pilot`. It never decides on arming, radio loss, descent, or motor stop.
@@ -12,7 +12,7 @@ use simu::{
 };
 use std::f32::consts::TAU;
 
-/// Same Q=2 notch + 90 Hz PT1 filter as `controle::gyro::GyroFilter` at 1 kHz.
+/// Same Q=2 notch + 90 Hz PT1 filter as `controle::gyro::GyroFilter`.
 #[derive(Clone, Copy, Default)]
 struct AxisFilter {
     z1: f32,
@@ -28,15 +28,15 @@ struct LocalGyroFilter {
 }
 
 impl LocalGyroFilter {
-    fn new(freq_hz: f32) -> Self {
-        let angle = TAU * freq_hz * DT_F32;
+    fn new(freq_hz: f32, dt: f32) -> Self {
+        let angle = TAU * freq_hz * dt;
         let a = angle.sin() / 4.0;
         let coeff = [
             1.0 / (1.0 + a),
             -2.0 * angle.cos() / (1.0 + a),
             (1.0 - a) / (1.0 + a),
         ];
-        let alpha = DT_F32 / (DT_F32 + 1.0 / (TAU * 90.0));
+        let alpha = dt / (dt + 1.0 / (TAU * 90.0));
         Self {
             axes: [AxisFilter::default(); 3],
             coeff,
@@ -59,13 +59,12 @@ impl LocalGyroFilter {
     }
 }
 
-pub const ANGLE_KP: f32 = 4.5;
+pub const DEFAULT_ANGLE_KP: f32 = 4.5;
 pub const MAX_RATE_CMD: f32 = 4.0;
-pub const DT_F32: f32 = 0.001;
-pub const HZ_F32: f32 = 1000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RateGains {
+    pub angle_kp: f32,
     pub kp: f32,
     pub ki: f32,
     pub kd: f32,
@@ -74,6 +73,7 @@ pub struct RateGains {
 impl RateGains {
     /// Default gains matching `software/vol/src/cascade.rs`.
     pub const DEFAULT: Self = Self {
+        angle_kp: DEFAULT_ANGLE_KP,
         kp: 0.12,
         ki: 0.04,
         kd: 0.003,
@@ -99,6 +99,8 @@ pub struct PredictController {
     attitude: EstimateurAttitude,
     pub predictor: SafePredictor,
     pub gains: RateGains,
+    pub dt: f32,
+    pub hz: f32,
     integral: [f32; 3],
     prev_gyro: Option<[f32; 3]>,
     prev_effort_i16: [i16; 3],
@@ -110,12 +112,24 @@ pub struct PredictController {
 }
 
 impl PredictController {
-    pub fn new(kind: Kind, weights: PredictorWeights, gains: RateGains, record: bool) -> Self {
+    pub fn new(
+        kind: Kind,
+        weights: PredictorWeights,
+        gains: RateGains,
+        loop_hz: u32,
+        record: bool,
+    ) -> Self {
+        let hz = loop_hz.max(1000) as f32;
+        let dt = 1.0 / hz;
+        let mut predictor = SafePredictor::new(kind, weights);
+        predictor.set_rate_div((loop_hz / 1000).max(1) as u8);
         Self {
-            filter: LocalGyroFilter::new(PETIT_DRONE.filtre_coupe_bande_hz as f32),
+            filter: LocalGyroFilter::new(PETIT_DRONE.filtre_coupe_bande_hz as f32, dt),
             attitude: EstimateurAttitude::new([0.0; 3]).expect("valid attitude"),
-            predictor: SafePredictor::new(kind, weights),
+            predictor,
             gains,
+            dt,
+            hz,
             integral: [0.0; 3],
             prev_gyro: None,
             prev_effort_i16: [0; 3],
@@ -199,7 +213,7 @@ impl Controleur for PredictController {
 
         let angles = self
             .attitude
-            .update(gf, accel_in, DT_F32)
+            .update(gf, accel_in, self.dt)
             .unwrap_or_else(|| self.attitude.angles());
 
         let mut g_mrad = [0i16; 3];
@@ -221,15 +235,17 @@ impl Controleur for PredictController {
 
         for axis in 0..3 {
             let (rt, kp, ki, kd) = if axis == 2 {
+                // Scales with rp gains; matches vol/cascade.rs exactly at DEFAULT (0.25, 0.05, 0.0).
                 (
                     target[2].clamp(-4.5, 4.5),
-                    self.gains.kp * 2.0,
-                    self.gains.ki * 1.25,
+                    self.gains.kp * (0.25 / 0.12),
+                    self.gains.ki * (0.05 / 0.04),
                     0.0,
                 )
             } else {
                 (
-                    (ANGLE_KP * (target[axis] - angles[axis])).clamp(-MAX_RATE_CMD, MAX_RATE_CMD),
+                    (self.gains.angle_kp * (target[axis] - angles[axis]))
+                        .clamp(-MAX_RATE_CMD, MAX_RATE_CMD),
                     self.gains.kp,
                     self.gains.ki,
                     self.gains.kd,
@@ -242,13 +258,13 @@ impl Controleur for PredictController {
             let err_p = rt - (gf[axis] + pred_rad[axis]);
             let err_i = rt - gf[axis];
             next_i[axis] = if throttle >= 0.08 {
-                (self.integral[axis] + err_i * DT_F32).clamp(-0.2, 0.2)
+                (self.integral[axis] + err_i * self.dt).clamp(-0.2, 0.2)
             } else {
                 0.0
             };
             let deriv = self
                 .prev_gyro
-                .map_or(0.0, |p| (gf[axis] - p[axis]) * HZ_F32);
+                .map_or(0.0, |p| (gf[axis] - p[axis]) * self.hz);
             effort[axis] = kp * err_p + ki * next_i[axis] - (kd * deriv).clamp(-0.065, 0.065);
         }
 
@@ -269,10 +285,11 @@ impl Controleur for PredictController {
         }
 
         if let Some(t) = &mut self.trace {
+            let lm = self.predictor.lag_mul;
             let feats = [
-                self.predictor.axes[0].features(),
-                self.predictor.axes[1].features(),
-                self.predictor.axes[2].features(),
+                self.predictor.axes[0].features(lm),
+                self.predictor.axes[1].features(lm),
+                self.predictor.axes[2].features(lm),
             ];
             let qs = [
                 self.predictor.axes[0].q_phys_q15,

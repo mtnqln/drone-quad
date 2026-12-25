@@ -14,7 +14,8 @@ fn active_weights() -> PredictorWeights {
         retard: 3,
     };
     rp.linear = LinearParams {
-        w_q12: [512; N_FEAT],
+        w: [512; N_FEAT],
+        shift: 12,
     };
     rp.base = BaseKind::Linear;
     rp.mlp = MlpParams {
@@ -36,11 +37,17 @@ fn active_weights() -> PredictorWeights {
 }
 
 fn warmup(p: &mut SafePredictor) {
-    for k in 0..HIST_LEN {
+    let n = HIST_LEN * p.lag_mul.max(1) as usize;
+    for k in 0..n {
         let g = 100 + (k as i16) * 7 * if k % 2 == 0 { 1 } else { -1 };
         let u = 200 + (k as i16) * 3;
         p.step([g, -g, g / 2], [u, -u, u / 2], true);
     }
+}
+
+#[test]
+fn predictor_bound_is_300_mrad() {
+    assert_eq!(MAX_CORR_MRAD, 300);
 }
 
 #[test]
@@ -62,10 +69,27 @@ fn none_always_outputs_zero() {
 #[test]
 fn warmup_outputs_zero_before_history_is_full() {
     let mut p = SafePredictor::new(Kind::Linear, active_weights());
-    for k in 0..(HIST_LEN - 1) {
+    for k in 0..25 {
         let g = 50 + (k as i16) * 11;
         assert_eq!(p.step([g, g, g], [100, 100, 100], true), [0, 0, 0]);
     }
+}
+
+#[test]
+fn warmup_and_frozen_scale_at_2khz() {
+    let mut p = SafePredictor::new(Kind::Linear, active_weights());
+    p.set_rate_div(2);
+    // At 2 kHz, warmup requires 26 * 2 = 52 ticks (26 ms), so 51 ticks must output 0.
+    for k in 0..51 {
+        let g = 100 + (k as i16) * 7 * if k % 2 == 0 { 1 } else { -1 };
+        assert_eq!(p.step_axis(0, g, 200, true), 0, "tick {k} must be warmup");
+    }
+    // Frozen for 20 ms = 40 identical ticks at 2 kHz must output 0.
+    let mut last = 1;
+    for _ in 0..(FROZEN_TICKS * 2 + 2) {
+        last = p.step_axis(0, 420, 300, true);
+    }
+    assert_eq!(last, 0, "2 kHz frozen gyro must output 0");
 }
 
 #[test]
@@ -104,10 +128,38 @@ fn frozen_gyro_outputs_zero() {
 }
 
 #[test]
+fn linear_unclipped_large_weight_does_not_overflow() {
+    // Represent a weight of -12.0 (exceeds old Q12 max of ±7.81) using shift = 10 -> -12288.
+    let mut m = AxisModel::zero();
+    m.linear = LinearParams {
+        w: [0; N_FEAT],
+        shift: 10,
+    };
+    m.linear.w[13] = 10_240; // +10.0 * q_fast
+    m.linear.w[14] = -12_288; // -12.0 * q_slow
+    let mut x = [0i16; N_FEAT];
+    x[13] = 200;
+    x[14] = 150;
+    // Expected: 10.0 * 200 - 12.0 * 150 = 2000 - 1800 = +200 mrad/s (within ±300).
+    let out = SafePredictor::eval_raw_features(Kind::Linear, &m, &x, 0, 0, 0);
+    assert_eq!(out, 200);
+
+    // Extreme valid values across all 16 features must clamp cleanly to ±MAX_CORR_MRAD, not wrap/zero.
+    m.linear = LinearParams {
+        w: [30_000; N_FEAT],
+        shift: 10,
+    };
+    let big_x = [RATE_LIMIT_MRAD; N_FEAT];
+    let clamped = SafePredictor::eval_raw_features(Kind::Linear, &m, &big_x, 0, 0, 0);
+    assert_eq!(clamped, MAX_CORR_MRAD);
+}
+
+#[test]
 fn extreme_weights_and_inputs_stay_bounded_and_never_panic() {
     let mut w = active_weights();
     w.rp.linear = LinearParams {
-        w_q12: [i16::MAX; N_FEAT],
+        w: [i16::MAX; N_FEAT],
+        shift: 12,
     };
     w.rp.mlp.w1 = [[i8::MIN; N_FEAT]; 16];
     w.rp.mlp.w2 = [i8::MAX; 16];
