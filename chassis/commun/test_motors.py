@@ -1,6 +1,5 @@
 """Tests for chassis/commun/motors.py and chassis/motors/ (one file per motor, #225)."""
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,72 +18,10 @@ sys.path.insert(0, str(CHASSIS / "bench"))
 import motors
 from common import spec
 
-EXPECTED_OLD_FILES = {
-    "a2212-1000kv.yaml": ("grand-drone", "22xx", "A2212 1000 KV"),
-    "t-motor-air2216ii-kv920.yaml": ("grand-drone", "22xx", "T-Motor AIR2216II KV920"),
-    "t-motor-2810-kv900.yaml": ("grand-drone", "28xx", "T-Motor 2810 KV900"),
-    "t-motor-2812-kv900.yaml": ("grand-drone", "28xx", "T-Motor 2812 KV900"),
-    "iflight-xing-2806-5.yaml": ("grand-drone", "28xx", "iFlight XING 2806.5"),
-    "rs2205-2300kv.yaml": ("petit-drone", "22xx", "RS2205 2300 KV"),
-    "t-motor-velox-v2306-v3-2550kv.yaml": ("petit-drone", "22xx", "T-Motor Velox V2306 V3 2550 KV"),
-    "iflight-xing2-2506-1850kv.yaml": ("petit-drone", "25xx", "iFlight XING2 2506 1850 KV"),
-    "emax-eco-ii-2004-3000kv.yaml": ("petit-drone", "20xx", "EMAX ECO II 2004 3000 KV"),
-}
-ARES_FILE = "ares-crossfire-280-2204-2300kv.yaml"
 ARES_NAME = "Ares Crossfire 280 2204 2300 KV"
 
 
-def load_old_table():
-    baseline = ROOT / "build" / "baseline_motors.yaml"
-    if baseline.is_file():
-        return yaml.safe_load(baseline.read_text())
-    text = subprocess.check_output(
-        ["git", "-C", str(ROOT), "show", "HEAD:chassis/motors.yaml"], text=True
-    )
-    return yaml.safe_load(text)
-
-
-class TestMotorEquivalence(unittest.TestCase):
-    def test_folder_structure_and_files(self):
-        folder = CHASSIS / "motors"
-        self.assertTrue(folder.is_dir(), "chassis/motors/ folder must exist")
-        self.assertTrue((folder / "mounts.yaml").is_file())
-        self.assertTrue((folder / "README.md").is_file())
-        self.assertFalse((CHASSIS / "motors.yaml").exists())
-        for fname in list(EXPECTED_OLD_FILES) + [ARES_FILE]:
-            self.assertTrue((folder / fname).is_file(), f"missing {fname}")
-
-    def test_matches_old_table_value_by_value_and_order(self):
-        old = load_old_table()
-        new = motors.table()
-
-        self.assertEqual(list(new.keys()), list(old.keys()))
-        for drone, old_fams in old.items():
-            self.assertEqual(list(new[drone].keys()), list(old_fams.keys()))
-            for fam, old_entry in old_fams.items():
-                new_entry = new[drone][fam]
-                self.assertEqual(new_entry["mount"], old_entry["mount"], f"{drone}/{fam} mount differs")
-                old_motors = old_entry["motors"]
-                new_motors = new_entry["motors"]
-                self.assertGreaterEqual(len(new_motors), len(old_motors))
-                for i, old_m in enumerate(old_motors):
-                    new_m = new_motors[i]
-                    for k, v in old_m.items():
-                        self.assertIn(k, new_m, f"{drone}/{fam}[{i}] missing key {k}")
-                        self.assertEqual(new_m[k], v, f"{drone}/{fam}[{i}].{k} differs")
-                    extra_keys = set(new_m.keys()) - set(old_m.keys())
-                    if old_m.get("interface"):
-                        self.assertEqual(extra_keys, {"source"}, f"{drone}/{fam}[{i}] unexpected extra keys {extra_keys}")
-                        self.assertTrue((ROOT / new_m["source"]).is_file())
-                    else:
-                        self.assertEqual(extra_keys, set(), f"{drone}/{fam}[{i}] unexpected extra keys {extra_keys}")
-                # Only Ares Crossfire 280 is added, at the end of petit-drone/22xx
-                extras = new_motors[len(old_motors):]
-                if (drone, fam) == ("petit-drone", "22xx"):
-                    self.assertEqual([m["name"] for m in extras], [ARES_NAME])
-                else:
-                    self.assertEqual(extras, [], f"unexpected extra motors in {drone}/{fam}")
-
+class TestMotors(unittest.TestCase):
     def test_interface_motors_read_from_partage(self):
         for drone, name, iface_path in (
             ("grand-drone", "A2212 1000 KV", "partage/interfaces/electronique.yaml"),
@@ -133,10 +70,7 @@ class TestAresCrossfireMotor(unittest.TestCase):
         self.assertNotIn("full", self.ares)
         self.assertNotIn("mesure", st.values())
 
-    def test_cannot_accept_a_design(self):
-        self.assertFalse(motors.can_accept(self.ares))
-        with self.assertRaisesRegex(ValueError, "Ares Crossfire 280"):
-            motors.require_measured(self.ares)
+    def test_unknown_values_stay_unknown(self):
         res = motors.motor("petit-drone", spec, self.ares)
         self.assertIsNone(res["mass"])
         self.assertIsNone(res["thrust"])

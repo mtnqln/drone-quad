@@ -14,7 +14,7 @@ Loader: [`../commun/motors.py`](../commun/motors.py). Tests: [`../commun/test_mo
    - Optional: `order` (integer, lower appears first; default comes after ordered motors, sorted by filename), `prop`, `bench` (`[volts, throttle, grams, propeller]` near 3S / 11.1 V), `full` (`[volts, grams]` at full throttle), `note`, `thread_depth`, `shaft`, `bearings`
    - Optional: `status` mapping each field to `mesure`, `calcule`, `exigence`, `hypothese`, or `a_definir`
 3. If the motor values come from `partage/interfaces/`, set `interface: true` and `source` to that interface file instead of duplicating dimensions and mass.
-4. Any value not marked `mesure` is a guess or unknown and cannot be used to accept a final design (`motors.can_accept(m)` returns `False`; active motors with `null` values are refused).
+4. An unknown value is `null`: the bench refuses to use that motor. A guess is `hypothese`: the bench can run with it, but nothing may be ordered or built from it.
 5. Run:
    ```
    python3 -B chassis/commun/test_motors.py

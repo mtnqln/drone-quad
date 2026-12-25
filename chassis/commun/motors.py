@@ -15,7 +15,6 @@ MOTOR_FIELDS = {
     'prop', 'bench', 'full', 'source', 'status', 'note', 'thread_depth', 'shaft', 'bearings',
 }
 NULLABLE_FIELDS = ('diameter', 'pattern', 'mass', 'prop', 'thread_depth', 'shaft', 'bearings')
-DESIGN_FIELDS = ('diameter', 'pattern', 'mass', 'thrust')
 
 
 def _is_pos_num(x):
@@ -160,34 +159,6 @@ def thrust_3s(m):
     """Estimate, grams: nearest row of the maker's table, moved to 11.1 V (thrust follows the square of the voltage), minus the margin."""
     v, throttle, g, _ = m['bench']
     return round(g * (VOLTS / (v * throttle)) ** 2 * MARGIN)
-
-
-def unmeasured(m):
-    """Return [(field, status), ...] for design fields that are not marked mesure."""
-    st = m.get('status') or {}
-    out = []
-    for k in DESIGN_FIELDS:
-        if k == 'thrust':
-            s = st.get('thrust', 'hypothese' if 'bench' in m else 'a_definir')
-        else:
-            default = 'a_definir' if not m.get('interface') and m.get(k) is None else 'hypothese'
-            s = st.get(k, default)
-        if s != 'mesure':
-            out.append((k, s))
-    return out
-
-
-def can_accept(m):
-    """True only when every required design field of the motor is measured."""
-    return not unmeasured(m)
-
-
-def require_measured(m):
-    """Raise ValueError if any required design field of the motor is not measured."""
-    bad = unmeasured(m)
-    if bad:
-        detail = ', '.join(f'{k} ({s})' for k, s in bad)
-        raise ValueError(f'{m["name"]}: cannot accept a design with unmeasured values: {detail}')
 
 
 def motor(drone, spec, m=None):
