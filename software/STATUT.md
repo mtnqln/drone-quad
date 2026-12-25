@@ -1,18 +1,14 @@
 # Software status
 
-**Product folders move (issue 230, part of #220)** — `software/firmware/` moved to [`boards/geprc-f405/`](boards/geprc-f405/README.md) and `software/backup/` moved to [`boards/ares-crossfire/backup/`](boards/ares-crossfire/backup/README.md) with `git mv` staged and paths updated. Added [`test_generic_code.py`](test_generic_code.py) to catch new board names in generic crates. `partage/interfaces/software.yaml` lines 13–14 still cite `software/firmware/` (not edited). Product facts left in generic crates (not changed):
+**Generic crates (issues 220 and 240)** — `settings` and `setup` no longer know any board. A board gives its defaults with `settings::Board` and its facts with `setup::board::Description`, see [how to add a board](boards/README.md). A test adds a pretend board without a change in the generic code, and [`test_generic_code.py`](test_generic_code.py) refuses any board name there. Next, one page for a new motor and a new drone.
 
-| Crate | File:line | Fact |
-|---|---|---|
-| `vol` | `src/frames.rs:6,21`, `src/guard.rs:4`, `tests/night_review.rs:2,383,387` | `ibus_ia6b`, `dshot`, 16 g rail comment (`icm42688.rs`), ICM-42688-P noise test |
-| `fixed` | none | no board, chip, or product names found |
-| `drivers` | `src/oneshot125.rs:3,81`, `tests/oneshot125.rs:5` | STM32F103 / STM32 One-Pulse Mode comments and 72 MHz timer test |
-| `drivers` | `src/dshot.rs:4`, `src/ibus.rs:1,3`, `src/icm42688.rs:5,29`, `src/radio.rs:6,17`, `src/sbus.rs:1` | Betaflight citations, FlySky / FS-iA6B, 115200 / 100000 baud |
-| `drivers` | `examples/time.rs:53,73` | 168 MHz clock, ICM-42688-P `WHO_AM_I` `0x47` |
-| `settings` | `src/table.rs:5,84,110,120`, `src/values.rs:5,9`, `tests/values.rs:6` | `icm42688::Rotation`, `0x892` CW180 default, FlySky/RadioLink help, imports `boards/geprc-f405/src/board.rs` |
-| `simu` | `tests/crossfire.rs:1` | Crossfire file name and comment |
-| `setup` | `Cargo.toml:12`, `src/serial.rs:2`, `src/sim.rs:40,325,356` | depends on `boards/geprc-f405`, STM32F405 comment, comments citing `boards/geprc-f405/src/` |
-| `setup` | `src/engine.rs:23,260,304,319,321,371,483,1541,1555`, `tests/live.rs:67`, `tests/setup.rs:741,745,753` | FlySky FS-i6X/FS-iA6B, RadioLink, `PA3`, 115200 baud, `firmware-DRONE-motor-test`, `boards/geprc-f405/` docs |
+| Crate | Remaining product facts |
+|---|---|
+| `vol` | protocol/sensor comments only (`ibus_ia6b`, `dshot`, ICM-42688-P rail/noise test) |
+| `drivers` | protocol/sensor comments and datasheet citations only (Betaflight, i-BUS, S-BUS, DShot, ICM-42688-P) |
+| `settings` | none (uses `settings::Board`; defaults are neutral `Board::GENERIC`) |
+| `setup` | none (uses `setup::board::Description`; no dependency on `boards/geprc-f405/`) |
+| `simu` | filename `tests/crossfire.rs` only (cited by untouched `fixed/README.md` and `m3/examples/crossfire.rs`) |
 
 **Crossfire backup (issue 214)** — [`backup`](boards/ares-crossfire/backup/README.md) saves the firmware and the settings of the old board, and can only read. Tests on a fake board only. Next, a human confirms the BOOT pads and runs it, before anyone writes to the board.
 
@@ -85,7 +81,7 @@ PC tests (fake flash and fake USB) and all six F405 builds pass. Next, verify US
 **Issue 87, both drones** — The tilt error in gusts is smaller: 6 deg instead of 9 to 10 with a gyro bias of 0.01 rad/s, and
 1.9 deg after 3 s of rest on the ground with the motors off (simulation). Next, measure the real drag (#43) and the time on the board.
 
-**Setup tool, both drones** — Step-by-step terminal setup guide in [setup](setup/README.md) with UI-independent state machine (`Session`/`Screen`) and a simulated board running the real `firmware::console::Console` and `firmware::serial::Text`. Zero external crates; 16 tests pass (full session, wrong answers, cable removed, save failure, never auto-confirming). Real USB serial port path is *not verified* on hardware. Live sensor, live radio, live failsafe, and USB motor checks still require manual bench steps until firmware telemetry commands exist.
+**Setup tool, both drones** — Step-by-step terminal setup guide in [setup](setup/README.md) with UI-independent state machine (`Session`/`Screen`), board-independent `setup::board::Description`, and a generic simulated board (`settings::Settings`). The GEPRC F405 board runs the real `firmware::console::Console` and `firmware::serial::Text` through [`boards/geprc-f405/examples/setup.rs`](boards/geprc-f405/examples/setup.rs) (launched by `./software/drone setup`) and is covered by [`boards/geprc-f405/tests/setup_tool.rs`](boards/geprc-f405/tests/setup_tool.rs). Zero external crates in `setup`; pretend-board test proves a new board needs no generic-crate edits. Real USB serial port path is *not verified* on hardware. Live sensor, live radio, live failsafe, and USB motor checks still require manual bench steps until firmware telemetry commands exist.
 **Low battery, both drones** — Added `software/vol/src/battery.rs` with per-drone 3S assumptions: arming refusal at rest, filtered warning, then one-way slowly growing throttle ceiling (`0.85` for both drones, raised from `0.75` / `0.65` after loaded-weight review) that keeps hover and landing control. Wired in F405 firmware (`STATS[10]`, disarmed USB `battery`, 200 Hz raw log; ADC scale `11:1` unverified) and proven in weak-battery gust flights at 400 and 8000 Hz. Next, verify the real VBAT divider on the board without propellers and decide on in-flight pilot alert hardware/telemetry.
 **Arming and motor-start check, both drones** — Independent code audit and PC tests across `default`, `motors` and `motor-test` images fixed five defects: per-drone flash tag so the other drone's saved settings refuse arming, CH6 assist-switch check in firmware and motor-test, rejection of open-high SPI MISO (`0xFF`) and unexpected `RESET_DONE` in ICM-42688-P, and switch-off with a broken stick during post-failsafe descent. A gyro frozen before arming now blocks the start (it used to run the motors for 50 ms). Nothing tested on a board; bench verification without propellers remains pending.
 **Night review (25 Dec merges), both drones** — Independent adversarial review fixed four defects with tests first: raised low-battery `throttle_floor` to `0.85` so loaded drones (`810 g` petit, `1322 g` grand) and slightly mis-scaled VBAT dividers still hover; cleared stuck `Limited` and stale resting voltage on prolonged `Missing`/`Absurd` ADC at idle; kept frozen-gyro tracking across `Stop`/`Cut` so a quick switch cycle cannot spin motors for 50 ms; and cleared the second bad slot on `[Bad, Bad]` / `[Blank, Bad]` recovery so boards upgraded from an older untagged image or moved between drones reach `Confirmed and saved` in one save. Verified `vol.rs` 32-bit times across `u32::MAX` wrap and >71 min gaps, `sectors.rs` power cut before `DRONE_TAG`, and quiet ICM-42688-P noise. PC tests and all six F405 builds pass; VBAT scale and real sensor noise remain unverified on hardware.

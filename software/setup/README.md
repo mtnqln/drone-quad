@@ -19,7 +19,8 @@ From the repository root:
 ./software/drone setup --sim
 ```
 
-The simulated board runs the real `firmware::console::Console` and `firmware::serial::Text` code with an in-memory flash (two slots, restart on save).
+The simulated board runs `settings::Settings` with an in-memory flash (two slots, restart on save).
+To run with a real board's firmware console and description, use `./software/drone setup --sim`.
 
 - Practice a failed flash save: add `--sim-fail-save`.
 - Connect to a real board over USB serial (*not verified* on hardware): `--port /dev/ttyACM0` (Linux) or `--port /dev/cu.usbmodem...` (macOS). On Linux you may need to be in the `dialout` or `uucp` group.
@@ -27,7 +28,7 @@ The simulated board runs the real `firmware::console::Console` and `firmware::se
 At the radio step, choose `feel` to set the stick feel to `calm`, `normal` or `lively`.
 `calm` is the default; all three use the same tilt, yaw rate, throttle, arming and failsafe limits.
 
-At the same step, choose `radio` to select `ibus` (FlySky) or `sbus` (RadioLink). Read [the S-BUS wiring](../drivers/RADIO.md#6-radiolink-at9-and-s-bus) first.
+At the same step, choose `radio` to select `ibus` or `sbus`. Read [the S-BUS wiring](../drivers/RADIO.md#6-radiolink-at9-and-s-bus) first.
 After save and restart, run the failsafe check again with the transmitter off: the live check always shows the saved settings.
 
 Like any other setting, a changed feel needs `confirm` and `save`.
@@ -42,7 +43,7 @@ The guide checks for at least 10° of tilt or 20 percentage points of stick trav
 in the expected direction. Turning off the transmitter must produce an explicit failsafe.
 
 Repeat after saving and restarting to test the active settings. For older boards,
-follow [bench sections 2–4](../boards/geprc-f405/BENCH.md) and use `keep` to continue.
+follow your board's `BENCH.md` (sections 2–4) and use `keep` to continue.
 Switches, radio silence and recovery, motor order and spin direction still need manual checks.
 
 ## Tests

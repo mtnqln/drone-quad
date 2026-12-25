@@ -64,6 +64,16 @@ impl Default for Values {
 }
 
 impl Values {
+    /// Defaults for one board, checked through `new`.
+    pub fn defaults_for(board: Board) -> Result<Self, Error> {
+        let mut raw = Self::default().raw();
+        raw[SENSOR] = board.sensor;
+        raw[MOTOR_OUTPUTS] = board.motor_outputs;
+        raw[MOTOR_DIRECTIONS] = board.motor_directions;
+        raw[RADIO] = board.radio;
+        Self::new(raw)
+    }
+
     /// The only way to make a set of values, so a bad one cannot exist.
     pub fn new(raw: [u16; COUNT]) -> Result<Self, Error> {
         for (setting, raw) in TABLE.iter().zip(raw) {

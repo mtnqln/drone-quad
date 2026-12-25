@@ -2,8 +2,20 @@
 //! AF choices from STM32F405xx datasheet, DMA2 update routes from RM0090.
 //! Board revision, routes and CW180 in our body axes are not verified.
 pub const HSE: u32 = 8_000_000;
-/// Same as the default of the `sensor` setting. The firmware uses the setting.
+/// Same as `SETTINGS.sensor`. The firmware uses the setting.
 pub const ROTATION: [[i8; 3]; 3] = [[-1, 0, 0], [0, -1, 0], [0, 0, 1]];
+/// Hardware defaults passed to `settings::Settings::load_with`.
+pub const SETTINGS: settings::Board = settings::Board {
+    sensor: 0x892,
+    ..settings::Board::GENERIC
+};
+pub const NAME: &str = "GEPRC F405";
+pub const RX_PAD: &str = "PA3";
+pub const SBUS_NEEDS_INVERTER: bool = true;
+pub const CAN_REVERSE_MOTORS: bool = false;
+pub const MOTOR_TEST_IMAGE: &str = "firmware-DRONE-motor-test";
+pub const README: &str = "software/boards/geprc-f405/README.md";
+pub const BENCH_DOC: &str = "software/boards/geprc-f405/BENCH.md";
 pub type Pin = (u32, u32); // A=0, B=1, C=2
 /// The two last sectors of the 1 MiB flash, 128 KiB each: number and address (RM0090, from memory, not verified).
 /// `memory.x` keeps the image out of them.

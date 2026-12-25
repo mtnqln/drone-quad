@@ -26,6 +26,9 @@ synopsys-usb-otg = { version = "=0.5.0", features = ["fs"] }
 usb-device = "=0.3.3"
 usbd-serial = "=0.2.2"
 
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+setup = { path = "../../setup" }
+
 [profile.release]
 opt-level = 3
 lto = true

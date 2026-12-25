@@ -286,6 +286,29 @@ fn an_empty_memory_gives_the_defaults_and_refuses_arming() {
     assert_eq!(Values::default().motor_outputs(), [0, 1, 2, 3]);
     let list = &session(&blank(), &["list"])[0];
     assert!(list.contains("Nothing was saved yet") && list.contains("must be checked"));
+    // The setting and the drawing of the board must say the same.
+    let rotation = Values::defaults_for(board::SETTINGS)
+        .unwrap()
+        .rotation()
+        .unwrap();
+    let axes = [1., 2., 3.];
+    let drawn = board::ROTATION.map(|r| (0..3).map(|i| f32::from(r[i]) * axes[i]).sum::<f32>());
+    assert_eq!(rotation.apply(axes), drawn);
+    let answers = session(
+        &blank(),
+        &[
+            "read sensor",
+            "write sensor +x +y +z",
+            "reset",
+            "read sensor",
+        ],
+    );
+    assert!(answers[0].contains("Default: -x -y +z."), "{}", answers[0]);
+    assert!(
+        answers[3].starts_with("sensor = -x -y +z\n"),
+        "{}",
+        answers[3]
+    );
 }
 
 #[test]

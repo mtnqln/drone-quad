@@ -738,7 +738,7 @@ fn choosing_sbus_is_one_word_and_asks_to_switch_the_radio_off() {
         session.submit(answer);
     }
     let body = session.view().body.join("\n");
-    assert!(body.contains("radio = ibus") && body.contains("FS-iA6B"));
+    assert!(body.contains("radio = ibus") && body.contains("i-BUS"));
     session.submit("change");
     session.submit("radio");
     let screen = session.view();
@@ -750,7 +750,7 @@ fn choosing_sbus_is_one_word_and_asks_to_switch_the_radio_off() {
     session.submit("sbus");
     let body = session.view().body.join("\n");
     assert!(body.contains("radio = sbus") && body.contains("must be inverted"));
-    assert!(!body.contains("FS-iA6B"));
+    assert!(!body.contains("on i-BUS"));
     assert!(!session.board().arming_allowed());
 
     // The failsafe step says what to do, and the check needs the transmitter off.

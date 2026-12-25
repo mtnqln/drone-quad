@@ -1,4 +1,4 @@
-//! Issue 210. Assumed petit-drone dynamics. Crossfire hardware is unverified.
+//! Issue 210. Assumed petit-drone dynamics. Target hardware is unverified.
 use fixed::{Command, Kernel, Mode, Sample, Settings};
 use simu::{
     boucle::{simuler, Essai},

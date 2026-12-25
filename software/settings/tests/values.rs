@@ -1,11 +1,7 @@
 mod common;
 use common::Rng;
 use drivers::radio::{Feel, Mapping, Protocol, Radio};
-use settings::{Error, Kind, Shown, Values, COUNT, TABLE};
-
-#[path = "../../boards/geprc-f405/src/board.rs"]
-#[allow(dead_code)]
-mod board;
+use settings::{Board, Error, Kind, Shown, Values, COUNT, TABLE};
 
 fn at(name: &str) -> usize {
     TABLE.iter().position(|s| s.name == name).unwrap()
@@ -35,15 +31,50 @@ fn fields(m: Mapping) -> impl PartialEq + std::fmt::Debug {
 }
 
 #[test]
-fn defaults_equal_the_drivers_and_the_board() {
+fn defaults_equal_the_drivers_and_identity_rotation() {
     let v = Values::default();
     assert_eq!(fields(v.mapping()), fields(Mapping::ASSUMED));
     let axes = [1., 2., 3.];
-    let expected = board::ROTATION.map(|r| (0..3).map(|i| f32::from(r[i]) * axes[i]).sum::<f32>());
-    assert_eq!(v.rotation().unwrap().apply(axes), expected);
+    assert_eq!(v.rotation().unwrap().apply(axes), axes);
     assert_eq!(v.motor_outputs(), [0, 1, 2, 3]);
     assert_eq!(v.motors_reversed(), [false; 4]);
     assert!(Values::new(v.raw()).is_ok());
+}
+
+#[test]
+fn board_defaults_override_hardware_fields_and_reject_bad_values() {
+    let board = Board {
+        sensor: 0x892,
+        motor_outputs: 0x4321,
+        motor_directions: 0,
+        radio: 1,
+    };
+    let v = Values::defaults_for(board).unwrap();
+    assert_eq!(v.rotation().unwrap().apply([1., 2., 3.]), [-1., -2., 3.]);
+    assert_eq!(v.motor_outputs(), [3, 2, 1, 0]);
+    assert_eq!(v.motors_reversed(), [false; 4]);
+    assert_eq!(v.mapping().protocol, Protocol::Sbus);
+
+    for bad in [
+        Board {
+            sensor: 0x002,
+            ..Board::GENERIC
+        },
+        Board {
+            motor_outputs: 0x1123,
+            ..Board::GENERIC
+        },
+        Board {
+            motor_directions: 16,
+            ..Board::GENERIC
+        },
+        Board {
+            radio: 2,
+            ..Board::GENERIC
+        },
+    ] {
+        assert!(matches!(Values::defaults_for(bad), Err(Error::Value(_))));
+    }
 }
 
 #[test]

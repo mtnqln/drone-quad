@@ -1,6 +1,34 @@
-use firmware::console::LINE;
 use settings::TABLE;
 use std::fmt;
+
+/// Longest command line accepted by the board console.
+pub const LINE: usize = 128;
+
+/// Static facts of one board for the setup guide. Generic code never names a board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Description {
+    pub name: &'static str,
+    pub settings: settings::Board,
+    pub rx_pad: &'static str,
+    pub sbus_needs_inverter: bool,
+    pub can_reverse_motors: bool,
+    pub motor_test_image: &'static str,
+    pub readme: &'static str,
+    pub bench_doc: &'static str,
+}
+
+impl Description {
+    pub const GENERIC: Self = Self {
+        name: "Generic board",
+        settings: settings::Board::GENERIC,
+        rx_pad: "the RX pad",
+        sbus_needs_inverter: true,
+        can_reverse_motors: false,
+        motor_test_image: "the motor-test image",
+        readme: "the board README.md",
+        bench_doc: "the board BENCH.md",
+    };
+}
 
 pub const ALLOWED_COMMANDS: [&str; 7] =
     ["live", "list", "read", "write", "confirm", "save", "reset"];

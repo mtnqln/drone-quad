@@ -4,7 +4,7 @@ use drivers::{
     arming::{Reason, State},
     radio::Radio,
 };
-use settings::{Error, Reply, Settings, Values, TABLE};
+use settings::{Board, Error, Reply, Settings, Values, TABLE};
 
 fn new() -> (Settings, SimFlash) {
     let mut flash = SimFlash::default();
@@ -64,6 +64,38 @@ fn a_changed_feel_needs_confirm_and_save() {
             word
         );
     }
+}
+
+#[test]
+fn custom_board_defaults_are_used_on_load_read_and_reset() {
+    let custom = Values::defaults_for(Board {
+        sensor: 0x892,
+        motor_outputs: 0x4321,
+        motor_directions: 0,
+        radio: 1,
+    })
+    .unwrap();
+    let mut flash = SimFlash::default();
+    let mut s = Settings::load_with(&mut flash, custom);
+    assert_eq!(*s.values(), custom);
+    assert_eq!(*s.defaults(), custom);
+
+    let list = text(&mut s, &mut flash, "list");
+    assert!(list.contains("sensor = -x -y +z\n"), "{list}");
+    assert!(list.contains("motor_outputs = 4 3 2 1\n"), "{list}");
+    assert!(list.contains("radio = sbus\n"), "{list}");
+
+    let read = text(&mut s, &mut flash, "read sensor");
+    assert!(read.contains("Default: -x -y +z."), "{read}");
+
+    send(&mut s, &mut flash, "write sensor +x +y +z").unwrap();
+    send(&mut s, &mut flash, "reset").unwrap();
+    assert_eq!(*s.values(), custom);
+    assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
+    send(&mut s, &mut flash, "confirm").unwrap();
+    send(&mut s, &mut flash, "save").unwrap();
+    assert_eq!(s.arming_allowed(), Ok(()));
+    assert_eq!(*Settings::load_with(&mut flash, custom).values(), custom);
 }
 
 #[test]

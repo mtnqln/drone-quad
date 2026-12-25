@@ -1,7 +1,6 @@
 //! Real USB CDC-ACM serial link with zero external dependencies and no unsafe code.
-//! Not verified on a physical STM32F405 board.
+//! Not verified on a physical board.
 use crate::board::{is_allowed_command, Board, LinkError};
-use firmware::serial::OUT;
 use std::{
     fs::{File, OpenOptions},
     io::{ErrorKind, Read, Write},
@@ -10,6 +9,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// Upper bound on a single board reply (twice the 1024-byte console answer plus restart line).
+const MAX_REPLY: usize = 2218;
 
 pub struct SerialBoard {
     path: String,
@@ -147,7 +149,7 @@ impl Board for SerialBoard {
                     fast_eofs = 0;
                     buf.extend_from_slice(&chunk[..n]);
                     last_byte = Some(Instant::now());
-                    if buf.len() > OUT * 2 {
+                    if buf.len() > MAX_REPLY {
                         return Err(LinkError::Protocol("board answer was too long".to_string()));
                     }
                 }

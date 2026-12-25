@@ -118,6 +118,7 @@ dependencies = [
  "drivers",
  "flight-log",
  "settings",
+ "setup",
  "stm32f4",
  "synopsys-usb-otg",
  "usb-device",
@@ -221,6 +222,14 @@ name = "settings"
 version = "0.1.0"
 dependencies = [
  "drivers",
+]
+
+[[package]]
+name = "setup"
+version = "0.1.0"
+dependencies = [
+ "drivers",
+ "settings",
 ]
 
 [[package]]

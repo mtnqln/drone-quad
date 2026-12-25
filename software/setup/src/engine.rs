@@ -1,9 +1,9 @@
 use crate::board::{
-    parse_list, parse_read, ArmingStatus, Board, LinkError, ParsedList, ParsedRead,
+    parse_list, parse_read, ArmingStatus, Board, Description, LinkError, ParsedList, ParsedRead,
 };
 use crate::live::{format_reasons, Movement, Reading};
 use drivers::arming::Reason;
-use settings::COUNT;
+use settings::{Kind, Shown, COUNT};
 
 const TOTAL_STEPS: usize = 7;
 
@@ -95,6 +95,7 @@ enum Mode {
 
 pub struct Session<B: Board> {
     board: B,
+    desc: Description,
     pending: Option<(Movement, Reading)>,
     live_reasons: Option<Vec<Reason>>,
     mode: Mode,
@@ -108,8 +109,13 @@ pub struct Session<B: Board> {
 
 impl<B: Board> Session<B> {
     pub fn new(board: B) -> Self {
+        Self::with_description(board, Description::GENERIC)
+    }
+
+    pub fn with_description(board: B, desc: Description) -> Self {
         Self {
             board,
+            desc,
             pending: None,
             live_reasons: None,
             mode: Mode::Propellers,
@@ -120,6 +126,10 @@ impl<B: Board> Session<B> {
             info: None,
             warning: None,
         }
+    }
+
+    pub fn description(&self) -> &Description {
+        &self.desc
     }
 
     pub fn is_done(&self) -> bool {
@@ -256,10 +266,11 @@ impl<B: Board> Session<B> {
                     "Set the drone level and still. Type check for live tilt. Edits take effect after save and restart."
                         .to_string(),
                 );
-                body.push(
-                    "Check by hand: confirm how the board sits on the frame (default -x -y +z is an assumption) and verify tilt signs on the bench before arming (software/boards/geprc-f405/BENCH.md, section 2)."
-                        .to_string(),
-                );
+                let default_sensor = Shown(Kind::Rotation, self.desc.settings.sensor);
+                body.push(format!(
+                    "Check by hand: confirm how the board sits on the frame (default {default_sensor} is an assumption) and verify tilt signs on the bench before arming ({}, section 2).",
+                    self.desc.bench_doc
+                ));
                 self.push_live_reasons(&mut body);
                 let (question, choices) = if *editing {
                     (
@@ -314,14 +325,24 @@ impl<B: Board> Session<B> {
                     "Center sticks, throttle low, arm off. Type check for live sticks and inspect the switches. Edits apply after restart."
                         .to_string(),
                 );
-                body.push(
-                    if self.sbus() {
-                        "Check by hand: bind the RadioLink receiver and select its S-BUS output. The line must be inverted before PA3: read software/drivers/RADIO.md, section 6, before wiring. Then verify stick order and directions on the bench (BENCH.md, section 3)."
+                body.push(if self.sbus() {
+                    if self.desc.sbus_needs_inverter {
+                        format!(
+                            "Check by hand: bind the receiver and select its S-BUS output. The line must be inverted before {}: read software/drivers/RADIO.md, section 6, before wiring. Then verify stick order and directions on the bench ({}, section 3).",
+                            self.desc.rx_pad, self.desc.bench_doc
+                        )
                     } else {
-                        "Check by hand: bind FlySky FS-i6X + FS-iA6B on i-BUS (PA3, 115200 baud) and verify stick order and directions on the bench (software/drivers/RADIO.md and BENCH.md, section 3)."
+                        format!(
+                            "Check by hand: bind the receiver and select its S-BUS output on {} (this board does not need an external inverter). Read software/drivers/RADIO.md, section 6, and verify stick order and directions on the bench ({}, section 3).",
+                            self.desc.rx_pad, self.desc.bench_doc
+                        )
                     }
-                    .to_string(),
-                );
+                } else {
+                    format!(
+                        "Check by hand: bind the receiver on i-BUS ({}, 115200 baud) and verify stick order and directions on the bench (software/drivers/RADIO.md and {}, section 3).",
+                        self.desc.rx_pad, self.desc.bench_doc
+                    )
+                });
                 self.push_live_reasons(&mut body);
                 let (question, choices) = match sub {
                     RadioMode::Overview => (
@@ -368,8 +389,7 @@ impl<B: Board> Session<B> {
                         }
                         if name == "radio" {
                             (
-                                "Which signal does your receiver send, ibus (FlySky) or sbus (RadioLink)?"
-                                    .to_string(),
+                                "Which signal does your receiver send, ibus (FlySky) or sbus (RadioLink)?".to_string(),
                                 vec!["ibus".into(), "sbus".into(), "cancel".into(), "quit".into()],
                             )
                         } else {
@@ -419,10 +439,10 @@ impl<B: Board> Session<B> {
                 if self.sbus() {
                     body.push(SBUS_LOSS.to_string());
                 }
-                body.push(
-                    "Start with the transmitter on, arm off, throttle low and sticks centered. Type check for live failsafe. Edits apply after restart. For manual checks see BENCH.md section 4."
-                        .to_string(),
-                );
+                body.push(format!(
+                    "Start with the transmitter on, arm off, throttle low and sticks centered. Type check for live failsafe. Edits apply after restart. For manual checks see {} section 4.",
+                    self.desc.bench_doc
+                ));
                 self.push_live_reasons(&mut body);
                 let (question, choices) = match sub {
                     FailsafeMode::Overview => (
@@ -479,21 +499,25 @@ impl<B: Board> Session<B> {
                     "Expected spin seen from above: rear right and front left clockwise; front right and rear left counter-clockwise."
                         .to_string(),
                 );
+                body.push(format!(
+                    "Not supported over USB yet: there is no USB motor test command. To test one motor at a time by hand (propellers off, frame clamped), flash the separate motor-test image ({}; see {} and {}, section 6).",
+                    self.desc.motor_test_image, self.desc.readme, self.desc.bench_doc
+                ));
                 body.push(
-                    "Not supported over USB yet: there is no USB motor test command. To test one motor at a time by hand (propellers off, frame clamped), flash the separate motor-test image (firmware-DRONE-motor-test; see software/boards/geprc-f405/README.md and BENCH.md section 6)."
-                        .to_string(),
+                    if self.desc.can_reverse_motors {
+                        "Wrong order? Change motor_outputs here. Wrong spin direction? Unplug the battery and swap any two of that motor's three wires, or reverse it in motor_directions."
+                    } else {
+                        "Wrong order? Change motor_outputs here. Wrong spin direction? Unplug the battery and swap any two of that motor's three wires (this firmware refuses reversed in motor_directions)."
+                    }
+                    .to_string(),
                 );
-                body.push(
-                    "Wrong order? Change motor_outputs here. Wrong spin direction? Unplug the battery and swap any two of that motor's three wires (this firmware refuses reversed in motor_directions)."
-                        .to_string(),
-                );
-                let has_reversed = self.motor_dirs_reversed();
+                let must_fix = !self.desc.can_reverse_motors && self.motor_dirs_reversed();
                 let (question, choices) = if *editing {
                     (
                         "Enter 4 board outputs for rear-right, front-right, rear-left, front-left (1 2 3 4 in any order), or cancel:",
                         vec!["cancel".into(), "quit".into()],
                     )
-                } else if has_reversed {
+                } else if must_fix {
                     (
                         "motor_directions has a reversed motor. Type fix to reset directions to normal, or keep / change / back / quit:",
                         vec![
@@ -1042,7 +1066,7 @@ impl<B: Board> Session<B> {
             Mode::Motors { editing: false } => match trimmed {
                 "keep" => self.enter_review(),
                 "change" => self.mode = Mode::Motors { editing: true },
-                "fix" if self.motor_dirs_reversed() => {
+                "fix" if !self.desc.can_reverse_motors && self.motor_dirs_reversed() => {
                     match self
                         .board
                         .send("write motor_directions normal normal normal normal")
@@ -1068,11 +1092,13 @@ impl<B: Board> Session<B> {
                 "back" => self.enter_failsafe(),
                 "quit" => self.mode = Mode::Done { ok: false },
                 _ => {
-                    self.warning = Some(if self.motor_dirs_reversed() {
-                        "Type fix, keep, change, back, or quit.".to_string()
-                    } else {
-                        "Type keep, change, back, or quit.".to_string()
-                    });
+                    self.warning = Some(
+                        if !self.desc.can_reverse_motors && self.motor_dirs_reversed() {
+                            "Type fix, keep, change, back, or quit.".to_string()
+                        } else {
+                            "Type keep, change, back, or quit.".to_string()
+                        },
+                    );
                     self.mode = Mode::Motors { editing: false };
                 }
             },
@@ -1364,7 +1390,7 @@ impl<B: Board> Session<B> {
         };
         self.motor_outputs_read = Some(outputs);
         self.motor_dirs_read = Some(dirs);
-        if self.motor_dirs_reversed() {
+        if !self.desc.can_reverse_motors && self.motor_dirs_reversed() {
             self.warning = Some(
                 "Warning: motor_directions contains reversed. This firmware cannot reverse a motor and refuses arming until all four are normal."
                     .to_string(),
@@ -1537,24 +1563,25 @@ impl<B: Board> Session<B> {
 
     fn push_bench_reminders(&self, body: &mut Vec<String>) {
         body.push("Verify on the bench after restart (propellers OFF, repeat live checks with saved settings):".to_string());
-        body.push(
-            "- Sensor live tilt direction (software/boards/geprc-f405/BENCH.md, section 2)".to_string(),
-        );
-        body.push(
-            "- Radio stick order and direction (software/drivers/RADIO.md, BENCH.md section 3)"
-                .to_string(),
-        );
-        body.push(
-            "- Failsafe with transmitter turned off (RADIO.md sections 4-5, BENCH.md section 4)"
-                .to_string(),
-        );
+        body.push(format!(
+            "- Sensor live tilt direction ({}, section 2)",
+            self.desc.bench_doc
+        ));
+        body.push(format!(
+            "- Radio stick order and direction (software/drivers/RADIO.md, {} section 3)",
+            self.desc.bench_doc
+        ));
+        body.push(format!(
+            "- Failsafe with transmitter turned off (RADIO.md sections 4-5, {} section 4)",
+            self.desc.bench_doc
+        ));
         if self.sbus() {
             body.push(format!("- {SBUS_LOSS}"));
         }
-        body.push(
-            "- Motor order and spin direction with firmware-DRONE-motor-test (BENCH.md section 6)"
-                .to_string(),
-        );
+        body.push(format!(
+            "- Motor order and spin direction with {} ({} section 6)",
+            self.desc.motor_test_image, self.desc.bench_doc
+        ));
     }
 }
 

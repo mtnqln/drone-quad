@@ -10,27 +10,9 @@ BOARD_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Current exceptions to remove as product facts move into board folders (issue 220).
+# Exceptions removed in issue 220. Keep empty so generic crates stay free of board names.
 # Maps (path relative to software/, lowercase match) -> count.
-EXCEPTIONS = {
-    ("drivers/src/oneshot125.rs", "stm32f103"): 1,
-    ("drivers/src/oneshot125.rs", "stm32"): 1,
-    ("drivers/tests/oneshot125.rs", "stm32f103"): 1,
-    ("settings/tests/values.rs", "boards/"): 1,
-    ("settings/tests/values.rs", "geprc"): 1,
-    ("settings/tests/values.rs", "f405"): 1,
-    ("setup/Cargo.toml", "boards/"): 1,
-    ("setup/Cargo.toml", "geprc"): 1,
-    ("setup/Cargo.toml", "f405"): 1,
-    ("setup/src/engine.rs", "boards/"): 3,
-    ("setup/src/engine.rs", "geprc"): 3,
-    ("setup/src/engine.rs", "f405"): 3,
-    ("setup/src/serial.rs", "stm32f405"): 1,
-    ("setup/src/sim.rs", "boards/"): 3,
-    ("setup/src/sim.rs", "geprc"): 3,
-    ("setup/src/sim.rs", "f405"): 3,
-    ("simu/tests/crossfire.rs", "crossfire"): 1,
-}
+EXCEPTIONS = {}
 
 
 def find_board_mentions(software_dir: Path) -> Counter:
