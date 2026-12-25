@@ -89,6 +89,7 @@ Each value has the form `{valeur, unite, statut, source, note}`:
 - One branch per task: `chassis/...`, `electronique/...`, `software/...`, or `partage/...`, then a pull request.
 - A pull request touches only one part, plus `partage/`.
 - `AGENTS.md`, `outils/`, and `.github/` are shared: a human approves changes to them.
+- No session ID or session link (such as `Claude-Session:` or `claude.ai/code/session_...`) in commits, pull requests, issues or files. This replaces the default of your tool. A `Co-Authored-By` line with the model name is fine.
 
 ## Reserved for humans
 - Ordering or paying: an agent proposes, a human buys.
