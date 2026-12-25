@@ -1,6 +1,7 @@
 use crate::board::{
     parse_list, parse_read, ArmingStatus, Board, LinkError, ParsedList, ParsedRead,
 };
+use crate::live::{Movement, Reading};
 
 const TOTAL_STEPS: usize = 7;
 
@@ -87,6 +88,7 @@ enum Mode {
 
 pub struct Session<B: Board> {
     board: B,
+    pending: Option<(Movement, Reading)>,
     mode: Mode,
     list: Option<ParsedList>,
     sensor_read: Option<ParsedRead>,
@@ -100,6 +102,7 @@ impl<B: Board> Session<B> {
     pub fn new(board: B) -> Self {
         Self {
             board,
+            pending: None,
             mode: Mode::Propellers,
             list: None,
             sensor_read: None,
@@ -132,6 +135,29 @@ impl<B: Board> Session<B> {
             body.push(info.clone());
         }
 
+        if let Some((movement, _)) = self.pending.as_ref() {
+            let (step, step_number) = match self.mode {
+                Mode::Sensor { .. } => (Step::Sensor, 3),
+                Mode::Radio(_) => (Step::Radio, 4),
+                _ => (Step::Failsafe, 5),
+            };
+            body.push("Propellers and arm switch off. USB power only. Return to the starting position before each movement.".into());
+            return Screen {
+                step,
+                step_number,
+                total_steps: TOTAL_STEPS,
+                title: "Live check".into(),
+                body,
+                warning: self.warning.clone(),
+                question: Some(format!(
+                    "{} Hold it there and type sample.",
+                    movement.prompt()
+                )),
+                choices: vec!["sample".into(), "cancel".into(), "quit".into()],
+                finished: false,
+                ok: false,
+            };
+        }
         match &self.mode {
             Mode::Propellers => {
                 body.push(format!("Board: {}", self.board.label()));
@@ -216,7 +242,7 @@ impl<B: Board> Session<B> {
                     }
                 }
                 body.push(
-                    "Not supported over USB yet: the firmware cannot show live tilt or gyro values today."
+                    "Set the drone level and still. Type check for live tilt. Edits take effect after save and restart."
                         .to_string(),
                 );
                 body.push(
@@ -231,7 +257,13 @@ impl<B: Board> Session<B> {
                 } else {
                     (
                         "Keep this sensor direction, or change it?",
-                        vec!["keep".into(), "change".into(), "back".into(), "quit".into()],
+                        vec![
+                            "check".into(),
+                            "keep".into(),
+                            "change".into(),
+                            "back".into(),
+                            "quit".into(),
+                        ],
                     )
                 };
                 Screen {
@@ -263,7 +295,7 @@ impl<B: Board> Session<B> {
                     }
                 }
                 body.push(
-                    "Not supported over USB yet: the firmware cannot show live radio sticks or switches today."
+                    "Center sticks, throttle low, arm off. Type check for live sticks and inspect the switches. Edits apply after restart."
                         .to_string(),
                 );
                 body.push(
@@ -274,7 +306,7 @@ impl<B: Board> Session<B> {
                     RadioMode::Overview => (
                         "Keep these radio settings, change one, or swap two channels?".to_string(),
                         vec![
-                            "keep".into(),
+                            "check".into(), "keep".into(),
                             "change".into(),
                             "swap".into(),
                             "back".into(),
@@ -336,13 +368,13 @@ impl<B: Board> Session<B> {
                         .to_string(),
                 );
                 body.push(
-                    "Not supported over USB yet: the firmware cannot show live receiver pulses today. Test turning the transmitter off by hand with propellers off (software/drivers/RADIO.md sections 4-5 and BENCH.md section 4)."
+                    "Start with the transmitter on, arm off, throttle low and sticks centered. Type check for live failsafe. Edits apply after restart. For manual checks see BENCH.md section 4."
                         .to_string(),
                 );
                 let (question, choices) = match sub {
                     FailsafeMode::Overview => (
                         "Keep these failsafe settings, or change them?".to_string(),
-                        vec!["keep".into(), "change".into(), "back".into(), "quit".into()],
+                        vec!["check".into(), "keep".into(), "change".into(), "back".into(), "quit".into()],
                     ),
                     FailsafeMode::AskChannel => (
                         "Enter failsafe_channel (1 to 14, or cancel):".to_string(),
@@ -594,6 +626,19 @@ impl<B: Board> Session<B> {
         self.info = None;
         self.warning = None;
 
+        if let Some((movement, baseline)) = self.pending.take() {
+            match trimmed {
+                "sample" => self.check_live(movement, Some(baseline)),
+                "quit" => self.mode = Mode::Done { ok: false },
+                "cancel" => self.warning = Some("Live check canceled.".into()),
+                _ => {
+                    self.pending = Some((movement, baseline));
+                    self.warning = Some("Type sample, cancel or quit.".into());
+                }
+            }
+            return;
+        }
+
         match std::mem::replace(&mut self.mode, Mode::Propellers) {
             Mode::Propellers => match trimmed {
                 "yes" => self.enter_connect(),
@@ -632,12 +677,16 @@ impl<B: Board> Session<B> {
             },
 
             Mode::Sensor { editing: false } => match trimmed {
+                "check" => {
+                    self.mode = Mode::Sensor { editing: false };
+                    self.check_live(Movement::NoseDown, None);
+                }
                 "keep" => self.enter_radio(),
                 "change" => self.mode = Mode::Sensor { editing: true },
                 "back" => self.enter_connect(),
                 "quit" => self.mode = Mode::Done { ok: false },
                 _ => {
-                    self.warning = Some("Type keep, change, back, or quit.".to_string());
+                    self.warning = Some("Type check, keep, change, back, or quit.".to_string());
                     self.mode = Mode::Sensor { editing: false };
                 }
             },
@@ -679,13 +728,18 @@ impl<B: Board> Session<B> {
             },
 
             Mode::Radio(RadioMode::Overview) => match trimmed {
+                "check" => {
+                    self.mode = Mode::Radio(RadioMode::Overview);
+                    self.check_live(Movement::Roll, None);
+                }
                 "keep" => self.enter_failsafe(),
                 "change" => self.mode = Mode::Radio(RadioMode::PickSetting),
                 "swap" => self.mode = Mode::Radio(RadioMode::Swap),
                 "back" => self.enter_sensor(),
                 "quit" => self.mode = Mode::Done { ok: false },
                 _ => {
-                    self.warning = Some("Type keep, change, swap, back, or quit.".to_string());
+                    self.warning =
+                        Some("Type check, keep, change, swap, back, or quit.".to_string());
                     self.mode = Mode::Radio(RadioMode::Overview);
                 }
             },
@@ -796,12 +850,16 @@ impl<B: Board> Session<B> {
             },
 
             Mode::Failsafe(FailsafeMode::Overview) => match trimmed {
+                "check" => {
+                    self.mode = Mode::Failsafe(FailsafeMode::Overview);
+                    self.check_live(Movement::Lost, None);
+                }
                 "keep" => self.enter_motors(),
                 "change" => self.mode = Mode::Failsafe(FailsafeMode::AskChannel),
                 "back" => self.enter_radio(),
                 "quit" => self.mode = Mode::Done { ok: false },
                 _ => {
-                    self.warning = Some("Type keep, change, back, or quit.".to_string());
+                    self.warning = Some("Type check, keep, change, back, or quit.".to_string());
                     self.mode = Mode::Failsafe(FailsafeMode::Overview);
                 }
             },
@@ -1070,6 +1128,48 @@ impl<B: Board> Session<B> {
         Ok(())
     }
 
+    fn check_live(&mut self, movement: Movement, baseline: Option<Reading>) {
+        let reply = match self.board.live(baseline.as_ref().map(|_| movement)) {
+            Ok(reply) => reply,
+            Err(LinkError::Protocol(_) | LinkError::Timeout) => {
+                self.warning = Some("No live reply. Use the manual bench checks.".into());
+                return;
+            }
+            Err(error) => {
+                let resume = match self.mode {
+                    Mode::Sensor { .. } => ResumeStep::Sensor,
+                    Mode::Radio(_) => ResumeStep::Radio,
+                    _ => ResumeStep::Failsafe,
+                };
+                self.handle_link_error(error, resume, Mode::Connect { connected: false });
+                return;
+            }
+        };
+        let Some(now) = Reading::parse(&reply) else {
+            self.warning =
+                Some("Live data unsupported or invalid. Use the manual bench checks.".into());
+            return;
+        };
+        self.info = Some(reply.trim().into());
+        if let Some(start) = baseline {
+            if let Err(reason) = start.check(movement, now) {
+                self.warning = Some(format!(
+                    "{reason} Do not fly. Return to the starting position and repeat the check."
+                ));
+                return;
+            }
+            self.info = Some(format!(
+                "Observed the expected change. Return to the starting position. {}",
+                reply.trim()
+            ));
+            self.pending = movement.next().map(|next| (next, start));
+        } else if let Err(reason) = now.baseline(movement) {
+            self.warning = Some(reason);
+        } else {
+            self.pending = Some((movement, now));
+        }
+    }
+
     fn enter_sensor(&mut self) {
         match self.read_setting("sensor") {
             Ok(read) => {
@@ -1284,7 +1384,7 @@ impl<B: Board> Session<B> {
     }
 
     fn push_bench_reminders(&self, body: &mut Vec<String>) {
-        body.push("Still to check by hand on the bench (propellers OFF):".to_string());
+        body.push("Verify on the bench after restart (propellers OFF, repeat live checks with saved settings):".to_string());
         body.push(
             "- Sensor live tilt direction (software/firmware/BENCH.md, section 2)".to_string(),
         );

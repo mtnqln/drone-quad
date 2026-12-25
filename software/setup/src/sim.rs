@@ -1,5 +1,7 @@
 use crate::board::{is_allowed_command, Board, LinkError};
-use drivers::arming::State;
+use crate::live::Movement;
+use drivers::{arming::State, radio::Link};
+use firmware::live::Live;
 use firmware::{
     console::{Console, RESTART},
     serial::{Port, Text, PACKET},
@@ -108,8 +110,17 @@ impl Port for SimPort {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SimFault {
+    ReversedPitch,
+    SwappedSticks,
+    Frozen,
+    Legacy,
+}
+
 /// Simulated board running the real `firmware::console::Console` and `firmware::serial::Text`.
 pub struct SimBoard {
+    pub fault: Option<SimFault>,
     flash: SimFlash,
     console: Console,
     text: Text,
@@ -141,6 +152,7 @@ impl SimBoard {
             restarts: 0,
             sent: Vec::new(),
             disconnect_after: None,
+            fault: None,
         }
     }
 
@@ -162,6 +174,7 @@ impl SimBoard {
             restarts: 0,
             sent: Vec::new(),
             disconnect_after: None,
+            fault: None,
         }
     }
 
@@ -195,6 +208,7 @@ impl SimBoard {
             restarts: 0,
             sent: Vec::new(),
             disconnect_after: None,
+            fault: None,
         }
     }
 
@@ -232,6 +246,39 @@ impl SimBoard {
         self.console.arming().is_ok()
     }
 
+    fn simulate(&mut self, movement: Option<Movement>) {
+        use Movement::*;
+        let mut tilt = [0, 1];
+        let mut sticks = [0, 1, -1, 0];
+        let mut link = Link::Good;
+        if self.fault != Some(SimFault::Frozen) {
+            match movement {
+                Some(NoseDown) => tilt[1] = 24,
+                Some(RollRight) => tilt[0] = 23,
+                Some(Roll) => sticks[0] = 68,
+                Some(Pitch) => sticks[1] = 73,
+                Some(Yaw) => sticks[2] = 57,
+                Some(Throttle) => sticks[3] = 51,
+                Some(Lost) => link = Link::Failsafe,
+                None => {}
+            }
+        }
+        match self.fault {
+            Some(SimFault::ReversedPitch) => tilt[1] *= -1,
+            Some(SimFault::SwappedSticks) => sticks.swap(0, 1),
+            _ => {}
+        }
+        self.console.set_live(Live {
+            tilt: Some(tilt),
+            gyro: Some([0, 1, 0]),
+            sticks: (link == Link::Good).then_some(sticks),
+            link: Some(link),
+            state: Some(State::Disarmed),
+            ..Live::default()
+        });
+        self.console.set_battery(0, Default::default());
+    }
+
     fn restart(&mut self) {
         self.flash.used = false;
         self.console = Console::load(&mut self.flash);
@@ -244,6 +291,11 @@ impl SimBoard {
 }
 
 impl Board for SimBoard {
+    fn live(&mut self, movement: Option<Movement>) -> Result<String, LinkError> {
+        self.simulate(movement);
+        self.send("live")
+    }
+
     fn label(&self) -> String {
         "Simulated board (real firmware console)".to_string()
     }
@@ -261,6 +313,7 @@ impl Board for SimBoard {
             ));
         }
         self.opened = true;
+        self.simulate(None);
         // Let Text bring the USB port up, as in firmware/src/main.rs.
         self.text.step(
             false,
@@ -307,6 +360,9 @@ impl Board for SimBoard {
         }
 
         self.sent.push(line.to_string());
+        if line == "live" && self.fault == Some(SimFault::Legacy) {
+            return Ok("Error: Unknown command.\n".into());
+        }
         self.port.board_to_host.clear();
         self.port.host_to_board.extend(line.as_bytes());
         self.port.host_to_board.push_back(b'\n');

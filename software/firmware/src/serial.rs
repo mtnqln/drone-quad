@@ -160,6 +160,18 @@ impl Text {
         console: &mut Console,
         flash: &mut impl Flash,
     ) -> bool {
+        self.step_with_live(armed, time_left, port, console, flash, || None)
+    }
+
+    pub fn step_with_live(
+        &mut self,
+        armed: bool,
+        time_left: bool,
+        port: &mut impl Port,
+        console: &mut Console,
+        flash: &mut impl Flash,
+        live: impl FnOnce() -> Option<crate::live::Live>,
+    ) -> bool {
         if armed {
             if core::mem::take(&mut self.connected) {
                 port.connect(false);
@@ -218,7 +230,7 @@ impl Text {
             *start += usize::from(byte.is_some());
             byte
         };
-        let Some(answer) = console.poll(false, next, flash) else {
+        let Some(answer) = console.poll_with_live(false, next, flash, live) else {
             return false;
         };
         self.sent = 0;

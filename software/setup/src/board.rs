@@ -2,7 +2,8 @@ use firmware::console::LINE;
 use settings::TABLE;
 use std::fmt;
 
-pub const ALLOWED_COMMANDS: [&str; 6] = ["list", "read", "write", "confirm", "save", "reset"];
+pub const ALLOWED_COMMANDS: [&str; 7] =
+    ["live", "list", "read", "write", "confirm", "save", "reset"];
 
 pub fn is_allowed_command(line: &str) -> bool {
     if line.is_empty() || line.len() > LINE {
@@ -14,6 +15,9 @@ pub fn is_allowed_command(line: &str) -> bool {
     let Some(first) = line.split_ascii_whitespace().next() else {
         return false;
     };
+    if first == "live" {
+        return line == "live";
+    }
     ALLOWED_COMMANDS.contains(&first)
 }
 
@@ -35,6 +39,10 @@ impl fmt::Display for LinkError {
 }
 
 pub trait Board {
+    /// Only the simulator uses the expected movement.
+    fn live(&mut self, _movement: Option<crate::live::Movement>) -> Result<String, LinkError> {
+        self.send("live")
+    }
     fn label(&self) -> String;
     fn connect(&mut self) -> Result<(), LinkError>;
     fn send(&mut self, line: &str) -> Result<String, LinkError>;

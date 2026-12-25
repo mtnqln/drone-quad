@@ -156,6 +156,21 @@ PC tests use a fake flash: a power cut at each access, worn or protected sector,
 *Not verified*, from memory of RM0090 and the datasheet: sector map, unlock keys, erase times (2 s at most with 32-bit
 access and 2.7–3.6 V), cache reset, stall while busy, watchdog reload time. Register bits agree with the `stm32f4` crate.
 
+### Live checks
+
+With propellers and battery removed and arm off, type `live` on a flight image.
+One read-only line gives the drone, roll/pitch (degrees), gyro XYZ (degrees/s),
+roll/pitch/yaw/throttle (%), arm and assist switches, link, receiver failsafe,
+battery (mV) and the current arming block. Positive means right, nose down and yaw left.
+`na` means unavailable. `stale` means old radio data. Only an explicit receiver
+failsafe sets `failsafe=1`. The motor-test image lacks the flight estimate.
+
+The reply is built on demand in one USB step and sent in 64-byte packets.
+Rust 1.98.1 release, both drones, `llvm-objdump -dC` gives 237 static Thumb
+instructions in `Supervisor::live`, 596 in `Live::render` and 95 in `Line::number`
+(up to ten calls). This excludes shared routines and USB transport.
+Verify the 40 µs budget (6720 cycles at 168 MHz) on hardware.
+
 ### Connect over USB (never tested on a board)
 
 Remove all propellers, unplug the battery, and keep the drone disarmed. USB runs on OTG FS (PA11/PA12, 48 MHz) and disconnects while armed; it never arms or moves a motor.
