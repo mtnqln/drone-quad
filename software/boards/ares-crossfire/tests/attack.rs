@@ -26,6 +26,9 @@ struct RigBus {
 }
 
 impl Io for RigBus {
+    fn now_us(&self) -> u64 {
+        self.now
+    }
     fn start(&mut self, read: Read) -> bool {
         if self.closed {
             return false;
@@ -137,14 +140,16 @@ impl Rig {
             byte,
             damaged: false,
         });
-        self.board.timer(self.t + 2, rx, &mut self.bus);
+        self.bus.now = self.t + 2;
+        self.board.timer(rx, &mut self.bus);
         self.bus.now = self.t + 253;
         self.finish_read();
         self.bus.now = self.t + 485;
         self.finish_read();
         if self.bus.closed {
             self.bus.closed = false;
-            self.board.repaired(self.t + 490, &mut self.bus);
+            self.bus.now = self.t + 490;
+            self.board.repaired(&mut self.bus);
         }
         self.drain_slow();
     }
@@ -183,7 +188,7 @@ fn finding_1_late_tick_sticks_waiting_and_latches_fast_failed_in_flight() {
     let delayed = r.t + 360;
     r.bus.now = delayed;
     r.bus.motor_calls = 0;
-    r.board.timer(delayed, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
     // Too late for a reading: this tick flies at once with the last gyro. The proof asserted here,
     // and below, the readings that made the defect.
     assert_eq!((r.bus.reading, r.bus.motor_calls), (None, 1));
@@ -192,13 +197,13 @@ fn finding_1_late_tick_sticks_waiting_and_latches_fast_failed_in_flight() {
     r.t += PERIOD_US;
     r.ticks += 1;
     r.bus.now = r.t;
-    r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
 
     r.bus.now = r.t + 213;
     r.finish_read();
     assert_eq!(r.bus.reading, Some(Read::Accel));
     r.bus.now = r.t + 350;
-    r.board.timer(r.t + 350, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
     r.bus.now = r.t + 478;
     r.finish_read();
     // One fast part per tick, and no second gyro.
@@ -300,7 +305,7 @@ fn finding_4_merged_ticks_misdate_stale_accel_past_max_age() {
         r.t += PERIOD_US;
         r.ticks += 1;
         r.bus.now = r.t;
-        r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+        r.board.timer(core::iter::empty(), &mut r.bus);
         r.finish_read();
         r.drain_slow();
     }
@@ -310,7 +315,7 @@ fn finding_4_merged_ticks_misdate_stale_accel_past_max_age() {
     r.t += 4 * PERIOD_US;
     r.ticks += 4;
     r.bus.now = r.t;
-    r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
 
     // The accel captured at t0 is already 2000 us old.
     r.finish_read(); // Accel -> starts Gyro
@@ -336,7 +341,7 @@ fn finding_5_tim3_irq_order_misses_late_accel_timeout_when_delayed_75_us() {
         r.t += PERIOD_US;
         r.ticks += 1;
         r.bus.now = r.t;
-        r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+        r.board.timer(core::iter::empty(), &mut r.bus);
         r.finish_read();
         r.drain_slow();
     }
@@ -347,7 +352,7 @@ fn finding_5_tim3_irq_order_misses_late_accel_timeout_when_delayed_75_us() {
     r.bus.now = r.t + 75;
     r.bus.recovered = false;
     r.bus.motor_calls = 0;
-    r.board.timer(r.t + 75, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
 
     assert!(
         r.bus.recovered && r.bus.motor_calls == 1,
@@ -405,7 +410,8 @@ fn finding_10b_fast_path_disarm_is_unreachable_for_sbus() {
             byte,
             damaged: false,
         });
-        r.board.timer(r.t, rx, &mut r.bus);
+        r.bus.now = r.t;
+        r.board.timer(rx, &mut r.bus);
         r.finish_read();
         r.finish_read();
         if r.ticks % 20 == 2 {
@@ -444,7 +450,7 @@ fn finding_11_after_a_stop_only_the_running_pulse_ends_and_the_next_tick_sends_s
     r.t += PERIOD_US;
     r.ticks += 1;
     r.bus.now = r.t;
-    r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
     r.bus.now = r.t + 253;
     r.finish_read();
     assert_ne!(r.bus.motors, [0; 4]);
@@ -459,7 +465,7 @@ fn finding_11_after_a_stop_only_the_running_pulse_ends_and_the_next_tick_sends_s
 
     r.t += PERIOD_US;
     r.bus.now = r.t;
-    r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+    r.board.timer(core::iter::empty(), &mut r.bus);
     r.bus.now = r.t + 253;
     r.finish_read();
     assert_eq!((r.bus.motors, r.bus.motor_calls), ([0; 4], calls + 1));
@@ -516,7 +522,8 @@ fn solid_lost_inverter_never_arms_and_cuts_in_flight() {
             byte: 0x00,
             damaged: true,
         });
-        r.board.timer(r.t, junk, &mut r.bus);
+        r.bus.now = r.t;
+        r.board.timer(junk, &mut r.bus);
         r.finish_read();
         r.finish_read();
         r.drain_slow();
@@ -534,7 +541,8 @@ fn solid_lost_inverter_never_arms_and_cuts_in_flight() {
             byte: 0x00,
             damaged: true,
         });
-        rf.board.timer(rf.t, junk, &mut rf.bus);
+        rf.bus.now = rf.t;
+        rf.board.timer(junk, &mut rf.bus);
         rf.finish_read();
         rf.finish_read();
         rf.drain_slow();
@@ -548,7 +556,8 @@ fn solid_frozen_timer_stops_feeding_watchdog() {
     let frozen = r.t;
     for _ in 0..20 {
         r.bus.fed = false;
-        r.board.timer(frozen, core::iter::empty(), &mut r.bus);
+        r.bus.now = frozen;
+        r.board.timer(core::iter::empty(), &mut r.bus);
         r.finish_read();
         assert!(!r.bus.fed);
     }

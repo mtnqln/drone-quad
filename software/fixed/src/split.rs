@@ -54,7 +54,8 @@ impl Slow {
         if job.seq <= self.seq {
             return None;
         }
-        self.kernel.failed |= job.seq != self.seq.saturating_add(1);
+        self.kernel.failed |=
+            job.seq != self.seq.saturating_add(1) || job.accel_us > job.sample.time_us;
         self.seq = job.seq;
         let mut plan = Setpoint::default();
         // Keep the uncorrected PID history for safety even under preemption.
@@ -187,14 +188,14 @@ impl Fast {
         }
         self.previous = Some(s);
         self.accel_us = accel_us;
-        self.failed |= s.imu_us > now || now.saturating_sub(s.imu_us) > MAX_AGE;
+        self.failed |= s.imu_us > now || accel_us > now || now.saturating_sub(s.imu_us) > MAX_AGE;
         if !self.stopped() && now.saturating_sub(self.stamp) > MAX_AGE {
             // With no work pending this was a late board tick. Wait for
             // the reference timing check. A stalled worker latches off.
             self.failed |= self.published != self.seq - 1;
             self.inhibit = self.seq;
         }
-        s.accel_valid &= accel_us <= now && now.saturating_sub(accel_us) <= MAX_AGE;
+        s.accel_valid &= now.saturating_sub(accel_us) <= MAX_AGE;
         // Only a valid age-zero disarm is unconditionally newer. Slow
         // checks the history before accepting any older switch change.
         let disarm = radio.is_some_and(|c| !c.enabled && c.age_us == 0 && c.throttle <= 2000);

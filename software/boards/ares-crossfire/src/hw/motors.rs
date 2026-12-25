@@ -104,18 +104,3 @@ pub fn send(values: [u16; 4]) -> bool {
     });
     true
 }
-
-/// Immediately disables active motor timer(s) (clearing TIM1 MOE first) and forces all six
-/// possible motor pins (PA8, PA11, PB6, PB7, PB8, PB9) LOW as GPIO push-pull outputs.
-pub fn stop() {
-    if T1_MASK.used {
-        TIM1.write(0x44, 0); // BDTR.MOE = 0 immediately
-        TIM1.write(0x00, 0);
-        TIM1.write(0x20, 0);
-    }
-    if T4_MASK.used {
-        TIM4.write(0x00, 0);
-        TIM4.write(0x20, 0);
-    }
-    inactive_motors();
-}

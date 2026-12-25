@@ -9,7 +9,7 @@ mod hw;
 #[cfg(target_os = "none")]
 mod app {
     use super::hw::{self, bus, Hardware};
-    use board_f103::{boot::Boot, chain::Board};
+    use board_f103::{boot::Boot, chain::Board, PERIOD_US};
     use cortex_m::{asm::wfi, interrupt::free};
     use cortex_m_rt::entry;
     use fixed::Slow;
@@ -37,18 +37,23 @@ mod app {
 
     #[entry]
     fn main() -> ! {
-        hw::inactive_motors();
         let Some(mut slow) = start() else { hw::halt() };
+        let mut retry_us = 0;
         loop {
             // The motors stop alone if this thread stops. It has the lowest priority.
-            if bus::broken() && bus::repair() {
-                // SAFETY: interrupts off.
-                free(|_| unsafe { board(|b| b.repaired(hw::micros(), &mut Hardware)) });
+            if bus::broken() && hw::micros() >= retry_us {
+                if bus::repair() {
+                    // SAFETY: interrupts off.
+                    free(|_| unsafe { board(|b| b.repaired(&mut Hardware)) });
+                } else {
+                    // A line does not move. Trying once per tick is enough.
+                    retry_us = hw::micros() + PERIOD_US;
+                }
             }
             let job = free(|_| {
                 // SAFETY: interrupts off.
                 let job = unsafe { board(Board::pop) }.flatten();
-                if job.is_none() && !bus::broken() {
+                if job.is_none() && !(bus::broken() && hw::micros() >= retry_us) {
                     // An interrupt that comes here still wakes the processor.
                     wfi();
                 }
@@ -94,11 +99,7 @@ mod app {
     unsafe extern "C" fn TIM3_IRQ() {
         hw::clear_chain_timer();
         board(|b| {
-            b.timer(
-                hw::micros(),
-                core::iter::from_fn(hw::serial::receive),
-                &mut Hardware,
-            );
+            b.timer(core::iter::from_fn(hw::serial::receive), &mut Hardware);
             stat(0, |_| b.flown as u32);
             stat(1, |_| b.mode as u32);
             stat(2, |_| b.lost);
