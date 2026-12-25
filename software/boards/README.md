@@ -3,7 +3,7 @@ One folder per real board, with the name of the product. The rest of `software/`
 
 | Folder | Board | Chip |
 |---|---|---|
-| `ares-crossfire/` | flight board of the Ares Crossfire 280 (read-only backup tool in `ares-crossfire/backup/`) | STM32F103 (marking not verified) |
+| `ares-crossfire/` | flight board of the Ares Crossfire 280 (read-only backup tool in `ares-crossfire/backup/`) | STM32F103CBT6 (read on the chip) |
 | `geprc-f405/` | GEPRC TAKER F405 BLS 50A stack | STM32F405 |
 
 - **In a board folder:** pins, clocks, memory map, start-up, interrupts, and how to flash and check that board.

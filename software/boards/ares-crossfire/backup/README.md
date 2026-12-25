@@ -20,7 +20,7 @@ These lines are for `bash` or `zsh`. In `fish`, type `bash` first. The last line
 
 ## Step by step
 1. **Settings.** Plug the USB cable in normally, then `backup settings /dev/ttyUSB0`.
-2. **Enter BOOT mode.** Unplug the cable. Join the two pads marked `Boot` with tweezers. **Never touch the 5V pad next to them.** Plug the cable in, then remove the tweezers. This is the [Naze32 method](https://github.com/cleanflight/cleanflight/blob/v1.14.1/docs/Board%20-%20Naze32.md#recovery), *not verified* on this board. No `Boot` pads, or a doubt? Stop and ask.
+2. **Enter BOOT mode.** Unplug the cable. Join the two holes marked `BOOT0`, next to the processor, with tweezers. **Touch nothing else.** Plug the cable in, then remove the tweezers. This is the [Naze32 method](https://github.com/cleanflight/cleanflight/blob/v1.14.1/docs/Board%20-%20Naze32.md#recovery), *not verified* on this board. A doubt? Stop and ask.
 3. **Look.** `backup identify /dev/ttyUSB0`. Expected: chip `0x410`, flash 128 KB, protection off.
 4. **Save.** `backup save /dev/ttyUSB0`. It reads everything twice, about one minute by calculation. Do not move the cable.
 5. **Check.** `backup check /dev/ttyUSB0 boards/ares-crossfire/backup/saved/original.bin`. Expected: `SAME`.

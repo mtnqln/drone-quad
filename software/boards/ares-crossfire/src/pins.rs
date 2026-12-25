@@ -1,8 +1,8 @@
 //! STM32F103C8/CB (LQFP48) Naze32-compatible pin map for the Ares Crossfire flight board.
 //!
 //! **Every pin, clock, address and orientation below is a hypothesis (`not verified`).**
-//! USB-to-UART is confirmed as a CP2102, suggesting a Naze32-compatible layout, but the case
-//! has not been opened to read the MCU/crystal markings or trace any pad. Check every pad
+//! USB-to-UART is confirmed as a CP2102, suggesting a Naze32-compatible layout. The chip is an
+//! STM32F103CBT6, read on a photo (2026-12-25). No pad was traced. Check every pad
 //! unpowered with a multimeter before flashing `--features motors`.
 //!
 //! **Motor output selection (`ACTIVE_MOTORS`):** on Naze32 boards, motor order and pads depend
