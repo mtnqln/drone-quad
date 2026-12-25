@@ -50,6 +50,7 @@ pub struct Console {
     armed: bool,
     vbat_raw: u16,
     battery: BatteryStatus,
+    live: crate::live::Live,
     answer: Answer,
 }
 
@@ -64,11 +65,16 @@ impl Console {
             armed: false,
             vbat_raw: u16::MAX,
             battery: BatteryStatus::default(),
+            live: Default::default(),
             answer: Answer {
                 bytes: [0; ANSWER],
                 len: 0,
             },
         }
+    }
+
+    pub fn set_live(&mut self, live: crate::live::Live) {
+        self.live = live;
     }
 
     pub fn set_battery(&mut self, raw: u16, status: BatteryStatus) {
@@ -93,6 +99,21 @@ impl Console {
 
     /// Runs one complete line. `save` erases a sector: see `sectors`.
     pub fn line(&mut self, line: &[u8], armed: bool, flash: &mut impl Flash) -> &str {
+        if line.trim_ascii() == b"live" {
+            if armed {
+                return "";
+            }
+            let mv = self
+                .battery
+                .voltage_v
+                .or_else(|| board::vbat_volts(self.vbat_raw))
+                .map(|v| (v * 1000. + 0.5) as u16);
+            let reason = setup::code(self.arming());
+            self.answer.len =
+                self.live
+                    .render(&mut self.answer.bytes, mv, reason, self.battery.arm_refused);
+            return self.answer.text();
+        }
         if core::str::from_utf8(line).is_ok_and(|s| s.trim() == "battery") {
             self.answer.len = 0;
             return if self.write_battery().is_ok() {
@@ -187,8 +208,18 @@ impl Console {
     pub fn poll(
         &mut self,
         armed: bool,
+        next: impl FnMut() -> Option<u8>,
+        flash: &mut impl Flash,
+    ) -> Option<&str> {
+        self.poll_with_live(armed, next, flash, || None)
+    }
+
+    pub(crate) fn poll_with_live(
+        &mut self,
+        armed: bool,
         mut next: impl FnMut() -> Option<u8>,
         flash: &mut impl Flash,
+        live: impl FnOnce() -> Option<crate::live::Live>,
     ) -> Option<&str> {
         if armed {
             self.armed = true;
@@ -223,6 +254,11 @@ impl Console {
                 return Some("Error: this line is too long. Nothing changed.\n");
             }
             let line = self.line;
+            if line[..len].trim_ascii() == b"live" {
+                if let Some(snapshot) = live() {
+                    self.set_live(snapshot);
+                }
+            }
             return Some(self.line(&line[..len], false, flash));
         }
         None

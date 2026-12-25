@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod board;
 pub mod console;
+pub mod live;
 pub mod profile;
 pub mod records;
 pub mod sectors;

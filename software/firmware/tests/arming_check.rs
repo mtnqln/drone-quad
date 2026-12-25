@@ -758,3 +758,37 @@ fn gyro_frozen_before_arming_never_starts_the_motors() {
         active_ticks as u64 * PERIOD
     );
 }
+
+#[test]
+fn live_is_read_only_and_silent_while_armed() {
+    let memory = blank();
+    let mut flash = sectors::Sectors::new(Fake::new(&memory));
+    let mut console = Console::load(&mut flash);
+    let list = console.line(b"list", false, &mut flash).to_owned();
+    assert_eq!(console.line(b"live", true, &mut flash), "");
+    let reply = console.line(b"live", false, &mut flash);
+    assert!(reply.starts_with(&format!(
+        "live {DRONE} tilt_deg=na gyro_dps=na sticks_pct=na"
+    )));
+    assert!(reply.ends_with("battery_mv=na block=unconfirmed\n"));
+    assert_eq!(console.line(b"list", false, &mut flash), list);
+    assert!(!flash.used());
+}
+
+#[test]
+fn live_tracks_mapped_inputs_and_loss() {
+    let mut rig = Rig::new(ready());
+    rig.settle_and_disarm([2000, 1000, 1250, 1000, 1000, 2000]);
+    let sample = Some(rig.sample([1., -1., 0.], [0., 0., 9.81]));
+    let live = rig.fc.live(rig.now, sample);
+    assert_eq!(live.tilt, Some([0, 0]));
+    assert_eq!(live.gyro, Some([57, -57, 0]));
+    assert_eq!(live.sticks, Some([100, -100, 100, 25]));
+    assert!(!live.arm && live.assist);
+    assert!(rig.fc.live(rig.now + 100_001, None).sticks.is_none());
+    rig.live(Some([1500, 1500, 900, 1500, 1000, 1000]));
+    let lost = rig.fc.live(rig.now, None);
+    assert_eq!(lost.link, Some(drivers::radio::Link::Failsafe));
+    assert!(lost.sticks.is_none());
+    assert!(!rig.fc.armed());
+}

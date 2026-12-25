@@ -459,3 +459,41 @@ fn line_endings_and_readme_commands_work() {
         .starts_with("Changed."));
     assert!(b.say("reset\n").starts_with("Back to the defaults."));
 }
+
+#[test]
+fn live_fits_one_command_slot_and_drains_in_packets() {
+    let mut b = ReviewBench::new();
+    b.usb.push_packet(b"live\n");
+    let sample = || live::Live {
+        tilt: Some([i16::MIN; 2]),
+        gyro: Some([i16::MIN; 3]),
+        sticks: Some([-100, -100, -100, 100]),
+        link: Some(drivers::radio::Link::Good),
+        assist: true,
+        ..Default::default()
+    };
+    assert!(b.text.step_with_live(
+        false,
+        true,
+        &mut b.usb,
+        &mut b.console,
+        &mut b.flash,
+        || Some(sample())
+    ));
+    assert_eq!(b.steps(false, 10), 0);
+    let s = std::str::from_utf8(&b.usb.seen).unwrap();
+    assert!(s.contains("tilt_deg=-32768,-32768 gyro_dps=-32768,-32768,-32768 sticks_pct=-100,-100,-100,100 arm=0 assist=1 link=good failsafe=0"));
+    assert!(s.ends_with("block=unconfirmed\n") && s.len() <= console::ANSWER);
+    b.usb.seen.clear();
+    b.usb.push_packet(b"live\n");
+    assert!(!b.text.step_with_live(
+        true,
+        true,
+        &mut b.usb,
+        &mut b.console,
+        &mut b.flash,
+        || panic!()
+    ));
+    assert_eq!(b.steps(false, 10), 0);
+    assert!(b.usb.seen.is_empty());
+}
