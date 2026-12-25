@@ -1,0 +1,8 @@
+[package]
+name = "backup"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Read-only backup of the original firmware of an STM32F103 board."
+
+[dependencies]
