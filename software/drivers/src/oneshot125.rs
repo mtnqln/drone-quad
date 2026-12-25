@@ -1,6 +1,6 @@
 //! OneShot125 motor pulses: 125 µs (stop) to 250 µs (full throttle), integer only.
 //!
-//! No floating-point math so targets without an FPU (such as STM32F103) link no soft-float code.
+//! No floating-point math so targets without an FPU link no soft-float code.
 //! Any fault, disarm or out-of-range command produces the 125 µs stop pulse.
 
 /// Minimum (stop) pulse width in µs.
@@ -78,7 +78,7 @@ impl Timing {
         commands.map(|c| self.pulse(Some(c), true, false))
     }
 
-    /// Compare register (`CCR`) for STM32 One-Pulse Mode (`OPM=1`) with PWM mode 2 (`OCxM=111`).
+    /// Compare register (`CCR`) for One-Pulse Mode (`OPM=1`) with PWM mode 2 (`OCxM=111`).
     /// Output stays LOW at idle (`CNT=0 < CCR`), goes HIGH from `CCR` to `ARR`, then LOW on update.
     /// Any out-of-range tick count falls back to the stop pulse.
     pub fn pwm2_compare(&self, pulse_ticks: u16) -> u16 {

@@ -2,7 +2,7 @@ use drivers::oneshot125::{pulse_us, Timing, MAX_COMMAND, MAX_US, MIN_US};
 
 #[test]
 fn clock_limits_and_resolution() {
-    // STM32F103 timers: 72 MHz (PSC=0) and 36 MHz (PSC=1) and 1 MHz (PSC=71).
+    // Common timer clocks: 72 MHz, 36 MHz and 1 MHz.
     let t72 = Timing::new(72_000_000).unwrap();
     assert_eq!((t72.min, t72.max, t72.arr()), (9000, 18000, 18000));
 

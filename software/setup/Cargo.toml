@@ -9,5 +9,4 @@ description = "Step-by-step setup guide for the flight controller, with a simula
 
 [dependencies]
 drivers = { path = "../drivers" }
-firmware = { path = "../boards/geprc-f405", features = ["grand-drone"] }
 settings = { path = "../settings" }

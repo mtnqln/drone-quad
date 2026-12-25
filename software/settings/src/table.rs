@@ -80,8 +80,31 @@ const fn row(
 /// i-BUS channels have 12 bits.
 const RAW: Kind = Kind::Number { min: 0, max: 4095 };
 
-/// **The defaults are assumptions.** The radio ones equal `Mapping::ASSUMED`, the sensor one
-/// equals `board::ROTATION` of the firmware. Nothing was measured.
+/// Hardware defaults of one board. Generic code never names a board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Board {
+    /// Default `sensor` rotation (`Kind::Rotation`), e.g. `0x012` for `+x +y +z`.
+    pub sensor: u16,
+    /// Default `motor_outputs` (`Kind::Outputs`), e.g. `0x1234` for `1 2 3 4`.
+    pub motor_outputs: u16,
+    /// Default `motor_directions` (`Kind::Directions`), `0` for all normal.
+    pub motor_directions: u16,
+    /// Default `radio` protocol (`Kind::Radio`), `0` for `ibus`, `1` for `sbus`.
+    pub radio: u16,
+}
+
+impl Board {
+    pub const GENERIC: Self = Self {
+        sensor: 0x012,
+        motor_outputs: 0x1234,
+        motor_directions: 0,
+        radio: Protocol::Ibus as u16,
+    };
+}
+
+/// **The defaults are assumptions.** The radio ones equal `Mapping::ASSUMED`, and hardware
+/// fields use `Board::GENERIC` unless the board passes its own `Board` to `Settings::load_with`.
+/// Nothing was measured.
 /// The upper limits of tilt and yaw rate come from the kernel. The lower ones are choices.
 /// A change here needs a new `VERSION`, and `store` must still refuse or read the older ones.
 #[rustfmt::skip]
@@ -108,7 +131,7 @@ pub static TABLE: [Setting; COUNT] = [
         "How far the drone leans at full stick; 50 is about 29 degrees."),
     row("max_yaw_rate", "0.01 rad/s", Kind::Number { min: 50, max: 450 }, 200,
         "How fast the drone turns at full stick; 200 is about 115 degrees per second."),
-    row("sensor", "chip axes", Kind::Rotation, 0x892,
+    row("sensor", "chip axes", Kind::Rotation, 0x012,
         "Chip axes that point forward, left and up; a wrong value flips the drone."),
     row("motor_outputs", "board outputs", Kind::Outputs, 0x1234,
         "Outputs wired to the rear right, front right, rear left and front left motors."),

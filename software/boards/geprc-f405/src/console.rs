@@ -56,8 +56,9 @@ pub struct Console {
 
 impl Console {
     pub fn load(flash: &mut impl Flash) -> Self {
+        let defaults = settings::Values::defaults_for(board::SETTINGS).unwrap_or_default();
         Self {
-            settings: Settings::load(flash),
+            settings: Settings::load_with(flash, defaults),
             line: [0; LINE],
             len: 0,
             too_long: false,

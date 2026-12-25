@@ -1,16 +1,12 @@
-use crate::board::{is_allowed_command, Board, LinkError};
+use crate::board::{is_allowed_command, Board, Description, LinkError, LINE};
 use crate::live::Movement;
-use drivers::{
-    arming::{ReasonSet, State},
-    radio::Link,
-};
-use firmware::live::Live;
-use firmware::{
-    console::{Console, RESTART},
-    serial::{Port, Text, PACKET},
-};
-use settings::{Flash, Settings, RECORD};
-use std::collections::VecDeque;
+use drivers::arming::{Reason, ReasonSet, State};
+use settings::{Error, Flash, Settings, Values, RECORD};
+
+const RESTART: &str =
+    "The board restarts with the settings found in the memory. Type list to check them.\n";
+const DIRECTIONS_REFUSAL: &str =
+    "This firmware cannot reverse a motor. Swap two of its three wires, and keep motor_directions normal.";
 
 struct SimFlash {
     slots: [[u8; RECORD]; 2],
@@ -37,7 +33,6 @@ impl Flash for SimFlash {
 
     fn erase(&mut self, slot: usize) -> Option<()> {
         let data = self.slots.get_mut(slot)?;
-        // Mirrors boards/geprc-f405/src/sectors.rs: an erase attempt marks the flash used, so the board restarts.
         self.used = true;
         if self.fail_saves > 0 {
             if self.fail_saves != usize::MAX {
@@ -60,59 +55,6 @@ impl Flash for SimFlash {
     }
 }
 
-struct SimPort {
-    host_to_board: VecDeque<u8>,
-    board_to_host: Vec<u8>,
-    plugged: bool,
-    connected: bool,
-}
-
-impl SimPort {
-    fn new() -> Self {
-        Self {
-            host_to_board: VecDeque::new(),
-            board_to_host: Vec::new(),
-            plugged: true,
-            connected: false,
-        }
-    }
-
-    fn reset_buffers(&mut self) {
-        self.host_to_board.clear();
-        self.board_to_host.clear();
-    }
-}
-
-impl Port for SimPort {
-    fn poll(&mut self) {}
-
-    fn read(&mut self, bytes: &mut [u8]) -> usize {
-        let n = bytes.len().min(PACKET).min(self.host_to_board.len());
-        for b in &mut bytes[..n] {
-            *b = self.host_to_board.pop_front().unwrap();
-        }
-        n
-    }
-
-    fn write(&mut self, bytes: &[u8]) -> usize {
-        let n = bytes.len().min(PACKET);
-        self.board_to_host.extend_from_slice(&bytes[..n]);
-        n
-    }
-
-    fn connect(&mut self, on: bool) {
-        self.connected = on;
-    }
-
-    fn ready(&mut self) -> bool {
-        self.plugged && self.connected
-    }
-
-    fn idle(&mut self) -> bool {
-        true
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SimFault {
     ReversedPitch,
@@ -121,19 +63,21 @@ pub enum SimFault {
     Legacy,
 }
 
-/// Simulated board running the real `firmware::console::Console` and `firmware::serial::Text`.
+/// Simulated board running `settings::Settings` with a two-slot in-memory flash.
 pub struct SimBoard {
     pub fault: Option<SimFault>,
     pub extra_reasons: ReasonSet,
+    desc: Description,
+    defaults: Values,
     flash: SimFlash,
-    console: Console,
-    text: Text,
-    port: SimPort,
+    settings: Settings,
+    plugged: bool,
     opened: bool,
     armed: bool,
     restarts: usize,
     sent: Vec<String>,
     disconnect_after: Option<usize>,
+    last_movement: Option<Movement>,
 }
 
 impl Default for SimBoard {
@@ -144,13 +88,19 @@ impl Default for SimBoard {
 
 impl SimBoard {
     pub fn new() -> Self {
+        Self::for_board(Description::GENERIC)
+    }
+
+    pub fn for_board(desc: Description) -> Self {
+        let defaults = Values::defaults_for(desc.settings).unwrap_or_default();
         let mut flash = SimFlash::blank();
-        let console = Console::load(&mut flash);
+        let settings = Settings::load_with(&mut flash, defaults);
         Self {
+            desc,
+            defaults,
             flash,
-            console,
-            text: Text::new(),
-            port: SimPort::new(),
+            settings,
+            plugged: true,
             opened: false,
             armed: false,
             restarts: 0,
@@ -158,22 +108,29 @@ impl SimBoard {
             disconnect_after: None,
             fault: None,
             extra_reasons: ReasonSet::EMPTY,
+            last_movement: None,
         }
     }
 
     pub fn with_saved_defaults() -> Self {
+        Self::with_saved_defaults_for(Description::GENERIC)
+    }
+
+    pub fn with_saved_defaults_for(desc: Description) -> Self {
+        let defaults = Values::defaults_for(desc.settings).unwrap_or_default();
         let mut flash = SimFlash::blank();
-        let mut s = Settings::load(&mut flash);
+        let mut s = Settings::load_with(&mut flash, defaults);
         let mut sink = String::new();
         let _ = s.run(b"confirm", State::Disarmed, &mut flash, &mut sink);
         let _ = s.run(b"save", State::Disarmed, &mut flash, &mut sink);
         flash.used = false;
-        let console = Console::load(&mut flash);
+        let settings = Settings::load_with(&mut flash, defaults);
         Self {
+            desc,
+            defaults,
             flash,
-            console,
-            text: Text::new(),
-            port: SimPort::new(),
+            settings,
+            plugged: true,
             opened: false,
             armed: false,
             restarts: 0,
@@ -181,18 +138,25 @@ impl SimBoard {
             disconnect_after: None,
             fault: None,
             extra_reasons: ReasonSet::EMPTY,
+            last_movement: None,
         }
     }
 
     pub fn with_fail_saves(count: usize) -> Self {
-        let mut board = Self::new();
+        Self::with_fail_saves_for(Description::GENERIC, count)
+    }
+
+    pub fn with_fail_saves_for(desc: Description, count: usize) -> Self {
+        let mut board = Self::for_board(desc);
         board.flash.fail_saves = count;
         board
     }
 
     pub fn with_reversed_motor_in_flash() -> Self {
+        let desc = Description::GENERIC;
+        let defaults = Values::defaults_for(desc.settings).unwrap_or_default();
         let mut flash = SimFlash::blank();
-        let mut s = Settings::load(&mut flash);
+        let mut s = Settings::load_with(&mut flash, defaults);
         let mut sink = String::new();
         let _ = s.run(
             b"write motor_directions reversed normal normal normal",
@@ -203,12 +167,13 @@ impl SimBoard {
         let _ = s.run(b"confirm", State::Disarmed, &mut flash, &mut sink);
         let _ = s.run(b"save", State::Disarmed, &mut flash, &mut sink);
         flash.used = false;
-        let console = Console::load(&mut flash);
+        let settings = Settings::load_with(&mut flash, defaults);
         Self {
+            desc,
+            defaults,
             flash,
-            console,
-            text: Text::new(),
-            port: SimPort::new(),
+            settings,
+            plugged: true,
             opened: false,
             armed: false,
             restarts: 0,
@@ -216,17 +181,17 @@ impl SimBoard {
             disconnect_after: None,
             fault: None,
             extra_reasons: ReasonSet::EMPTY,
+            last_movement: None,
         }
     }
 
     pub fn unplug(&mut self) {
-        self.port.plugged = false;
+        self.plugged = false;
         self.opened = false;
-        self.port.reset_buffers();
     }
 
     pub fn plug(&mut self) {
-        self.port.plugged = true;
+        self.plugged = true;
     }
 
     pub fn set_armed(&mut self, armed: bool) {
@@ -250,23 +215,31 @@ impl SimBoard {
     }
 
     pub fn arming_allowed(&self) -> bool {
-        self.console.arming().is_ok()
+        self.settings.arming_allowed().is_ok() && !self.directions_blocked(&self.settings)
     }
 
-    fn simulate(&mut self, movement: Option<Movement>) {
+    fn directions_blocked(&self, s: &Settings) -> bool {
+        !self.desc.can_reverse_motors && s.values().motors_reversed().contains(&true)
+    }
+
+    fn render_live(&self) -> String {
         use Movement::*;
         let mut tilt = [0, 1];
         let mut sticks = [0, 1, -1, 0];
-        let mut link = Link::Good;
+        let mut link = "good";
+        let mut failsafe = 0;
         if self.fault != Some(SimFault::Frozen) {
-            match movement {
+            match self.last_movement {
                 Some(NoseDown) => tilt[1] = 24,
                 Some(RollRight) => tilt[0] = 23,
                 Some(Roll) => sticks[0] = 68,
                 Some(Pitch) => sticks[1] = 73,
                 Some(Yaw) => sticks[2] = 57,
                 Some(Throttle) => sticks[3] = 51,
-                Some(Lost) => link = Link::Failsafe,
+                Some(Lost) => {
+                    link = "failsafe";
+                    failsafe = 1;
+                }
                 None => {}
             }
         }
@@ -275,24 +248,43 @@ impl SimBoard {
             Some(SimFault::SwappedSticks) => sticks.swap(0, 1),
             _ => {}
         }
-        self.console.set_live(Live {
-            tilt: Some(tilt),
-            gyro: Some([0, 1, 0]),
-            sticks: (link == Link::Good).then_some(sticks),
-            link: Some(link),
-            state: Some(State::Disarmed),
-            reasons: self.extra_reasons,
-            ..Live::default()
-        });
-        self.console.set_battery(0, Default::default());
+        let mut reasons = self.extra_reasons;
+        match self.settings.arming_allowed() {
+            Ok(()) if self.directions_blocked(&self.settings) => {
+                reasons.add(Reason::MotorDirections);
+            }
+            Err(Error::NotConfirmed) => reasons.add(Reason::SettingsNotConfirmed),
+            Err(_) => reasons.add(Reason::SettingsNotSaved),
+            Ok(()) => {}
+        }
+        let block = if self.armed {
+            "armed".to_string()
+        } else if reasons.is_empty() {
+            "switch-off".to_string()
+        } else {
+            reasons
+                .iter()
+                .map(Reason::code)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let (sticks_str, sw) = if link == "good" {
+            (
+                format!("{},{},{},{}", sticks[0], sticks[1], sticks[2], sticks[3]),
+                "0",
+            )
+        } else {
+            ("na".to_string(), "na")
+        };
+        format!(
+            "live generic tilt_deg={},{} gyro_dps=0,1,0 sticks_pct={sticks_str} arm={sw} assist={sw} link={link} failsafe={failsafe} battery_mv=0 block={block}\n",
+            tilt[0], tilt[1]
+        )
     }
 
     fn restart(&mut self) {
         self.flash.used = false;
-        self.console = Console::load(&mut self.flash);
-        self.text = Text::new();
-        self.port.connected = false;
-        self.port.reset_buffers();
+        self.settings = Settings::load_with(&mut self.flash, self.defaults);
         self.opened = false;
         self.restarts += 1;
     }
@@ -300,16 +292,18 @@ impl SimBoard {
 
 impl Board for SimBoard {
     fn live(&mut self, movement: Option<Movement>) -> Result<String, LinkError> {
-        self.simulate(movement);
-        self.send("live")
+        self.last_movement = movement;
+        let reply = self.send("live");
+        self.last_movement = None;
+        reply
     }
 
     fn label(&self) -> String {
-        "Simulated board (real firmware console)".to_string()
+        format!("Simulated {} (settings console)", self.desc.name)
     }
 
     fn connect(&mut self) -> Result<(), LinkError> {
-        if !self.port.plugged {
+        if !self.plugged {
             return Err(LinkError::NotFound(
                 "simulated USB cable is unplugged".to_string(),
             ));
@@ -321,20 +315,11 @@ impl Board for SimBoard {
             ));
         }
         self.opened = true;
-        self.simulate(None);
-        // Let Text bring the USB port up, as in boards/geprc-f405/src/main.rs.
-        self.text.step(
-            false,
-            true,
-            &mut self.port,
-            &mut self.console,
-            &mut self.flash,
-        );
         Ok(())
     }
 
     fn send(&mut self, line: &str) -> Result<String, LinkError> {
-        if !is_allowed_command(line) {
+        if !is_allowed_command(line) || line.len() > LINE {
             return Err(LinkError::Protocol(format!(
                 "refused disallowed or too-long command ({} bytes)",
                 line.len()
@@ -347,20 +332,12 @@ impl Board for SimBoard {
                 self.disconnect_after = Some(left - 1);
             }
         }
-        if !self.port.plugged || !self.opened {
+        if !self.plugged || !self.opened {
             return Err(LinkError::Disconnected(
                 "USB cable was removed or board is disconnected".to_string(),
             ));
         }
         if self.armed {
-            // Mirrors boards/geprc-f405/src/serial.rs: arming disconnects USB and drops input.
-            self.text.step(
-                true,
-                true,
-                &mut self.port,
-                &mut self.console,
-                &mut self.flash,
-            );
             self.opened = false;
             return Err(LinkError::Disconnected(
                 "The drone is armed. USB disconnected. Turn the arm switch off first.".to_string(),
@@ -368,45 +345,38 @@ impl Board for SimBoard {
         }
 
         self.sent.push(line.to_string());
-        if line == "live" && self.fault == Some(SimFault::Legacy) {
-            return Ok("Error: Unknown command.\n".into());
-        }
-        self.port.board_to_host.clear();
-        self.port.host_to_board.extend(line.as_bytes());
-        self.port.host_to_board.push_back(b'\n');
-
-        let mut ran = false;
-        for _ in 0..256 {
-            if self.text.step(
-                false,
-                true,
-                &mut self.port,
-                &mut self.console,
-                &mut self.flash,
-            ) {
-                ran = true;
-                if self.flash.used {
-                    self.text.queue(RESTART);
-                }
-            }
-            if ran && self.port.host_to_board.is_empty() {
-                let mut ticks = 0u32;
-                let _ = self.text.finish(&mut self.port, || {
-                    ticks += 100;
-                    ticks
-                });
-                break;
-            }
+        if line == "live" {
+            return Ok(if self.fault == Some(SimFault::Legacy) {
+                "Error: Unknown command.\n".into()
+            } else {
+                self.render_live()
+            });
         }
 
-        let reply = String::from_utf8(std::mem::take(&mut self.port.board_to_host))
-            .map_err(|_| LinkError::Protocol("board sent non-UTF-8 bytes".to_string()))?;
-
+        let mut next = self.settings.clone();
+        let mut reply = String::new();
+        let _ = next.run(
+            line.as_bytes(),
+            State::Disarmed,
+            &mut self.flash,
+            &mut reply,
+        );
+        if reply.starts_with("Error: The memory did not save") {
+            reply = "Error: The memory did not save the settings. Unsaved changes are lost. After restart, check list, redo changes, confirm and save. If it fails again, do not fly.\n".to_string();
+        } else if !self.desc.can_reverse_motors
+            && next.values().motors_reversed().contains(&true)
+            && next.values().motors_reversed() != self.settings.values().motors_reversed()
+        {
+            reply = format!("Error: {DIRECTIONS_REFUSAL} Nothing changed.\n");
+        } else {
+            self.settings = next;
+            if self.directions_blocked(&self.settings) {
+                reply.push_str(&format!("No arming: {DIRECTIONS_REFUSAL}\n"));
+            }
+        }
         if self.flash.used {
+            reply.push_str(RESTART);
             self.restart();
-        }
-        if reply.is_empty() {
-            return Err(LinkError::Timeout);
         }
         Ok(reply)
     }

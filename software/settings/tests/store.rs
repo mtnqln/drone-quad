@@ -1,12 +1,21 @@
 mod common;
 use common::*;
 use drivers::radio::Protocol;
-use settings::{Error, Settings, Start, Values, COUNT, RECORD, TABLE, VERSION};
+use settings::{Board, Error, Settings, Start, Values, COUNT, RECORD, TABLE, VERSION};
 
 const LENGTH: u16 = (2 * COUNT) as u16;
 
 fn defaults() -> [u16; COUNT] {
     Values::default().raw()
+}
+
+/// The v3 frozen test used the v3 board default sensor rotation (`0x892`).
+fn v3_defaults() -> Values {
+    Values::defaults_for(Board {
+        sensor: 0x892,
+        ..Board::GENERIC
+    })
+    .unwrap()
 }
 
 #[test]
@@ -33,25 +42,42 @@ fn a_save_is_found_after_a_restart() {
 #[test]
 fn the_format_of_version_3_is_frozen() {
     let mut flash = SimFlash::default();
-    let mut s = Settings::load(&mut flash);
+    let mut s = Settings::load_with(&mut flash, v3_defaults());
     send(&mut s, &mut flash, "confirm").unwrap();
     send(&mut s, &mut flash, "save").unwrap();
     assert_eq!((VERSION, LENGTH, RECORD), (3, 32, 44));
     assert!(RECORD.is_multiple_of(4));
-    assert_eq!(flash.slots[0][..RECORD], record(3, 32, 0, &defaults()));
+    assert_eq!(
+        flash.slots[0][..RECORD],
+        record(3, 32, 0, &v3_defaults().raw())
+    );
     assert_eq!(
         flash.slots[0][RECORD - 4..RECORD],
         0x3be5_6b84u32.to_le_bytes()
     );
 }
 
+#[test]
+fn generic_defaults_save_and_load_cleanly() {
+    let mut flash = SimFlash::default();
+    let mut s = Settings::load(&mut flash);
+    send(&mut s, &mut flash, "confirm").unwrap();
+    send(&mut s, &mut flash, "save").unwrap();
+    let loaded = Settings::load(&mut flash);
+    assert_eq!(
+        (loaded.start(), *loaded.values()),
+        (Start::Saved, Values::default())
+    );
+    assert_eq!(loaded.arming_allowed(), Ok(()));
+}
+
 /// Same bytes as the version 2 firmware wrote, with the CRC of its own frozen test.
 #[test]
 fn version_2_settings_load_with_ibus() {
-    let mut old = defaults();
+    let mut old = v3_defaults().raw();
     let radio = COUNT - 1;
     assert_eq!(TABLE[radio].name, "radio");
-    let two = record(2, 30, 0, &defaults()[..radio]);
+    let two = record(2, 30, 0, &v3_defaults().raw()[..radio]);
     assert_eq!(two[RECORD - 4..], 0xbdb6_106du32.to_le_bytes());
     (old[0], old[9], old[14]) = (7, 33, 2);
     let mut flash = SimFlash::default();
@@ -59,7 +85,11 @@ fn version_2_settings_load_with_ibus() {
     put(&mut flash, 1, two);
     // Counter 0 does not follow 8: not trusted, as before.
     assert_eq!(Settings::load(&mut flash).start(), Start::Damaged);
-    put(&mut flash, 1, record(2, 30, 7, &defaults()[..radio]));
+    put(
+        &mut flash,
+        1,
+        record(2, 30, 7, &v3_defaults().raw()[..radio]),
+    );
     let mut s = Settings::load(&mut flash);
     assert_eq!((s.start(), s.values().raw()), (Start::Saved, old));
     assert_eq!(s.values().mapping().protocol, Protocol::Ibus);

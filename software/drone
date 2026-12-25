@@ -13,7 +13,7 @@ usage() {
 }
 if [ "${1-}" = setup ]; then
     shift
-    exec cargo run --quiet --offline --locked --manifest-path setup/Cargo.toml -- "$@"
+    exec cargo run --quiet --offline --locked --manifest-path boards/geprc-f405/Cargo.toml --features grand-drone --example setup -- "$@"
 fi
 if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 mode=${1-demo}

@@ -12,5 +12,5 @@ mod values;
 
 pub use console::{Reply, Settings, Start};
 pub use store::{Flash, RECORD, VERSION};
-pub use table::{Kind, Setting, Shown, COUNT, TABLE};
+pub use table::{Board, Kind, Setting, Shown, COUNT, TABLE};
 pub use values::{Error, Values};

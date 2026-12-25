@@ -19,7 +19,7 @@ No standard library, no allocation, no `unsafe`. **Tested on a PC only.** The [f
 `normal` is linear and `lively` is quicker near the centre. The default is `calm`. All three use the same
 `max_tilt`, `max_yaw_rate`, throttle, arming and failsafe limits. The three curves are choices, not measurements.
 PID gains, filters, dead band and switch level are fixed on purpose: a wrong value can make the drone unstable.
-**All defaults are assumptions**, equal to `Mapping::ASSUMED` and to the rotation in the firmware board file.
+**All defaults are assumptions**, equal to `Mapping::ASSUMED` and to `Board::GENERIC` (identity rotation). A board supplies its own hardware defaults via `settings::Board` and `Settings::load_with`.
 `normal` means that a higher channel value leans right, leans forward or turns left. In `motor_directions`,
 `reversed` asks the ESC to turn that motor the other way. The final directions must be, seen from above:
 rear right and front left clockwise, the two others counter-clockwise.

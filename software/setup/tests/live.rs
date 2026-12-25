@@ -64,7 +64,7 @@ fn wrong_sensor_swapped_sticks_and_no_change_are_detected() {
     }
 }
 
-/// What a RadioLink receiver does without a failsafe set on the transmitter.
+/// What a receiver does without a failsafe set on the transmitter.
 #[test]
 fn a_receiver_that_holds_the_sticks_fails_the_check() {
     let mut s = start(Some(SimFault::Frozen), 2);

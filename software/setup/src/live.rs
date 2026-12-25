@@ -114,7 +114,11 @@ impl Reading {
             return None;
         }
         let drone = words.next()?;
-        if !matches!(drone, "grand-drone" | "petit-drone") {
+        if drone.is_empty()
+            || !drone
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
             return None;
         }
         let mut field = |key: &str| words.next()?.strip_prefix(key);

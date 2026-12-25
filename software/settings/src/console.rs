@@ -34,6 +34,7 @@ impl fmt::Display for Start {
 #[derive(Clone)]
 pub struct Settings {
     values: Values,
+    defaults: Values,
     confirmed: bool,
     saved: bool,
     start: Start,
@@ -54,15 +55,20 @@ fn find(name: Option<&str>) -> Result<usize, Error> {
 
 impl Settings {
     pub fn load(flash: &mut impl Flash) -> Self {
+        Self::load_with(flash, Values::default())
+    }
+
+    pub fn load_with(flash: &mut impl Flash, defaults: Values) -> Self {
         let (values, start) = match store::load(flash) {
             Loaded::Latest(v) => (v, Start::Saved),
             Loaded::Older(v) => (v, Start::Older),
-            Loaded::Empty => (Values::default(), Start::Empty),
-            Loaded::Damaged => (Values::default(), Start::Damaged),
+            Loaded::Empty => (defaults, Start::Empty),
+            Loaded::Damaged => (defaults, Start::Damaged),
         };
         let clean = start == Start::Saved;
         Self {
             values,
+            defaults,
             confirmed: clean,
             saved: clean,
             start,
@@ -71,6 +77,10 @@ impl Settings {
 
     pub fn values(&self) -> &Values {
         &self.values
+    }
+
+    pub fn defaults(&self) -> &Values {
+        &self.defaults
     }
 
     pub fn start(&self) -> Start {
@@ -102,15 +112,15 @@ impl Settings {
                     name,
                     unit,
                     kind,
-                    default,
                     help,
+                    ..
                 } = &TABLE[i];
                 writeln!(out, "{name} = {}", Shown(*kind, self.values.raw()[i]))?;
                 writeln!(out, "{help}")?;
                 writeln!(
                     out,
                     "Unit: {unit}. Accepts {kind}. Default: {}.",
-                    Shown(*kind, *default)
+                    Shown(*kind, self.defaults.raw()[i])
                 )
             }
             Ok(Reply::List) => {
@@ -161,7 +171,7 @@ impl Settings {
             }
             "save" => self.save(flash),
             _ => {
-                self.replace(Values::default());
+                self.replace(self.defaults);
                 // Also when the defaults were already in use.
                 self.confirmed = false;
                 Ok(Reply::Done(

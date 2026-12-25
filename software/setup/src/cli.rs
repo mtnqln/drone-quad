@@ -1,8 +1,13 @@
 use crate::{
-    board::Board,
+    board::{Board, Description},
     engine::{Screen, Session},
+    serial::SerialBoard,
 };
-use std::io::{self, BufRead, Write};
+use std::{
+    env,
+    io::{self, BufRead, Write},
+    process::ExitCode,
+};
 
 pub fn format_screen(screen: &Screen) -> String {
     let mut out = String::new();
@@ -48,5 +53,57 @@ pub fn run<B: Board, R: BufRead, W: Write>(
             return Ok(false);
         }
         session.submit(&line);
+    }
+}
+
+fn usage() {
+    eprintln!("Usage: setup [--sim | --sim-fail-save | --port PATH]");
+    eprintln!("  --sim            Run with the simulated board (default, no hardware needed)");
+    eprintln!("  --sim-fail-save  Simulated board whose first flash save fails (for practice)");
+    eprintln!("  --port PATH      Connect to a USB serial port, e.g. /dev/ttyACM0 (not verified on hardware)");
+}
+
+pub fn run_main<B: Board>(desc: Description, make_sim: impl FnOnce(usize) -> B) -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+
+    let result = match args.as_slice() {
+        [] => {
+            println!(
+                "[SIMULATED BOARD — no real hardware connected. Use --port PATH for a real board.]"
+            );
+            let mut session = Session::with_description(make_sim(0), desc);
+            run(&mut session, stdin.lock(), &mut stdout)
+        }
+        [a] if a == "--sim" => {
+            let mut session = Session::with_description(make_sim(0), desc);
+            run(&mut session, stdin.lock(), &mut stdout)
+        }
+        [a] if a == "--sim-fail-save" => {
+            let mut session = Session::with_description(make_sim(1), desc);
+            run(&mut session, stdin.lock(), &mut stdout)
+        }
+        [a, path] if a == "--port" => {
+            let mut session = Session::with_description(SerialBoard::new(path.clone()), desc);
+            run(&mut session, stdin.lock(), &mut stdout)
+        }
+        [a] if a == "-h" || a == "--help" => {
+            usage();
+            return ExitCode::SUCCESS;
+        }
+        _ => {
+            usage();
+            return ExitCode::from(2);
+        }
+    };
+
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("I/O error: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
