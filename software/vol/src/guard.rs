@@ -1,5 +1,5 @@
-//! États du banc virtuel à 400 Hz. Profil par défaut de vol/securite.py.
-//! Les délais et la descente simulée ne constituent pas une procédure de vol.
+//! State machine for the 400 Hz virtual bench. Default profile from vol/securite.py.
+//! The simulated delays and descent do not define a flight procedure.
 pub const HZ: u32 = 400;
 /// Throttle needed at or below this to start, and above this for a flight or the assist.
 pub const LOW_THROTTLE: f32 = 0.05;
@@ -100,7 +100,7 @@ impl Guard {
         (self.previous, self.repeats) = (previous, repeats);
         decision
     }
-    /// Chaque appel représente exactement un pas simulé.
+    /// Each call represents exactly one simulation step.
     pub fn step(&mut self, input: Input) -> Decision {
         self.at(
             input,
@@ -140,7 +140,7 @@ impl Guard {
         if starting && !(level && radio.is_some_and(|r| r.throttle <= LOW_THROTTLE)) {
             return self.waiting();
         }
-        // 50 ms de mesures identiques, soit 20 pas à 400 Hz comme vol/securite.py.
+        // 50 ms of identical readings, or 20 steps at 400 Hz as in vol/securite.py.
         if self.repeats >= 50_000 {
             return if starting {
                 self.waiting()

@@ -1,7 +1,7 @@
-//! Cinématique FLU, angles ZYX en radians.
+//! FLU kinematics with ZYX angles in radians.
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-// Réduction à |t| <= tan(pi/8), puis série alternée jusqu'au degré 17.
+// Reduce to |t| <= tan(pi/8), then use the alternating series through degree 17.
 fn atan2(y: f32, x: f32) -> f32 {
     let (a, b) = (y.abs(), x.abs());
     let mut angle = 0.;
@@ -26,7 +26,7 @@ fn atan2(y: f32, x: f32) -> f32 {
     angle.copysign(y)
 }
 
-// Newton sur [1,2] après mise à l'échelle.
+// Use Newton's method on [1,2] after scaling.
 fn hypot(y: f32, z: f32) -> f32 {
     let scale = y.abs().max(z.abs());
     if scale == 0. {
@@ -41,7 +41,7 @@ fn hypot(y: f32, z: f32) -> f32 {
     scale * x
 }
 
-// Somme de Kahan pour conserver les incréments inférieurs au pas du flottant.
+// Kahan summation retains increments smaller than the floating-point spacing.
 fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
     let delta = increment - *residual;
     let sum = *angle + delta;
@@ -49,9 +49,9 @@ fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
     *angle = sum;
 }
 
-// Transformation inverse des vitesses du corps en dérivées des angles ZYX.
-// La représentation devient singulière à la verticale, hors domaine de pilotage.
-// Renvoie aussi les composantes x et y de la verticale en repère corps.
+// Convert body rates to ZYX angle derivatives using the inverse transform.
+// This representation is singular at vertical, outside the flight envelope.
+// Also return the x and y components of the vertical in body coordinates.
 #[inline(always)]
 fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<([f32; 3], [f32; 2])> {
     let trig = |a: f32| {
@@ -83,7 +83,7 @@ impl EstimateurAttitude {
         Self::with_filter(angles, None, 2.)
     }
 
-    /// Poids fixe du gyro ou constante de temps en secondes si alpha est absent.
+    /// Fixed gyro weight or time constant in seconds if alpha is absent.
     pub fn with_filter(angles: [f32; 3], alpha: Option<f32>, tau: f32) -> Option<Self> {
         if !angles.iter().all(|v| v.is_finite())
             || alpha.is_some_and(|a| !(0.0..=1.).contains(&a))
@@ -103,8 +103,8 @@ impl EstimateurAttitude {
         self.angles
     }
 
-    /// Gyro filtré en rad/s, accélération en m/s², pas en secondes.
-    /// Une entrée invalide laisse les angles (rad) inchangés.
+    /// Filtered gyro in rad/s, acceleration in m/s², time step in seconds.
+    /// Invalid input leaves the angles (rad) unchanged.
     pub fn update(&mut self, gyro: [f32; 3], accel: [f32; 3], dt: f32) -> Option<[f32; 3]> {
         if dt <= 0. || !dt.is_finite() || !accel.iter().all(|v| v.is_finite()) {
             return None;
@@ -112,9 +112,9 @@ impl EstimateurAttitude {
         let gain = self.alpha.map_or_else(|| dt / (self.tau + dt), |a| 1. - a);
         self.propager(gyro, dt)?;
         let [x, y, z] = accel;
-        const G: f32 = 9.81; // GRAVITE_M_S2 de software/specs.py
+        const G: f32 = 9.81; // GRAVITE_M_S2 from software/specs.py
         let norm2 = x * x + y * y + z * z;
-        // Arrondi des composantes puis du carré au seuil de 0,5 g.
+        // Allow for rounding of the components and then the square at the 0.5 g threshold.
         let low = ((0.5 * G) * (0.5 * G)).next_down().next_down();
         if (low..=(1.5 * G) * (1.5 * G)).contains(&norm2) {
             let [r, t, _] = self.angles;
@@ -131,7 +131,7 @@ impl EstimateurAttitude {
     pub(crate) fn propager(&mut self, gyro: [f32; 3], dt: f32) -> Option<[f32; 2]> {
         let mut next = self.angles;
         let mut residual = self.residual;
-        // Point milieu pour tenir compte de la rotation des axes pendant le pas.
+        // Use the midpoint to account for axis rotation during the step.
         let (debut, _) = derivee(next, gyro)?;
         let (vitesse, haut) = derivee(
             core::array::from_fn(|i| next[i] + debut[i] * (dt * 0.5)),

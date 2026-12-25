@@ -57,8 +57,8 @@ fn compare_all_quadrants_with_host_math() {
             }
         }
     }
-    println!("Erreur angulaire maximale {worst:e} rad");
-    // Grille en simple précision face au témoin double, deux ulp à pi.
+    println!("Maximum angular error {worst:e} rad");
+    // Compare the single-precision grid with a double-precision reference, allowing two ULPs at pi.
     assert!(worst < 4.8e-7);
 }
 
@@ -108,7 +108,7 @@ fn thirty_minutes_at_400_hz() {
             worst = worst.max(error.min((std::f64::consts::TAU - error).abs()));
         }
     }
-    println!("Dérive maximale {worst:e} rad");
+    println!("Maximum drift {worst:e} rad");
     assert!(worst < 1e-4);
 }
 
@@ -126,13 +126,13 @@ fn gyro_filter_rejects_bad_samples_without_changing_history() {
 }
 
 #[test]
-fn rotation_oblique_trente_minutes() {
+fn thirty_minutes_of_rotation_about_a_tilted_axis() {
     let mut e = EstimateurAttitude::new([0.; 3]).unwrap();
     let norme = 1.000002_f64.sqrt();
     let mut pire = 0_f64;
     for i in 1..=720_000 {
         let a = e.update([0.001, -0.001, 1.], [0.; 3], 1. / 400.).unwrap();
-        // Référence indépendante par quaternion d'axe constant.
+        // Use a fixed-axis quaternion as an independent reference.
         let (s, w) = (norme * f64::from(i) / 800.).sin_cos();
         let z = s / norme;
         let (x, y) = (0.001 * z, -0.001 * z);

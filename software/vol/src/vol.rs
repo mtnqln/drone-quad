@@ -30,7 +30,7 @@ pub struct Mesures {
     pub gyro: [f32; 3],
     /// m/s²
     pub accel: [f32; 3],
-    /// Date en µs et régime mécanique en tr/min.
+    /// Timestamp in µs and mechanical speed in rpm.
     pub rpm: Option<(u64, f32)>,
     pub aide_demandee: bool,
 }
@@ -41,7 +41,7 @@ pub struct Sortie {
     pub gyro: [f32; 3],
     pub mode: Mode,
     pub assisted: bool,
-    /// Faux si la mesure de régime manque ou sort de la bande : le filtre de régime est sauté.
+    /// False if the RPM reading is missing or out of band and the RPM filter is skipped.
     pub regime_suivi: bool,
 }
 enum Restart {
@@ -76,8 +76,8 @@ fn delayed_timing(us: u32, scale: f32) -> (f32, f32) {
 }
 
 impl<const F: u32> Vol<F> {
-    // Moyenne du gyro sur une fenêtre entière, sans perdre les rotations intermédiaires.
-    // À 1 kHz, 500 Hz est le sous-multiple le plus proche de 400 Hz.
+    // Average the gyro over a full window while accounting for intermediate rotations.
+    // At 1 kHz, 500 Hz is the submultiple closest to 400 Hz.
     const N: u32 = if F == 400 {
         1
     } else if F == 1000 {
@@ -199,8 +199,8 @@ impl<const F: u32> Vol<F> {
         voltage_v: Option<f32>,
     ) -> Option<Sortie> {
         let periode = 1_000_000 / F.max(1) as u64;
-        // Un tour à 400 Hz de retard au plus. Une date identique
-        // signifie maintien à ordre zéro, jamais une nouvelle observation.
+        // Allow at most one cycle of delay at 400 Hz. A repeated timestamp
+        // means a zero-order hold and never counts as a new observation.
         let ecart = match self.capteurs.precedent {
             Some(t) => m.temps_us.checked_sub(t)?,
             None => periode,
@@ -270,7 +270,7 @@ impl<const F: u32> Vol<F> {
         };
         self.imu = Some((m.imu_us, m.gyro, m.accel));
         let mut radio = input.radio_valide();
-        // Trame plus vieille que possible, ou modifiée à date égale : traitée comme une perte radio.
+        // Treat a frame that is too old or changed at the same timestamp as radio loss.
         if let Some((age, axes)) = &mut self.radio_precedente {
             *age = age.saturating_add(ecart as i64);
             if let Some(r) = radio {
@@ -297,7 +297,7 @@ impl<const F: u32> Vol<F> {
             [dt_us, periode as u32],
         );
         let mut g = if valide { input.gyro } else { [0.; 3] };
-        // Sans régime exploitable, le vol continue avec le seul filtre fixe.
+        // Without usable RPM data, flight continues with only the fixed filter.
         let regime_suivi = self.bande.is_some()
             && self
                 .capteurs

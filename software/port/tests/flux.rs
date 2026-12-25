@@ -13,7 +13,7 @@ fn frame(k: u8, s: u32, d: &[u8]) -> Vec<u8> {
     trame(k, s, 100, d).unwrap().octets().to_vec()
 }
 #[test]
-fn exemples() {
+fn examples() {
     let mut p = Port::default();
     for k in 1..=3 {
         let b = frame(k, k.into(), if k == 1 { &DATA } else { &[] });
@@ -29,7 +29,7 @@ fn exemples() {
     assert!(p.reponse().is_none());
 }
 #[test]
-fn dommages() {
+fn damaged_frames() {
     let b = frame(1, 1, &DATA);
     for i in 0..b.len() {
         let mut p = Port::default();
@@ -49,7 +49,7 @@ fn dommages() {
     }
 }
 #[test]
-fn limites() {
+fn limits() {
     assert!(trame(1, 0, 1, &[0; 33]).is_none());
     for b in [
         frame(99, 1, &[0; 32]),
@@ -86,7 +86,7 @@ fn limites() {
     assert!(p.refus() >= 4);
 }
 #[test]
-fn bruit() {
+fn noise() {
     let mut p = Port::default();
     let mut x = 42u32;
     for t in 0..125000 {
@@ -104,7 +104,7 @@ fn bruit() {
     assert_eq!(p.derniere(), None);
 }
 #[test]
-fn vol() {
+fn flight() {
     let init = || {
         Vol::<8000>::initialiser(Profil {
             gaz_descente: 0.25,
@@ -167,7 +167,7 @@ fn vol() {
     }
 }
 #[test]
-fn silence_et_reprise() {
+fn silence_and_recovery() {
     let mut p = Port::default();
     send(&mut p, 0, &[0, 170, 170]);
     send(&mut p, 1, trame(1, 1, 65535, &DATA).unwrap().octets());
@@ -183,10 +183,10 @@ fn silence_et_reprise() {
     assert!(p.aide(420001).is_none());
 }
 #[test]
-fn redemarrage_de_l_ia() {
+fn ai_restart() {
     let mut p = Port::default();
     send(&mut p, 0, &frame(1, 5000, &DATA));
-    // Trop tôt : une ancienne séquence reste refusée, et un refus ne prolonge pas l'attente.
+    // Old sequence numbers are still rejected. Rejections do not extend the wait.
     for t in [500_000, 999_999] {
         send(&mut p, t, &frame(1, 0, &DATA));
         assert!(p.aide(t).is_none());
@@ -194,7 +194,7 @@ fn redemarrage_de_l_ia() {
     send(&mut p, 1_000_000, &frame(1, 0, &DATA));
     assert!(p.aide(1_000_000).is_some());
     assert_eq!(p.derniere(), Some(0));
-    // La même trame rejouée aussitôt est refusée.
+    // The port rejects an immediate replay of the same frame.
     let n = p.refus();
     send(&mut p, 1_000_001, &frame(1, 0, &DATA));
     assert_eq!(p.refus(), n + 1);
