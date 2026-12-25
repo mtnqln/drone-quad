@@ -55,8 +55,8 @@ fn indexed(m: &mut [u32; 4], x: u32) -> (u32, u32) {
 #[cfg(not(target_arch = "arm"))]
 fn indexed(m: &mut [u32; 4], x: u32) -> (u32, u32) {
     let mut b = [0; 16];
-    for (to, word) in b.chunks_exact_mut(4).zip(*m) {
-        to.copy_from_slice(&word.to_le_bytes());
+    for (to, word) in b.as_chunks_mut::<4>().0.iter_mut().zip(*m) {
+        *to = word.to_le_bytes();
     }
     let word = |b: &[u8; 16], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
     (b[0], b[5]) = (x as u8, x as u8);
@@ -65,8 +65,8 @@ fn indexed(m: &mut [u32; 4], x: u32) -> (u32, u32) {
     b[6..8].copy_from_slice(&(x as u16).to_le_bytes());
     let last = (word(&b, 12) ^ word(&b, 0).rotate_right(3)).wrapping_add(b[0].into());
     let last = last ^ i16::from_le_bytes([b[2], b[3]]) as i32 as u32;
-    for (to, from) in m.iter_mut().zip(b.chunks_exact(4)) {
-        *to = u32::from_le_bytes([from[0], from[1], from[2], from[3]]);
+    for (to, from) in m.iter_mut().zip(b.as_chunks::<4>().0) {
+        *to = u32::from_le_bytes(*from);
     }
     (last, 2)
 }

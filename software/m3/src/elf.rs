@@ -64,7 +64,7 @@ fn read(b: &[u8]) -> Option<Elf> {
         let symbols = slice(b, u32_at(b, s + 16)?, u32_at(b, s + 20)?)?;
         let names = table + u32_at(b, s + 24)? * size;
         let names = slice(b, u32_at(b, names + 16)?, u32_at(b, names + 20)?)?;
-        for symbol in symbols.chunks_exact(16) {
+        for symbol in symbols.as_chunks::<16>().0 {
             if symbol[12] & 15 != 2 || u16_at(symbol, 14)? == 0 {
                 continue;
             }

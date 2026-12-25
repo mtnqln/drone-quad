@@ -109,15 +109,15 @@ impl Machine {
     }
     pub fn write(&mut self, at: u32, words: &[u32]) -> Result<(), String> {
         let to = self.cpu.bytes(at, 4 * words.len() as u32, true)?;
-        for (to, x) in to.chunks_exact_mut(4).zip(words) {
-            to.copy_from_slice(&x.to_le_bytes());
+        for (to, x) in to.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *to = x.to_le_bytes();
         }
         Ok(())
     }
     pub fn read(&mut self, at: u32, count: u32) -> Result<Vec<u32>, String> {
         let from = self.cpu.bytes(at, 4 * count, false)?;
-        let word = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-        Ok(from.chunks_exact(4).map(word).collect())
+        let words = from.as_chunks::<4>().0;
+        Ok(words.iter().map(|&b| u32::from_le_bytes(b)).collect())
     }
     /// Also count this function alone, with what it calls.
     pub fn watch(&mut self, name: &str) -> Result<(), String> {

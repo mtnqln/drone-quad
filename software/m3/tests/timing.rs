@@ -155,7 +155,7 @@ fn flash_wait_states() {
     let load = bounds(&[0x4800, 0x4348, 0x4348, 0x4348]);
     let same = bounds(&[0x4348; 4]);
     assert_eq!(load.0 - same.0, 1 + 2);
-    assert!(load.1 - same.1 >= 1 + 4, "{load:?} {same:?}");
+    assert!(load.1 - same.1 > 4, "{load:?} {same:?}");
 }
 
 /// Data that the program can write is in RAM, wherever it is linked.
