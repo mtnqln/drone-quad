@@ -7,6 +7,13 @@ name = "controle"
 version = "0.1.0"
 
 [[package]]
+name = "diagnostic"
+version = "0.1.0"
+dependencies = [
+ "flight-log",
+]
+
+[[package]]
 name = "drivers"
 version = "0.1.0"
 dependencies = [
