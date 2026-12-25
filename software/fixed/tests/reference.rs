@@ -663,3 +663,17 @@ fn preempted_setpoint_is_either_old_or_complete() {
         assert!(m.into_iter().sum::<u16>() > 4800);
     }
 }
+
+#[test]
+fn split_accepts_new_acceleration_during_a_gyro_retry() {
+    let (mut fast, mut slow) = Kernel::split(&Settings { hz: 2000, ..Settings::default() });
+    let mut s = sample(1000);
+    for tick in 0..4 {
+        s.time_us = 1000 + tick * 500;
+        s.accel[0] += 1;
+        let (_, job) = fast.fast(&s, s.time_us, Some(pilot(100)));
+        let decision = slow.slow(job).unwrap();
+        assert_eq!(decision.output().mode, Mode::Pilot);
+        assert!(!fast.publish(decision));
+    }
+}

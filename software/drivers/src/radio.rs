@@ -178,6 +178,11 @@ impl Mapping {
         },
     };
 
+    /// Stick travel from the edge of the deadband to full stick, in µs.
+    pub const fn span(&self) -> u16 {
+        (HIGH - CENTRE).saturating_sub(self.deadband)
+    }
+
     fn used(&self) -> [usize; 6] {
         let [roll, pitch, yaw] = [self.roll, self.pitch, self.yaw].map(|a| a.channel);
         [roll, pitch, yaw, self.throttle, self.arm, self.assist]
@@ -231,11 +236,21 @@ enum Decoder {
     },
 }
 
+/// Validated stick travel in µs after clamping, sign and deadband.
+#[derive(Clone, Copy)]
+pub struct Sticks {
+    pub age_us: i64,
+    pub enabled: bool,
+    pub axes: [i16; 3],
+    /// 0..=1000 µs above minimum.
+    pub throttle: u16,
+}
+
 pub struct Radio {
     decoder: Decoder,
     mapping: Mapping,
     /// Date of the last good frame, its request and its assist switch.
-    last: Option<(u64, Request, bool)>,
+    last: Option<(u64, Sticks, bool)>,
     /// Valid switch-off seen in an out-of-range frame (e.g. after failsafe cleared `last`).
     switch_off: bool,
     link: Link,
@@ -324,40 +339,53 @@ impl Radio {
             self.link = Link::OutOfRange;
             return;
         }
-        let stick = |a: Axis, limit: f32| {
+        let stick = |a: Axis| {
             let v = channels[a.channel].clamp(LOW, HIGH);
-            let size = v.abs_diff(CENTRE).saturating_sub(m.deadband);
-            let x = f32::from(size) / f32::from(HIGH - CENTRE - m.deadband);
-            let x = m.feel.shape(x) * limit;
+            let size = v.abs_diff(CENTRE).saturating_sub(m.deadband) as i16;
             if (v < CENTRE) != a.reversed {
-                -x
+                -size
             } else {
-                x
+                size
             }
         };
-        let request = Request {
+        let sticks = Sticks {
             age_us: 0,
             enabled: channels[m.arm] >= m.switch_on,
-            axes: [
-                stick(m.roll, m.max_tilt),
-                stick(m.pitch, m.max_tilt),
-                stick(m.yaw, m.max_yaw_rate),
-            ],
-            throttle: f32::from(channels[m.throttle].clamp(LOW, HIGH) - LOW)
-                / f32::from(HIGH - LOW),
+            axes: [m.roll, m.pitch, m.yaw].map(stick),
+            throttle: channels[m.throttle].clamp(LOW, HIGH) - LOW,
         };
-        self.last = Some((now_us, request, channels[m.assist] >= m.switch_on));
+        self.last = Some((now_us, sticks, channels[m.assist] >= m.switch_on));
         self.switch_off = false;
         self.link = Link::Good;
     }
 
-    /// The last good request with its age, counted from the last byte of the frame.
-    /// The kernel decides when it is too old.
-    pub fn request(&self, now_us: u64) -> Option<Request> {
-        let (date, request, _) = self.last?;
-        Some(Request {
+    /// The kernel decides when the last good frame is too old.
+    pub fn sticks(&self, now_us: u64) -> Option<Sticks> {
+        let (date, sticks, _) = self.last?;
+        Some(Sticks {
             age_us: i64::try_from(now_us.checked_sub(date)?).ok()?,
-            ..request
+            ..sticks
+        })
+    }
+
+    pub fn request(&self, now_us: u64) -> Option<Request> {
+        let sticks = self.sticks(now_us)?;
+        let m = &self.mapping;
+        let limits = [m.max_tilt, m.max_tilt, m.max_yaw_rate];
+        Some(Request {
+            age_us: sticks.age_us,
+            enabled: sticks.enabled,
+            axes: core::array::from_fn(|i| {
+                let v = sticks.axes[i];
+                let x = f32::from(v.unsigned_abs()) / f32::from(m.span());
+                let y = m.feel.shape(x) * limits[i];
+                if v < 0 {
+                    -y
+                } else {
+                    y
+                }
+            }),
+            throttle: f32::from(sticks.throttle) / f32::from(HIGH - LOW),
         })
     }
 

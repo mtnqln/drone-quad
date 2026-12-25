@@ -10,6 +10,7 @@ pub(super) struct Setpoint {
     pub throttle: i32,
     bias: [i32; 3],
     mode: Mode,
+    flown: bool,
 }
 
 /// Immutable input to the lower priority. Never contains a correction.
@@ -59,6 +60,7 @@ impl Slow {
             .kernel
             .run(&job.sample, job.accel_us, job.radio, &mut plan);
         plan.mode = output.mode;
+        plan.flown = self.kernel.guard.flown;
         plan.bias = self.kernel.observer.unbias([0; 3]);
         Some(Decision {
             seq: job.seq,
@@ -107,6 +109,19 @@ impl Kernel {
 }
 
 impl Fast {
+    /// Board may hold a failed read only during established flight.
+    pub fn flying(&self) -> bool {
+        !self.stopped() && self.plan.flown
+    }
+
+    /// A valid idle loop is healthy too. A stalled worker cannot feed forever.
+    pub fn healthy(&self) -> bool {
+        !self.failed && self.plan.mode != Mode::Stop && self.previous.is_some_and(|s| {
+            s.gyro_valid && s.accel_valid && s.time_us.saturating_sub(self.accel_us) <= MAX_AGE
+                && self.published != 0 && s.time_us.saturating_sub(self.stamp) <= MAX_AGE
+        })
+    }
+
     fn stopped(&self) -> bool {
         self.failed
             || self.published < self.inhibit
