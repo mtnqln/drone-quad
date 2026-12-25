@@ -73,8 +73,8 @@ drag and size of the bias still reaches 5.8° at 0.01 rad/s.
 This includes a drag wrong by 50 %, long turns and an accelerometer bias of 0.1 m/s² (40 seeds per case at 400 Hz).
 Gusts, drag and bias are assumptions: these numbers compare kernels, they do not predict a real flight.
 
-Weak points of the kernel, not fixed, locked by the `known_limit_*` tests in [`tests/gust_flights.rs`](tests/gust_flights.rs):
-- **Descent without radio.** The throttle is fixed. From 5 m, the drone hits the ground at 7.1 m/s (grand) or 6.9 m/s (petit)
+The fixed profile reference is preserved by [`tests/gust_flights.rs`](tests/gust_flights.rs). [Soft descent](descent.md) is now the simulator default.
+- **Fixed reference without radio.** From 5 m, the drone hits the ground at 7.1 m/s (grand) or 6.9 m/s (petit)
   with a battery at 20 % and the motor curve, against 4.6 and 4.1 m/s. Setting the throttle with the real curve gives 5.9 and 5.5 m/s.
 
 A frozen assistant that holds a constant throttle made 20 (grand) and 3 (petit) of these 2000 flights fall to the ground.

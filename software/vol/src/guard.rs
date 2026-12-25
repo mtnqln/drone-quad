@@ -68,6 +68,7 @@ pub struct Guard {
     previous: Option<[f32; 3]>,
     repeats: u32,
     perte_us: u32,
+    pub(crate) descent: Option<crate::descent::Descent>,
     /// The pilot raised the throttle since arming: the drone may be in the air.
     flown: bool,
     /// Last assist throttle, and the time it was followed without a change.
@@ -92,6 +93,7 @@ impl Guard {
     fn inactive(&mut self, mode: Mode) -> Decision {
         *self = Self {
             mode,
+            descent: self.descent.as_ref().map(|_| Default::default()),
             ..Self::default()
         };
         Decision {
@@ -157,11 +159,20 @@ impl Guard {
                 return self.keep_gyro(Cut);
             }
             if self.mode == Descent {
-                self.perte_us += dt_us;
+                self.perte_us = self.perte_us.saturating_add(dt_us);
             }
-            if self.perte_us >= 3_000_000 {
-                return self.keep_gyro(Cut);
-            }
+            let throttle = match &mut self.descent {
+                Some(controller) => {
+                    let Some(value) =
+                        controller.step(input.accel, dt_us, self.perte_us, gaz_descente)
+                    else {
+                        return self.keep_gyro(Cut);
+                    };
+                    value
+                }
+                None if self.perte_us >= 3_000_000 => return self.keep_gyro(Cut),
+                None => gaz_descente,
+            };
 
             self.mode = Descent;
             return Decision {
@@ -171,10 +182,16 @@ impl Guard {
                     age_us: 0,
                     enabled: true,
                     axes: [0.; 3],
-                    throttle: gaz_descente,
+                    throttle,
                 }),
             };
         };
+        if let Some(state) = &mut self.descent {
+            if self.mode == Descent {
+                *state = Default::default();
+            }
+            state.full_stick = pilot.throttle >= 0.95;
+        }
         self.perte_us = 0;
         self.mode = Pilot;
         let raised = pilot.throttle > LOW_THROTTLE;

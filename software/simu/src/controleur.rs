@@ -89,11 +89,13 @@ pub fn bande_regime(p: &ParamsDrone, hz: u32) -> Option<[f32; 2]> {
 
 impl<const F: u32> Noyau<F> {
     pub fn new(p: &ParamsDrone, angles: V3) -> Option<Self> {
-        Self::avec_descente(
+        let mut kernel = Self::avec_descente(
             p,
             angles,
             if p.nom == "grand-drone" { 0.746 } else { 0.744 },
-        )
+        )?;
+        kernel.vol = kernel.vol.with_soft_descent();
+        Some(kernel)
     }
     pub fn with_battery(p: &ParamsDrone, angles: V3, limits: BatteryLimits) -> Option<Self> {
         let mut n = Self::new(p, angles)?;

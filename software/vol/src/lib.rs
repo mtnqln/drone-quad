@@ -8,11 +8,12 @@
 //! Sortie holds four normalized commands, the mode, the source and the estimates.
 //! A late tick can recover only from idle, after a new off/on switch cycle.
 //! Missing or out-of-band RPM skips the RPM filter and flight continues.
-//! An inconsistent radio frame counts as radio loss. Descend, then cut power after 3 s.
+//! An inconsistent radio frame counts as radio loss. The soft descent stops the motors on the ground, after 10 s at most.
 //! Cut power immediately if throttle has never exceeded 0.05 since arming.
 pub mod attitude;
 pub mod battery;
 pub mod cascade;
+mod descent;
 pub mod frames;
 pub mod guard;
 pub mod gyro;
