@@ -1,20 +1,78 @@
 //! Port of the vol/controleur.py simulation model with default GainsPID.
 //! Outputs are virtual thrust fractions. No hardware access.
 
-/// Motor order and signs from contrats.MOTEURS_QUAD_X in the FLU frame.
-pub fn mix(throttle: f32, [x, y, z]: [f32; 3]) -> Option<[f32; 4]> {
-    if !(0.0..=1.0).contains(&throttle) || ![x, y, z].iter().all(|v| v.is_finite()) {
+/// Maximum effective throttle when lifting a low throttle to keep tilt control.
+/// Below hover of both drones (petit ~0.263, min ~0.206; grand ~0.349, min ~0.273)
+/// so a normal correction at low throttle never causes a climb. Assumption.
+const LOW_THROTTLE_BOOST_CAP: f32 = 0.15;
+
+/// Finite-only min/max: avoids IEEE NaN checks on Cortex-M4F after inputs are validated.
+#[inline(always)]
+fn fmin(a: f32, b: f32) -> f32 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline(always)]
+fn fmax(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// Priority Quad-X mixer: roll and pitch first, then throttle, yaw last.
+/// Returns bounded motor commands in `[0, 1]` and whether any motor or axis hit a limit.
+fn mix_limited(throttle: f32, [mut x, mut y, z]: [f32; 3]) -> Option<([f32; 4], bool)> {
+    if !(0.0..=1.0).contains(&throttle) || !x.is_finite() || !y.is_finite() || !z.is_finite() {
         return None;
     }
-    let raw = [
-        throttle - x + y + z,
-        throttle - x - y - z,
-        throttle + x + y - z,
-        throttle + x - y + z,
-    ];
-    raw.iter()
-        .all(|v| v.is_finite())
-        .then(|| raw.map(|v| v.clamp(0., 1.)))
+    let rp_max = x.abs() + y.abs();
+    if !rp_max.is_finite() {
+        return None;
+    }
+    // 1. Roll and pitch first: keep tilt direction; cap upward shift at low throttle to prevent climb.
+    // Above the cap, a hard knock still gets what clamping each motor alone would give: the largest
+    // difference between two motors is then throttle + rp_max, for the same mean thrust.
+    let knocked = 0.5 * (throttle + rp_max);
+    let rp_cap = fmin(fmax(fmax(throttle, LOW_THROTTLE_BOOST_CAP), knocked), 0.5);
+    let rp_clipped = rp_max > rp_cap;
+    let rp_span = if rp_clipped {
+        let scale = rp_cap / rp_max;
+        x *= scale;
+        y *= scale;
+        rp_cap
+    } else {
+        rp_max
+    };
+    // 2. Throttle second: shift down from 1 or up from 0 (at most to rp_cap) to fit roll/pitch.
+    let t = fmin(fmax(throttle, rp_span), 1.0 - rp_span);
+    let b0 = t - x + y;
+    let b1 = t - x - y;
+    let b2 = t + x + y;
+    let b3 = t + x - y;
+    // 3. Yaw last: use only the remaining headroom without moving roll, pitch, or throttle.
+    let (z_eff, room) = if z >= 0.0 {
+        let room = fmin(fmin(1.0 - b0, b1), fmin(b2, 1.0 - b3));
+        (fmin(z, fmax(0.0, room)), room)
+    } else {
+        let room = fmin(fmin(b0, 1.0 - b1), fmin(1.0 - b2, b3));
+        (fmax(z, -fmax(0.0, room)), room)
+    };
+    let out = [b0 + z_eff, b1 - z_eff, b2 - z_eff, b3 + z_eff].map(|v| fmin(fmax(v, 0.0), 1.0));
+    let saturated =
+        rp_clipped || throttle <= rp_span || throttle >= 1.0 - rp_span || z.abs() >= room;
+    Some((out, saturated))
+}
+
+/// Motor order and signs from contrats.MOTEURS_QUAD_X in the FLU frame.
+/// Priority: roll and pitch first, then throttle, yaw last.
+pub fn mix(throttle: f32, effort: [f32; 3]) -> Option<[f32; 4]> {
+    mix_limited(throttle, effort).map(|(m, _)| m)
 }
 
 #[derive(Default)]
@@ -61,7 +119,7 @@ impl Cascade {
         dt: f32,
         hz: f32,
     ) -> Option<[f32; 4]> {
-        let mut i = self.integral;
+        let mut next_i = [0.; 3];
         let mut effort = [0.; 3];
         for axis in 0..3 {
             let (rate, kp, ki, kd) = if axis == 2 {
@@ -75,8 +133,8 @@ impl Cascade {
                 )
             };
             let error = rate - gyro[axis];
-            i[axis] = if throttle >= 0.08 {
-                (i[axis] + error * dt).clamp(-0.2, 0.2)
+            next_i[axis] = if throttle >= 0.08 {
+                (self.integral[axis] + error * dt).clamp(-0.2, 0.2)
             } else {
                 0.
             };
@@ -85,11 +143,23 @@ impl Cascade {
                 .map_or(0., |prev| (gyro[axis] - prev[axis]) * hz);
             // Limit the effect of vibration spikes without adding delay.
             // Simulation threshold checked by the test campaign and phase bench.
-            effort[axis] = kp * error + ki * i[axis] - (kd * derivative).clamp(-0.065, 0.065);
+            effort[axis] = kp * error + ki * next_i[axis] - (kd * derivative).clamp(-0.065, 0.065);
         }
-        let result = mix(throttle, effort)?;
+        let (result, saturated) = mix_limited(throttle, effort)?;
         self.previous = Some(gyro);
-        self.integral = i;
+        if throttle < 0.08 {
+            self.integral = [0.; 3];
+        } else if !saturated {
+            self.integral = next_i;
+        } else {
+            for (kept, next) in self.integral.iter_mut().zip(next_i) {
+                if next.abs() < kept.abs() {
+                    *kept = next;
+                } else if *kept * next < 0.0 {
+                    *kept = 0.0;
+                }
+            }
+        }
         Some(result)
     }
 }

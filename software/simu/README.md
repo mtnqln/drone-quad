@@ -92,7 +92,7 @@ the error reaches 15° (grand) and 12° (petit).
 
 `campagne`, `gusts`, and `study` accept `--jobs J` (or `--jobs=J`; default: all available CPU cores).
 Same seed produces bit-exact identical results for any `--jobs` value and matches the pre-change simulator
-(locked by `tests/jobs.rs`). Optimizations stay inside `software/simu/src/`: single-pass `Injecteur` with
+(locked by `tests/fingerprint.rs`). Optimizations stay inside `software/simu/src/`: single-pass `Injecteur` with
 flight-level fast path when no radio/IMU fault is scheduled, precomputed `inv_masse` / `drag_sur_masse` /
 `max_poussee` and explicit `effort` in `modele.rs`, countdown counters instead of runtime 64-bit divisions
 in `boucle.rs` and `campagne.rs`, fast rotor angle wrap, skipping `force_specifique()` on non-IMU steps,

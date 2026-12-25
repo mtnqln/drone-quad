@@ -1,100 +1,11 @@
-//! Determinism across thread counts (`--jobs`), bit-exact replay hashes, and CLI flag checks.
+//! Determinism across thread counts (`--jobs`) and CLI flag checks.
 use simu::{
-    campagne::{campaign, jouer, play_gusts, Resultat},
+    campagne::{campaign, jouer, play_gusts},
     effects::Gusts,
     params_generes::{GRAND_DRONE, PETIT_DRONE, TOUS},
     study::{worst_jobs, Case},
 };
 use std::process::Command;
-
-fn mix(h: &mut u64, v: u64) {
-    *h ^= v;
-    *h = h.wrapping_mul(0x1000_0000_01b3);
-}
-
-fn hash_results(rs: &[Resultat]) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for r in rs {
-        mix(&mut h, r.graine);
-        mix(&mut h, r.incident as u64);
-        mix(
-            &mut h,
-            r.echec.map_or(u64::MAX, |e| format!("{e:?}").len() as u64),
-        );
-        if let Ok(b) = r.bilan {
-            for x in b.fin.position {
-                mix(&mut h, x.to_bits());
-            }
-            for x in b.fin.vitesse {
-                mix(&mut h, x.to_bits());
-            }
-            for x in b.fin.q {
-                mix(&mut h, x.to_bits());
-            }
-            for x in b.fin.omega {
-                mix(&mut h, x.to_bits());
-            }
-            for x in b.fin.poussees {
-                mix(&mut h, x.to_bits());
-            }
-            mix(&mut h, b.fin.au_sol as u64);
-            mix(&mut h, b.mode as u64);
-            mix(&mut h, b.descente_us.unwrap_or(u64::MAX));
-            mix(&mut h, b.coupure_us.unwrap_or(u64::MAX));
-            mix(&mut h, b.arret_us.unwrap_or(u64::MAX));
-            mix(&mut h, b.inclinaison_max.to_bits());
-            mix(&mut h, b.erreur_angle_max.to_bits());
-            mix(&mut h, b.agitation.to_bits());
-            mix(&mut h, b.ecart_moteurs.to_bits());
-            mix(&mut h, b.saturation.to_bits());
-            mix(&mut h, b.saturated_s.to_bits());
-            mix(&mut h, b.altitude_max.to_bits());
-            mix(&mut h, b.montee_sans_radio.to_bits());
-            mix(&mut h, b.impact.map_or(u64::MAX, f64::to_bits));
-            mix(&mut h, b.aide_suivie as u64);
-            mix(&mut h, b.moteurs_apres_arret as u64);
-            mix(&mut h, b.commande_invalide as u64);
-        }
-    }
-    h
-}
-
-/// Exact fingerprints captured on the unmodified simulator before issue 184 changes.
-#[test]
-fn baseline_bit_exact_hashes() {
-    let expected = [
-        (
-            &GRAND_DRONE,
-            400,
-            0x9f36_3158_0b25_aeb6u64,
-            0xb523_f61a_9abf_47e3u64,
-        ),
-        (
-            &GRAND_DRONE,
-            8000,
-            0x5461_8dd1_2c04_c3a1u64,
-            0xfe1d_a7ad_15da_3f08u64,
-        ),
-        (
-            &PETIT_DRONE,
-            400,
-            0x474c_60e7_cc75_39e9u64,
-            0xf118_92ea_e6ef_3748u64,
-        ),
-        (
-            &PETIT_DRONE,
-            8000,
-            0xf45f_12df_37ff_2056u64,
-            0xfc50_1ebe_1a5a_dd68u64,
-        ),
-    ];
-    for (drone, hz, h_camp, h_gusts) in expected {
-        let rc = campaign(drone, hz, 1, 64, 1, jouer);
-        let rg = campaign(drone, hz, 1, 64, 1, play_gusts);
-        assert_eq!(hash_results(&rc), h_camp, "{} {hz} Hz campagne", drone.nom);
-        assert_eq!(hash_results(&rg), h_gusts, "{} {hz} Hz gusts", drone.nom);
-    }
-}
 
 #[test]
 fn identical_across_thread_counts() {
