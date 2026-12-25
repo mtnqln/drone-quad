@@ -72,6 +72,12 @@ Each value has the form `{valeur, unite, statut, source, note}`:
 | `hypothese` | assumed, not confirmed | no, confirm first |
 | `a_definir` | unknown, `valeur: null` | no |
 
+## Generic code, one folder per product
+The repository stays generic, so that a new board, motor or drone is easy to add.
+- Everything true only for one real product (board, motor, charger, drone) goes in a subfolder or a file with the name of the product, for example `software/boards/ares-crossfire/`.
+- Generic code never names a product. It takes the values as settings.
+- Adding a product must not change the generic code. If it does, make the difference a setting.
+
 ## Writing rules
 1. Write only in your part's folder and in ITS interface file, never in anyone else's.
 2. Never invent a missing value. Leave it as `a_definir`, or `hypothese` with its source.
