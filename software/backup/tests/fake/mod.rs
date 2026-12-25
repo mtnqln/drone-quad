@@ -35,6 +35,8 @@ pub struct RomBoard {
     pub flash: Vec<u8>,
     pub id: u16,
     pub kbytes: u16,
+    /// Wrong size given at the first reading only.
+    pub first_kbytes: Option<u16>,
     pub options: [u8; 16],
     pub protected: bool,
     pub normal_mode: bool,
@@ -71,6 +73,7 @@ impl RomBoard {
             flash: firmware(kbytes),
             id,
             kbytes,
+            first_kbytes: None,
             options,
             protected: false,
             normal_mode: false,
@@ -152,6 +155,11 @@ impl RomBoard {
             State::Length(address) if p.len() == 2 => {
                 self.pending.clear();
                 self.state = State::Command;
+                if let Some(size) = self.first_kbytes.take_if(|_| address == 0x1FFF_F7E0) {
+                    self.reply(&[0x79]);
+                    self.reply(&size.to_le_bytes());
+                    return;
+                }
                 match self.memory(address, usize::from(p[0]) + 1) {
                     Some(data) if p[0] == !p[1] => {
                         self.reply(&[0x79]);

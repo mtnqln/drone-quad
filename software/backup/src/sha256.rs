@@ -24,10 +24,10 @@ pub fn hex(data: &[u8]) -> String {
     let end = message.len() - 8;
     message[end..].copy_from_slice(&(data.len() as u64 * 8).to_be_bytes());
 
-    for block in message.chunks_exact(64) {
+    for block in message.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (w, b) in w.iter_mut().zip(block.chunks_exact(4)) {
-            *w = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        for (w, b) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+            *w = u32::from_be_bytes(*b);
         }
         for t in 16..64 {
             let (a, b) = (w[t - 15], w[t - 2]);

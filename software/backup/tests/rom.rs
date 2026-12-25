@@ -129,6 +129,14 @@ fn a_flash_shorter_than_announced_is_refused() {
     refused(board, "short", "refused the step 'address'");
 }
 
+/// Two equal readings of half the flash must not pass for a full copy.
+#[test]
+fn a_size_read_wrong_once_is_refused() {
+    let mut board = RomBoard::new(0x410, 128);
+    board.first_kbytes = Some(64);
+    refused(board, "half", "two different identities");
+}
+
 #[test]
 fn a_board_in_normal_mode_is_explained() {
     let mut board = RomBoard::new(0x410, 128);
