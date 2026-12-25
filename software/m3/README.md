@@ -23,7 +23,12 @@ Run it without arguments for all options.
 file is one call. Memory stays between calls. Keep the function reachable from the entry, as in [`probe/tick.rs`](probe/tick.rs).
 From Rust, `Machine` in [`src/lib.rs`](src/lib.rs) loads, prepares memory, calls and reads the result.
 
-## Present tick
+## Integer kernel
+
+`software/fixed` takes 21,438 cycles at most over simulated flights and random inputs, so it fits 2 kHz (36,000) before
+interrupts and board work. See [HOTSPOTS.md](HOTSPOTS.md) for all counts, the costly parts and the split in a fast and a slow part.
+
+## Present float tick
 
 `vol/tools/tick.rs` (float kernel, 8 kHz version), 8000 random inputs with the motors on, large drone, seed 1:
 
@@ -43,7 +48,10 @@ in software float additions and products. Stack: 904 bytes. The inputs are rando
   optimisation levels. The present tick gives the same bits as the PC kernel over 32,000 ticks. Every kind of instruction it uses is in the proof.
 - An unknown instruction, a bad address, a write to flash or a stack too large stops with the place.
 - `tests/timing.rs` compares the cycles with the examples of the Arm manual, computed by hand.
-- Without the target installed, as on GitHub, the proof uses the two saved programs `tests/proof-*` and the tick test is skipped.
+- The integer kernel also gives the same bits as on the PC, in simulated flights and on random inputs.
+- Without the target installed, as on GitHub, the proof uses the two saved programs `tests/proof-*`. The tests that need the
+  target print `SKIPPED` with their name, although Cargo counts them as passed. To run them, install the target in the Rust
+  folder of the project: `rustup target add thumbv7m-none-eabi --toolchain 1.98.1`, then `cargo test --release -p m3`.
   After a change of `probe/proof.rs`, copy them again from the output of `build.sh`.
 
 ## Rules for the bounds
