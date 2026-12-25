@@ -25,10 +25,12 @@ fn replay<const F: u32>(
     n: u64,
     mut input: impl FnMut(u64, &mut Sample, &mut Option<Command>),
 ) -> Output {
-    let mut fixed = Kernel::new(&Settings {
+    let cfg = Settings {
         hz: F,
         ..Default::default()
-    });
+    };
+    let mut fixed = Kernel::new(&cfg);
+    let (mut fast, mut slow) = Kernel::split(&cfg);
     let mut reference = Vol::<F>::initialiser(Profil {
         gaz_descente: 0.22,
         angles: [0.; 3],
@@ -46,6 +48,17 @@ fn replay<const F: u32>(
         let mut c = Some(pilot(if i == 0 { 100 } else { 900 }));
         input(i, &mut m, &mut c);
         let out = fixed.step(&m, c);
+        // A nonzero correction must never reach the decision path.
+        fast.set_rate_correction([i32::MAX, i32::MIN, 900000]);
+        let (motors, job) = fast.fast(&m, m.imu_us, c);
+        let decision = slow.slow(job).unwrap();
+        let d = decision.output();
+        assert_eq!(
+            (d.mode, d.armed, d.reason, d.level, d.fault, d.motors),
+            (out.mode, out.armed, out.reason, out.level, out.fault, out.motors)
+        );
+        assert_eq!(fast.publish(decision), !out.armed);
+        assert!(motors.iter().all(|&x| x <= 2000));
         let f = reference.pas_battery(
             Mesures {
                 temps_us: m.time_us,
@@ -435,4 +448,218 @@ fn invalid_profiles_and_clock_wrap_stop() {
     assert!(k.step(&sample(u64::MAX), Some(pilot(0))).armed);
     assert_eq!(k.step(&sample(0), Some(pilot(0))).mode, Mode::Stop);
     assert_eq!(k.step(&sample(1000), Some(pilot(0))).mode, Mode::Stop);
+}
+
+#[test]
+fn raw_counts_round_once_and_reject_unrepresentable_rates() {
+    for x in i16::MIN..=i16::MAX {
+        let mut s = sample(10);
+        s.gyro = [x, 0, 1];
+        s.accel = [0, x, -1];
+        s.accel_valid = x != 0;
+        let scaled = s.scale_raw();
+        let g = (f64::from(x) * 1024. / 939.7).round();
+        let a = (f64::from(x) * 200. / 208.8).round();
+        assert_eq!(scaled.gyro, [g as i16, 0, 1]);
+        assert_eq!(scaled.gyro_valid, (-32768.0..=32767.0).contains(&g));
+        assert_eq!(scaled.accel, [0, a as i16, -1]);
+        assert_eq!(scaled.accel_valid, x != 0);
+    }
+    let mut invalid = sample(0);
+    invalid.gyro_valid = false;
+    assert!(!invalid.scale_raw().gyro_valid);
+}
+
+fn tick(fast: &mut Fast, t: u64) -> ([u16; 4], Job) {
+    fast.fast(&sample(t), t, Some(pilot(if t == 0 { 0 } else { 900 })))
+}
+
+fn flying() -> (Fast, Slow) {
+    let (mut fast, mut slow) = Kernel::split(&Settings {
+        hz: 2000,
+        ..Default::default()
+    });
+    for i in 0..4 {
+        let (m, j) = tick(&mut fast, i * 500);
+        if i >= 2 {
+            assert_ne!(m, [0; 4]);
+        }
+        assert!(!fast.publish(slow.slow(j).unwrap()));
+    }
+    (fast, slow)
+}
+
+#[test]
+fn preempt_before_or_after_slow_and_duplicate_work() {
+    // All processing between taking the job and publishing is private.
+    for delay in 0..=6 {
+        for computed in [false, true] {
+            let (mut f, mut s) = flying();
+            let (_, job) = tick(&mut f, 2000);
+            let pending = computed.then(|| s.slow(job).unwrap());
+            for i in 1..=delay {
+                let (m, _) = tick(&mut f, 2000 + i * 500);
+                assert_eq!(m == [0; 4], i >= 5);
+            }
+            let d = pending.unwrap_or_else(|| s.slow(job).unwrap());
+            assert!(s.slow(job).is_none());
+            assert_eq!(d.sequence(), 5);
+            assert_eq!(f.publish(d), delay >= 5);
+            assert_eq!(tick(&mut f, 2500 + delay * 500).0 == [0; 4], delay >= 5);
+        }
+    }
+}
+
+#[test]
+fn lost_or_reordered_decisions_and_stopped_slow_fail_closed() {
+    let (mut f, mut s) = flying();
+    let (_, a) = tick(&mut f, 2000);
+    let (_, b) = tick(&mut f, 2500);
+    let first = s.slow(a).unwrap();
+    let second = s.slow(b).unwrap();
+    assert!(f.publish(second));
+    assert!(f.publish(first));
+    assert_eq!(tick(&mut f, 3000).0, [0; 4]);
+    let (mut f, _) = flying();
+    for i in 1..=30 {
+        assert_eq!(tick(&mut f, 1500 + i * 500).0 == [0; 4], i > 5);
+    }
+}
+
+#[test]
+fn immediate_inhibit_cannot_be_undone_by_an_old_publication() {
+    for case in 0..6 {
+        let (mut f, mut s) = flying();
+        let (_, old) = tick(&mut f, 2000);
+        let mut m = sample(2500);
+        let mut c = pilot(900);
+        match case {
+            0 => c.enabled = false,
+            1 => m.gyro_valid = false,
+            2 => m.accel_valid = false,
+            3 => m.imu_us = 2501,
+            4 => m.imu_us = 2000,
+            _ => m.time_us = 2499,
+        }
+        let (motors, _) = f.fast(&m, 2500, Some(c));
+        assert_eq!(motors, [0; 4]);
+        assert!(f.publish(s.slow(old).unwrap()));
+        assert_eq!(tick(&mut f, 3000).0, [0; 4]);
+    }
+}
+
+#[test]
+fn held_acceleration_expires_and_correction_is_bounded_for_one_tick() {
+    let (mut f, _) = flying();
+    let (mut g, _) = flying();
+    let (mut zero, _) = flying();
+    f.set_rate_correction([i32::MAX, i32::MIN, 0]);
+    g.set_rate_correction([300000, -300000, 0]);
+    let m = tick(&mut f, 2000).0;
+    assert_eq!(m, tick(&mut g, 2000).0);
+    assert_ne!(m, tick(&mut zero, 2000).0);
+    g.set_rate_correction([0; 3]);
+    assert_eq!(tick(&mut f, 2500).0, tick(&mut g, 2500).0);
+    let (mut f, mut s) = flying();
+    for t in (2000..=4500).step_by(500) {
+        let (m, j) = f.fast(&sample(t), 1500, Some(pilot(900)));
+        assert_eq!(m == [0; 4], t > 4000);
+        assert_eq!(f.publish(s.slow(j).unwrap()), t > 4000);
+    }
+}
+
+#[test]
+fn stop_at_publication_even_if_preempted_or_caught_up() {
+    for delay in 0..=4 {
+        let (mut f, mut s) = flying();
+        let mut jobs = Vec::new();
+        // 100 identical readings reach the 50 ms frozen gyro threshold.
+        for i in 0..99 {
+            let time = 2000 + i * 500;
+            let mut m = sample(time);
+            m.gyro = [20; 3];
+            let (motors, j) = f.fast(&m, time, Some(pilot(900)));
+            assert_ne!(motors, [0; 4]);
+            assert!(!f.publish(s.slow(j).unwrap()));
+        }
+        for i in 0..=delay {
+            let time = 51500 + i * 500;
+            let mut m = sample(time);
+            m.gyro = [20; 3];
+            jobs.push(f.fast(&m, time, Some(pilot(900))).1);
+        }
+        for job in jobs {
+            let d = s.slow(job).unwrap();
+            assert_eq!(d.output().mode, Mode::Stop);
+            assert!(f.publish(d));
+        }
+        assert_eq!(tick(&mut f, 52000 + delay * 500).0, [0; 4]);
+    }
+}
+
+#[test]
+fn split_cannot_fly_past_a_rail_fault_or_a_lost_job() {
+    let (mut f, mut s) = flying();
+    let mut m = sample(2000);
+    m.accel[1] = i16::MIN;
+    let (motors, job) = f.fast(&m, 2000, Some(pilot(900)));
+    // During flight a rail may be a transient impact. Keep the 50 ms rule.
+    assert_ne!(motors, [0; 4]);
+    assert!(!f.publish(s.slow(job).unwrap()));
+    let _ = tick(&mut f, 2500);
+    let d = s.slow(tick(&mut f, 3000).1).unwrap();
+    assert_eq!(d.output().mode, Mode::Stop);
+    assert!(f.publish(d));
+    assert_eq!(tick(&mut f, 3500).0, [0; 4]);
+}
+
+#[test]
+fn rejected_radio_frame_cannot_force_a_midair_disarm() {
+    for age in [-1, 2000, 500001] {
+        let (mut f, mut s) = flying();
+        let radio = Command {
+            age_us: age,
+            enabled: false,
+            ..pilot(0)
+        };
+        let (motors, j) = f.fast(&sample(2000), 2000, Some(radio));
+        let d = s.slow(j).unwrap();
+        assert_eq!(d.output().mode, Mode::Descent);
+        assert_ne!(motors, [0; 4]);
+        assert!(!f.publish(d));
+    }
+}
+
+#[test]
+fn current_gyro_changes_motors_before_publication() {
+    let (mut f, mut s) = flying();
+    let (mut other, _) = flying();
+    let mut m = sample(2000);
+    m.gyro = [28000, -28000, 0];
+    let (motors, j) = f.fast(&m, 2000, Some(pilot(900)));
+    assert_ne!(motors, tick(&mut other, 2000).0);
+    assert!(motors.into_iter().all(|v| v <= 2000));
+    assert!(!f.publish(s.slow(j).unwrap()));
+}
+
+#[test]
+fn preempted_setpoint_is_either_old_or_complete() {
+    for delay in 0..=4 {
+        let (mut f, mut s) = flying();
+        let (mut old, _) = flying();
+        let mut c = pilot(1450);
+        c.axes = [-340, 200, 600];
+        let (m, j) = f.fast(&sample(2000), 2000, Some(c));
+        assert_eq!(m, tick(&mut old, 2000).0);
+        let d = s.slow(j).unwrap();
+        for i in 1..=delay {
+            let time = 2000 + 500 * i;
+            assert_eq!(tick(&mut f, time).0, tick(&mut old, time).0);
+        }
+        assert!(!f.publish(d));
+        let time = 2500 + 500 * delay;
+        let m = tick(&mut f, time).0;
+        assert_ne!(m, tick(&mut old, time).0);
+        assert!(m.into_iter().sum::<u16>() > 4800);
+    }
 }

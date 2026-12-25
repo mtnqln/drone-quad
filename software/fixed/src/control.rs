@@ -27,16 +27,18 @@ impl Filter {
         // Each product < 2^61, all sums after shifting fit i64.
         let [b, c, d, a] = self.coeff;
         let mul = |k: i32, x: i32| (i64::from(k) * i64::from(x) + (1 << 28)) >> 29;
-        let bound = |v: i64| v.clamp(-127 << 23, 127 << 23) as i32;
+        let bound = |v: i32| v.clamp(-127 << 23, 127 << 23);
         core::array::from_fn(|i| {
             let x = i32::from(raw[i]) << 13;
             let [z1, z2, low] = self.state[i];
-            let bx = mul(b, x);
-            let y = bound(bx + i64::from(z1));
-            let next = bound(i64::from(low) + mul(a, y - low));
+            // b,d,a in [0,1]. bx ± state fits ±159 Q23, next stays
+            // between low and y. Only |c| can exceed one.
+            let bx = mul(b, x) as i32;
+            let y = bound(bx + z1);
+            let next = low + mul(a, y - low) as i32;
             self.state[i] = [
-                bound(mul(c, x - y) + i64::from(z2)),
-                bound(bx - mul(d, y)),
+                (mul(c, x - y) + i64::from(z2)).clamp(-127 << 23, 127 << 23) as i32,
+                bound(bx - mul(d, y) as i32),
                 next,
             ];
             ((i64::from(next) * 1_000_000 + (1 << 22)) >> 23) as i32
@@ -56,37 +58,60 @@ pub(crate) struct Drive {
     pub motors: [u16; 4],
 }
 
+// dt in 125..=5000. Split at 1000 with like-signed remainders.
+// |e| <= 133e6, so both products and the sum fit i32.
+fn integrate(e: i32, dt: u32) -> i32 {
+    if dt == 500 {
+        return e / 2000;
+    }
+    if dt == 250 {
+        return e / 4000;
+    }
+    let us = dt as i32;
+    ((e / 1000) * us + (e % 1000) * us / 1000) / 1000
+}
+
+fn derivative(diff: i32, dt: u32) -> i32 {
+    // At 5000 us even 108334 already saturates.
+    (diff.clamp(-108334, 108334) * 3000 / dt.max(1) as i32).clamp(-65000, 65000)
+}
+
+// Long division with two base-64 digits. |x| < 16.1e6, cap <= 500000.
+// Product < 2^43, remainder < span < 2^25, quotient <= cap.
+fn scale(x: i32, cap: i32, span: i32) -> i32 {
+    let n = u64::from(x.unsigned_abs()) * cap as u64;
+    let d = (span as u32).max(1);
+    let hi = (n >> 12) as u32;
+    let mid = (hi % d) * 64 + ((n as u32 >> 6) & 63);
+    let lo = (mid % d) * 64 + (n as u32 & 63);
+    x.signum() * ((hi / d) * 4096 + (mid / d) * 64 + lo / d) as i32
+}
+
+pub(crate) fn rates(target: [i32; 3], tilt: [i32; 3]) -> [i32; 3] {
+    // |tilt| <= 128 rad after saturation.
+    let axis = |i: usize| ((target[i] - tilt[i]) * 9 / 2).clamp(-4_000_000, 4_000_000);
+    [axis(0), axis(1), target[2]]
+}
+
 impl Controller {
-    pub fn step(
-        &mut self,
-        target: [i32; 3],
-        tilt: [i32; 3],
-        gyro: [i32; 3],
-        throttle: i32,
-        dt: u32,
-    ) -> Drive {
-        // |tilt| <= 128 rad after saturation, |gyro| < 128 rad/s.
-        // Rate error < 133e6. D numerator < 768e9. Effort < 34e6.
+    pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
+        // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
+        // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
         let mut next = [0; 3];
         let mut error = [0; 3];
         let effort = core::array::from_fn(|i| {
-            let rate = if i == 2 {
-                target[i]
-            } else {
-                ((target[i] - tilt[i]) * 9 / 2).clamp(-4_000_000, 4_000_000)
-            };
+            let rate = rates[i];
             let e = rate - gyro[i];
             error[i] = e;
             if throttle >= 80_000 {
-                next[i] = (self.integral[i] + (i64::from(e) * i64::from(dt) / 1_000_000) as i32)
-                    .clamp(-200_000, 200_000);
+                next[i] = (self.integral[i] + integrate(e, dt)).clamp(-200_000, 200_000);
             }
             if i == 2 {
                 e / 4 + next[i] / 20
             } else {
                 let diff = self.previous.map_or(0, |p| gyro[i] - p[i]);
-                let d = (i64::from(diff) * 3000 / i64::from(dt.max(1))).clamp(-65000, 65000);
-                e * 3 / 25 + next[i] / 25 - d as i32
+                let d = derivative(diff, dt);
+                e * 3 / 25 + next[i] / 25 - d
             }
         });
         self.previous = Some(gyro);
@@ -111,7 +136,7 @@ fn mix(t: i32, [mut x, mut y, z]: [i32; 3]) -> ([i32; 3], [u16; 4], bool) {
     let span = x.abs() + y.abs();
     let cap = t.max(150_000).max((t + span) / 2).min(500_000);
     if span > cap {
-        x = (i64::from(x) * i64::from(cap) / i64::from(span)) as i32;
+        x = scale(x, cap, span);
         y = y.signum() * (cap - x.abs());
     }
     let width = span.min(cap);
@@ -130,4 +155,88 @@ fn mix(t: i32, [mut x, mut y, z]: [i32; 3]) -> ([i32; 3], [u16; 4], bool) {
         [a + yaw, b - yaw, c - yaw, d + yaw].map(|m| ((m + 250) / 500) as u16),
         limited,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_extremes_match_wide_saturation() {
+        for hz in [400, 500, 1000, 2000, 4000, 8000] {
+            for raw in [i16::MIN, -1, 0, 1, i16::MAX] {
+                for bits in 0..8 {
+                    let mut f = Filter::new(hz).unwrap();
+                    let [b, c, d, a] = f.coeff;
+                    let limit = 127_i64 << 23;
+                    let [z1, z2, low] = core::array::from_fn(|i| {
+                        if bits & (1usize << i) == 0 {
+                            -limit
+                        } else {
+                            limit
+                        }
+                    });
+                    f.state[0] = [z1 as i32, z2 as i32, low as i32];
+                    let mul = |k: i32, v: i64| (i64::from(k) * v + (1 << 28)) >> 29;
+                    let x = i64::from(raw) << 13;
+                    let y = (mul(b, x) + z1).clamp(-limit, limit);
+                    let wide = [
+                        mul(c, x - y) + z2,
+                        mul(b, x) - mul(d, y),
+                        low + mul(a, y - low),
+                    ];
+                    f.step([raw; 3]);
+                    assert_eq!(f.state[0], wide.map(|v| v.clamp(-limit, limit) as i32));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fast_math_matches_wide_division() {
+        let compare = |e: i32, dt: u32, x: i32, y: i32, cap: i32| {
+            assert_eq!(
+                integrate(e, dt),
+                (i64::from(e) * i64::from(dt) / 1_000_000) as i32
+            );
+            assert_eq!(
+                derivative(e, dt),
+                (i64::from(e) * 3000 / i64::from(dt)).clamp(-65000, 65000) as i32
+            );
+            let span = x.abs() + y;
+            if span > cap {
+                assert_eq!(
+                    scale(x, cap, span),
+                    (i64::from(x) * i64::from(cap) / i64::from(span)) as i32
+                );
+            }
+        };
+        for dt in [125, 250, 500, 1000, 2000, 2500, 4999, 5000] {
+            for e in [
+                -133000000, -108334, -108333, -1, 0, 1, 108333, 108334, 133000000,
+            ] {
+                for x in [-16100000, -500001, -1, 0, 1, 500001, 16100000] {
+                    for y in [0, 500000, 16100000] {
+                        compare(e, dt, x, y, 500000);
+                    }
+                }
+            }
+        }
+        let mut seed = 210_u32;
+        let mut rand = |n| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % n) as i32
+        };
+        for _ in 0..10_000_000 {
+            compare(
+                rand(266000001) - 133000000,
+                rand(4876) as u32 + 125,
+                rand(32200001) - 16100000,
+                rand(16100001),
+                rand(350001) + 150000,
+            );
+        }
+    }
 }

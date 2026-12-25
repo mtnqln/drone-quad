@@ -7,6 +7,7 @@ fn mark() {
     black_box(());
 }
 
+#[cfg(not(split))]
 #[no_mangle]
 pub fn start() -> ! {
     #[cfg(reference)]
@@ -153,5 +154,80 @@ pub fn start() -> ! {
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {
         core::hint::spin_loop()
+    }
+}
+
+#[cfg(split)]
+#[no_mangle]
+pub fn start() -> ! {
+    use fixed::*;
+    let hz = if cfg!(four) { 4000 } else { 2000 };
+    let (mut fast, mut slow) = Kernel::split(&black_box(Settings {
+        hz,
+        ..Default::default()
+    }));
+    let p = 1_000_000 / hz;
+    let mut accel_us = 0;
+    for i in 1..=650000 / p {
+        let t = i * p;
+        let time = u64::from(t + u32::from(t >= 10000) + if t == 650000 { 2500 } else { 0 });
+        if i == 1 || t % 2000 == 0 {
+            accel_us = time;
+        }
+        let m = black_box(Sample {
+            time_us: time,
+            imu_us: time,
+            gyro: if t == 10000 {
+                [28000, -28000, 1]
+            } else {
+                [(i % 7) as i16, -27, 35]
+            },
+            accel: [
+                4,
+                -2,
+                if accel_us <= 300000 {
+                    2048
+                } else {
+                    1670 + (accel_us % 3) as i16
+                },
+            ],
+            gyro_valid: true,
+            accel_valid: true,
+            battery_mv: Some(11700),
+        });
+        let c = black_box((t <= 300000).then_some(Command {
+            age_us: 0,
+            enabled: true,
+            axes: [50, -100, 200],
+            throttle: if i == 1 { 0 } else { 850 },
+        }));
+        let trace = matches!(t, 10000 | 299000 | 300000 | 599000 | 600000 | 650000);
+        if trace {
+            mark();
+        }
+        fast.set_rate_correction(black_box([0; 3]));
+        let (motors, job) = fast.fast(&m.scale_raw(), black_box(accel_us), c);
+        black_box(motors);
+        if trace {
+            mark();
+            mark();
+        }
+        let Some(d) = slow.slow(black_box(job)) else {
+            loop {
+                core::hint::spin_loop()
+            }
+        };
+        let stop = fast.publish(black_box(d));
+        if trace {
+            mark();
+        }
+        if stop && t < 650000 {
+            loop {
+                core::hint::spin_loop()
+            }
+        }
+    }
+    loop {
+        mark()
     }
 }

@@ -5,12 +5,15 @@ mod control;
 mod observer;
 mod power;
 mod safety;
+mod split;
 use control::{Controller, Filter};
 use observer::Observer;
 use power::{Battery, Descent};
 pub use power::{Fault, Level};
 pub use safety::CutReason;
 use safety::Safety;
+use split::Setpoint;
+pub use split::{Decision, Fast, Job, Slow};
 
 #[derive(Clone, Copy)]
 pub struct Settings {
@@ -46,6 +49,24 @@ pub struct Sample {
     pub battery_mv: Option<u16>,
 }
 
+impl Sample {
+    /// Convert FLU counts once, before either kernel. Round to nearest.
+    /// Q30 product < 2^46. For either odd denominator d the closest
+    /// half is >= 1/(2d) away, more than the Q30 error (32768/2^31).
+    pub fn scale_raw(mut self) -> Self {
+        const GYRO: i64 = ((10240 << 30) + 9397 / 2) / 9397;
+        const ACCEL: i64 = ((250 << 30) + 261 / 2) / 261;
+        let scale = |x: i16, k: i64| ((i64::from(x) * k + (1 << 29)) >> 30) as i32;
+        self.gyro = self.gyro.map(|x| {
+            let v = scale(x, GYRO);
+            self.gyro_valid &= i16::try_from(v).is_ok();
+            v.clamp(-32768, 32767) as i16
+        });
+        self.accel = self.accel.map(|x| scale(x, ACCEL) as i16);
+        self
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Command {
     pub age_us: i64,
@@ -66,6 +87,7 @@ pub enum Mode {
     Stop,
 }
 
+#[derive(Clone, Copy)]
 pub struct Output {
     /// Quad X M1..M4, 0..=2000. Zero is stopped.
     pub motors: [u16; 4],
@@ -239,8 +261,18 @@ impl Kernel {
     }
 
     pub fn step(&mut self, s: &Sample, radio: Option<Command>) -> Output {
+        self.run(s, s.imu_us, radio, &mut Setpoint::default())
+    }
+
+    fn run(
+        &mut self,
+        s: &Sample,
+        accel_us: u64,
+        radio: Option<Command>,
+        plan: &mut Setpoint,
+    ) -> Output {
         if !self.failed {
-            if let Some(out) = self.tick(s, radio) {
+            if let Some(out) = self.tick(s, accel_us, radio, plan) {
                 return out;
             }
             self.failed = true;
@@ -290,7 +322,13 @@ impl Kernel {
         rate
     }
 
-    fn tick(&mut self, s: &Sample, radio: Option<Command>) -> Option<Output> {
+    fn tick(
+        &mut self,
+        s: &Sample,
+        accel_us: u64,
+        radio: Option<Command>,
+        plan: &mut Setpoint,
+    ) -> Option<Output> {
         let p = self.period;
         let old = self.previous.replace(*s);
         let mut dt = p;
@@ -382,7 +420,7 @@ impl Kernel {
             if self.elapsed >= period {
                 window = self.elapsed;
                 let rates = self.sum.map(|x| (x / i64::from(window)) as i32);
-                let fresh = self.corrected.replace(s.imu_us) != Some(s.imu_us);
+                let fresh = self.corrected.replace(accel_us) != Some(accel_us);
                 let update = self.observer.update(
                     rates,
                     fresh.then_some(a),
@@ -411,7 +449,9 @@ impl Kernel {
             let t = self.battery.step(s.battery_mv, dt, false, t);
             let gyro = self.observer.unbias(gyro);
             let angles = self.observer.angles();
-            let drive = self.pid.step(target, angles, gyro, t, dt);
+            plan.rates = control::rates(target, angles);
+            plan.throttle = t;
+            let drive = self.pid.step(plan.rates, gyro, t, dt);
             if window != 0 {
                 if let Some(reason) =
                     self.safety

@@ -20,3 +20,5 @@ probe baseline controle reference
 probe slow fixed integer
 probe nominal fixed integer
 probe fast fixed integer
+probe two fixed split
+probe four fixed split
