@@ -58,11 +58,11 @@ flowchart LR
 
 | From | To | Wire | Voltage | Source | State |
 |---|---|---|---|---|---|
-| PC | Flight board USB port | Data USB cable; connector and port *not verified* | USB 5 V *not verified* (no file) | [large ACHATS](grand-drone/ACHATS.md) lists a data cable; [firmware README](../software/firmware/README.md) | Human flashes only; default build holds motor pads low, the `motors` build can spin them |
+| PC | Flight board USB port | Data USB cable; connector and port *not verified* | USB 5 V *not verified* (no file) | [large ACHATS](grand-drone/ACHATS.md) lists a data cable; [firmware README](../software/boards/geprc-f405/README.md) | Human flashes only; default build holds motor pads low, the `motors` build can spin them |
 
 ## Pins — all from the public Betaflight map, all *not verified*
 
-Source: [GEPRCF405 map](../partage/interfaces/electronique.yaml) and [board.rs](../software/firmware/src/board.rs); board revision is to confirm.
+Source: [GEPRCF405 map](../partage/interfaces/electronique.yaml) and [board.rs](../software/boards/geprc-f405/src/board.rs); board revision is to confirm.
 
 - Motors M1–M4: PA8, PA9, PA10, PC8 — order on the board to check.
 - Receiver i-BUS: USART2 RX PA3, assumed non-inverted ([software.yaml](../partage/interfaces/software.yaml), hypothese).
@@ -83,9 +83,9 @@ Source: [GEPRCF405 map](../partage/interfaces/electronique.yaml) and [board.rs](
 ## Motor turns the wrong way or the order is wrong
 
 - **Wrong direction:** unplug the battery, remove propellers, swap any two of that motor's three phase wires. Never swap battery wires. Required CW/CCW positions are *not verified* (no file gives them).
-- **Wrong order:** run a motor test with propellers off and note which output spins which corner. M1–M4 order is *not verified*. Then fix the order in the board configuration or firmware pin table, or reconnect the motor to its matching ESC channel, and test again. Only a human flashes; the current build uses the large profile and must not fly ([firmware README](../software/firmware/README.md), [drivers README](../software/drivers/README.md)).
+- **Wrong order:** run a motor test with propellers off and note which output spins which corner. M1–M4 order is *not verified*. Then fix the order in the board configuration or firmware pin table, or reconnect the motor to its matching ESC channel, and test again. Only a human flashes; the current build uses the large profile and must not fly ([firmware README](../software/boards/geprc-f405/README.md), [drivers README](../software/drivers/README.md)).
 
 ## Files that disagree (reported, not chosen)
 
 - Grand-drone stack: [grand report](releves/2026-12-24-grand-drone.md) lists TEARCKEP F405 V3S PLUS + 60 A ESC (MPU6500), while [grand ACHATS](grand-drone/ACHATS.md), [nomenclature](grand-drone/nomenclature.csv) and [electronique.yaml](../partage/interfaces/electronique.yaml) list GEPRC TAKER F405 BLS 50A (ICM-42688-P). The interface is the reference: GEPRC. The report is an older search. Still check the delivered part before wiring.
-- Receiver RX pin: [electronique.yaml](../partage/interfaces/electronique.yaml) leaves `uart_recepteur` *a_definir*, while [software.yaml](../partage/interfaces/software.yaml) and [board.rs](../software/firmware/src/board.rs) assume PA3. Both are *not verified*; confirm on the board.
+- Receiver RX pin: [electronique.yaml](../partage/interfaces/electronique.yaml) leaves `uart_recepteur` *a_definir*, while [software.yaml](../partage/interfaces/software.yaml) and [board.rs](../software/boards/geprc-f405/src/board.rs) assume PA3. Both are *not verified*; confirm on the board.

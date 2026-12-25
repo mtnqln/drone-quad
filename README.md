@@ -18,7 +18,7 @@ Moteurs non achetés, prix à revérifier. Le budget du grand inclut la radio, l
 ## Où en est-on
 - **[Châssis](chassis/README.md)** : modèles prêts à imprimer (variantes moteurs, et pièce de test de 25 min pour le petit), banc de test et guides de montage prêts. Rien n'est imprimé ni pesé. Résistance calculée et revérifiée. **Grand drone : imprimez d'abord un seul bras et testez-le.**
 - **[Électronique](electronique/README.md)** : listes d'achat proposées (batterie 3S, carte GEPRC F405) et [guide de câblage](electronique/WIRING.md) prêts. Rien n'est acheté (moteurs compris) et les prix restent à revérifier.
-- **[Software](software/README.md)** : simulation, pilotes et firmware Rust (F405) compilent et passent les tests sur PC ; guides pour [flasher](software/firmware/FLASHING.md) et [tester sur banc](software/firmware/BENCH.md) prêts. Aucune carte n'a été branchée et l'armement est bloqué tant que les réglages ne sont pas enregistrés par USB.
+- **[Software](software/README.md)** : simulation, pilotes et firmware Rust (F405) compilent et passent les tests sur PC ; guides pour [flasher](software/boards/geprc-f405/FLASHING.md) et [tester sur banc](software/boards/geprc-f405/BENCH.md) prêts. Aucune carte n'a été branchée et l'armement est bloqué tant que les réglages ne sont pas enregistrés par USB.
 
 ## Sécurité
 **Retirez toujours toutes les hélices** avant de brancher la carte, de la flasher ou de tester les moteurs. Un humain valide chaque achat, chaque flash, chaque armement et chaque vol. Avant tout vol extérieur en France, lisez les [règles de vol](partage/FLIGHT_RULES.md).
@@ -33,7 +33,7 @@ Prérequis : Rust, Python 3 et PyYAML (`pip install -r outils/requirements.txt`,
 ```
 
 ## Liens utiles
-- Guides : [choisir son moteur](chassis/README.md) · [câblage](electronique/WIRING.md) · [flasher](software/firmware/FLASHING.md) · [banc sans hélices](software/firmware/BENCH.md)
+- Guides : [choisir son moteur](chassis/README.md) · [câblage](electronique/WIRING.md) · [flasher](software/boards/geprc-f405/FLASHING.md) · [banc sans hélices](software/boards/geprc-f405/BENCH.md)
 - Projet : [règles de vol](partage/FLIGHT_RULES.md) · [données partagées (`partage/`)](partage/) · [bilan grand](chassis/grand-drone/COMPTE_RENDU.md) / [petit](chassis/petit-drone/COMPTE_RENDU.md)
 - Tâches à faire et en cours : [issues](https://github.com/mtnqln/drone-quad/issues) (pour débuter : [`good first issue`](https://github.com/mtnqln/drone-quad/issues?q=is%3Aopen+label%3A%22good+first+issue%22))
 - Contribuer (humain ou agent) : [`AGENTS.md`](AGENTS.md) · [`ORCHESTRATOR.md`](ORCHESTRATOR.md)
