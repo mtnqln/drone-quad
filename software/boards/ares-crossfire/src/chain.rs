@@ -4,8 +4,10 @@
 //! flies it. Every interrupt ends in [`Board::run`], which alone gives up a reading or starts the next one.
 //! It decides from the time, never from the interrupt that comes first.
 use crate::{
-    late_us, pins::IMU_ROTATION, sbus_in::SbusInput, start_us, RxByte, CLOCK_LAG_US, LOOP_HZ,
-    PERIOD_US,
+    late_us,
+    pins::IMU_ROTATION,
+    sbus_in::{LinkState, SbusInput},
+    start_us, RxByte, CLOCK_LAG_US, LOOP_HZ, PERIOD_US,
 };
 use drivers::{
     arming::{accel_level_raw, Lock, Mode as Safe, State, Switch},
@@ -66,6 +68,36 @@ impl Jobs {
     }
 }
 
+/// A copy for the report over USB. Raw gyro and acceleration, body axes.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub gyro: [i16; 3],
+    pub accel: [i16; 3],
+    /// In µs, 0 without a frame.
+    pub channels: [u16; 6],
+    pub link: LinkState,
+    /// False in a silence of the radio.
+    pub fresh: bool,
+    pub state: State,
+    pub flown: u64,
+    pub lost: u32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            gyro: [0; 3],
+            accel: [0; 3],
+            channels: [0; 6],
+            link: LinkState::Waiting,
+            fresh: false,
+            state: Lock::default().state(),
+            flown: 0,
+            lost: 0,
+        }
+    }
+}
+
 pub struct Board {
     radio: SbusInput,
     rotation: Rotation,
@@ -82,7 +114,7 @@ pub struct Board {
     /// The first fast part that saw the switch on. Older answers do not know it.
     armed_at: u64,
     turning: bool,
-    /// For the debugger: fast parts, lost readings, mode of the kernel.
+    /// For the report: fast parts, lost readings, mode of the kernel.
     pub flown: u64,
     pub lost: u32,
     pub mode: Mode,
@@ -126,6 +158,19 @@ impl Board {
     /// Armed, or the reason of the last refusal or stop.
     pub fn state(&self) -> State {
         self.lock.state()
+    }
+
+    pub fn look(&self) -> Look {
+        Look {
+            gyro: self.sample.gyro,
+            accel: self.sample.accel,
+            channels: self.radio.channels(),
+            link: self.radio.link(),
+            fresh: self.radio.fresh(self.sample.time_us),
+            state: self.state(),
+            flown: self.flown,
+            lost: self.lost,
+        }
     }
 
     /// Every timer event: the tick and each `late_us` after it. `rx` gives the new radio bytes.

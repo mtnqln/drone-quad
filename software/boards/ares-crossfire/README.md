@@ -11,8 +11,8 @@ drift of the internal clock: a crystal up to 5 % too fast could still pass, and 
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| `ares-crossfire` | 45,116 B, 69 % of 64 KiB | 1,172 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
-| `ares-crossfire-motors` | 45,928 B, 70 % | 1,172 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
+| `ares-crossfire` | 53,536 B, 82 % of 64 KiB | 1,164 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 54,152 B, 83 % | 1,164 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
 The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 
@@ -39,6 +39,18 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 - **From sensor to motor:** 0.98 ms filter in the chip, 0 to 125 µs sample age, ~213 µs bus, ~42 µs fast part, 125 to 250 µs pulse:
   about 1.4 to 1.6 ms. The kernel filter and the ESC come on top. Bus overhead (10 µs) and motor registers are estimates.
 
+## Text to the PC over USB
+
+Both images send one line of text about five times per second on USART1 (`PA9`, 115,200 baud), and one line after a stop. The tool and the
+page to follow are in [`show`](show/README.md). The receiver of USART1 stays off.
+
+- [`report.rs`](src/report.rs) makes the line one value at a time. The main thread sends **one byte** when it has no job, then looks for a job again.
+  No interrupt, no DMA, no waiting: a byte only goes when the register is empty.
+- The fast part is an interrupt, so it cuts this work. Interrupts are off only to copy the values, at most 710 cycles (10 µs), five times per second.
+- The slow part can start up to 2,155 cycles (30 µs) later, at the start of a line. `tests/delay.rs` flies on with 2 ms.
+- `halt` takes the pads low first, then sends the reason on the internal 8 MHz clock. The start-up reports a missing crystal, a silent or unknown
+  sensor, and a drone that is not still.
+
 ## Processor budget at 2 kHz, 36,000 cycles per loop
 
 Counted with [`m3`](../../m3/README.md) on the simulated flights of `tests/flight.rs`: 137,992 fast
@@ -52,11 +64,12 @@ parts, same motor values as on the PC each time. The program that did it is not 
 | Two late checks | 354 to 498 | 400 to 560 |
 | Slow part | 3,389 to 4,866 | 11,229 to 16,135 |
 | Answer to the fast part, interrupts off | 196 to 289 | 235 to 347 |
+| Report over USB | 80 to 200 | 1,295 to 2,155 |
 | ***Estimate***: ~15 interrupt entries, bus, DMA and motor registers, STOP | 2,000 | 3,000 |
-| **Sum** | **8,300 to 11,100, 23 to 31 %** | **19,800 to 27,300, 55 to 76 %** |
+| **Sum** | **8,400 to 11,300, 23 to 31 %** | **21,100 to 29,400, 59 to 82 %** |
 
-A late check that gives up a reading takes the place of the gyro end, 2,142 to 3,083. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 5 KB, from the
-frames in the image (main 3,330, slow part 816, tick 660, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
+A late check that gives up a reading takes the place of the gyro end, 2,142 to 3,083. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 6 KB, from the
+frames in the image (main 4,340, slow part 816, tick 660, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
 
 ## Faults
 
@@ -73,7 +86,7 @@ The watchdog resets the board 5.6 to 11.2 ms after the last feed. It is fed only
 | Stop decided by the slow part | no new turning pulse, the running one ends in 0.25 ms. Stop pulse at once or at the next tick | stays stopped until the switch is off | same |
 | Slow part blocked | 3 ms | watchdog | 2.3 ms |
 | Fast part, timer or DMA interrupt blocked | no new pulse, the running one ends in 0.25 ms | watchdog | 0 |
-| Panic, HardFault, unknown interrupt | pins low first, in a few µs. A running pulse is cut | watchdog | not tested |
+| Panic, HardFault, unknown interrupt | pins low first, in a few µs. A running pulse is cut. Then the reason goes to the PC | watchdog | not tested |
 | Crystal stops | clock monitor, then as a panic. The running pulse can grow, see below | watchdog | not tested |
 | Motor timer blocked | no new pulse | watchdog | 0 |
 | Gyro frozen | 50 ms | stays stopped until the switch is off | 49.8 ms |
@@ -95,8 +108,8 @@ So a stop pulse of 125 µs can become 137 µs plus `t_monitor`: 10 % of throttle
 
 1. Every pad with a multimeter, `ACTIVE_MOTORS`, motor order and direction.
 2. Default image: the six pads stay low during power-up, reset and run.
-3. `STATS` with a debugger, without halting the processor (the watchdog then resets it), 32-bit words: fast parts, mode, lost readings, damaged radio bytes, longest gyro end to pulse and longest slow
-   part (cycles), crystal in MHz. Lost readings must stay near 0. Compare the cycles with the table above.
+3. All the steps of [`show`](show/README.md), over USB. Lost readings must stay near 0. Compare the durations with the table above, at 72 cycles per µs
+   (they include the interrupts that come in between).
 4. With a logic analyser: bus timing, the gyro that follows an acceleration, one pulse per loop.
 5. Pull SDA low, then SCL, stop the radio, block each part in a test image: measure the stop times, and what the ESC does.
 6. Orientation of the sensor (`IMU_ROTATION`), signs and range of the sticks, failsafe of the receiver.

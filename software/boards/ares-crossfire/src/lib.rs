@@ -6,12 +6,15 @@
 pub mod boot;
 pub mod chain;
 pub mod pins;
+pub mod report;
 pub mod sbus_in;
 
 use drivers::{mpu6xxx, oneshot125::Timing};
 
 /// Target system clock: 72 MHz from either 8 MHz HSE × 9 or 12 MHz HSE × 6 (ST RM0008 §7.2–7.3).
 pub const SYSCLK_HZ: u32 = 72_000_000;
+/// Internal clock, -2 to +2.5 % (see `select_hse`).
+pub const HSI_HZ: u32 = 8_000_000;
 pub const AHB_HZ: u32 = SYSCLK_HZ;
 pub const APB1_HZ: u32 = SYSCLK_HZ / 2;
 pub const APB2_HZ: u32 = SYSCLK_HZ;
@@ -135,6 +138,13 @@ const _: () = assert!(TIM_APB1_HZ == TIM_APB2_HZ);
 pub const USART2_SBUS_BRR: u32 = APB1_HZ / 100_000;
 pub const USART2_SBUS_CR1: u32 = (1 << 13) | (1 << 12) | (1 << 10) | (1 << 5) | (1 << 2);
 pub const USART2_SBUS_CR2: u32 = 2 << 12;
+
+/// USART1 to the USB chip: 115,200 baud, 8 data bits, no parity, one stop bit. UE and TE only, so the
+/// receiver stays off (RM0008 §27.6.4).
+pub const USART1_CR1: u32 = 1 << 13 | 1 << 3;
+pub const fn usart1_brr(clock_hz: u32) -> u32 {
+    (clock_hz + 57_600) / 115_200
+}
 
 /// I2C2 Fast Mode (400 kHz) on APB1 = 36 MHz (ST RM0008 §26.6):
 /// FREQ = 36 MHz, CCR = 36M / (3 * 400k) = 30 with F/S=1 (bit 15), DUTY=0 (1:2), TRISE = 11.

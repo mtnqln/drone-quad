@@ -60,6 +60,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "show"
+version = "0.1.0"
+dependencies = [
+ "backup",
+ "drivers",
+]
+
+[[package]]
 name = "simu"
 version = "0.1.0"
 dependencies = [
