@@ -425,7 +425,7 @@ fn finding_10b_fast_path_disarm_is_unreachable_for_sbus() {
     }
 }
 
-/// The rule: a running pulse always ends, since a cut one could ask for another valid throttle.
+/// The rule: a stop by the program lets the running pulse end. Only a fault cuts it (see the README).
 /// After the stop no pulse that turns a motor starts, and the next tick sends the stop pulse.
 #[test]
 fn finding_11_after_a_stop_only_the_running_pulse_ends_and_the_next_tick_sends_stop() {
