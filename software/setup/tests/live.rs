@@ -127,7 +127,11 @@ fn setup_shows_every_reason_with_sentence_and_action() {
         session.submit("check");
 
         let body = session.view().body.join("\n");
-        assert!(body.contains(info.code), "missing code for {:?}:\n{body}", info.reason);
+        assert!(
+            body.contains(info.code),
+            "missing code for {:?}:\n{body}",
+            info.reason
+        );
         assert!(
             body.contains(info.sentence),
             "missing sentence for {:?}:\n{body}",

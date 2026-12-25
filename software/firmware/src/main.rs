@@ -27,6 +27,7 @@ mod flight {
         let mut store = Sectors::new(hw::sectors::Chip);
         let mut console = Console::load(&mut store);
         let settings = console.setup()?;
+        let radio = settings.mapping.protocol;
         hw::publish_arming(setup::code(settings.arming));
         let mut imu = Icm42688::new(Config::new(HZ, settings.rotation)?);
         let mut bus = hw::Spi::default();
@@ -62,7 +63,7 @@ mod flight {
         #[cfg(not(feature = "motor-test"))]
         let mut log_state = u32::from(spi2.is_some());
         hw::shorten_watchdog()?;
-        hw::start_rx();
+        hw::start_rx(radio);
         #[cfg(feature = "motors")]
         hw::output::init();
         #[cfg(feature = "motors")]

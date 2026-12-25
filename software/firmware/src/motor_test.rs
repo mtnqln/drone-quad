@@ -8,7 +8,7 @@ use controle::guard::{Mode, LOW_THROTTLE};
 use drivers::{
     arming::{accel_level, Gate, Reason, ReasonSet, State, RADIO_AGE_US},
     icm42688::{Sample, MAX_AGE_US},
-    radio::{Link, Radio},
+    radio::{Link, Radio, Received},
 };
 
 /// Power of the motor that turns, from 0 to 1. Assumption: enough to start, never measured.
@@ -93,11 +93,8 @@ impl MotorTest {
     }
 
     /// Reads at most one full queue.
-    pub fn read_radio(&mut self, now: u64, mut next: impl FnMut() -> Option<u8>) {
-        for _ in 0..64 {
-            let Some(b) = next() else { break };
-            self.radio.push(b, now)
-        }
+    pub fn read_radio<B: Into<Received>>(&mut self, now: u64, next: impl FnMut() -> Option<B>) {
+        crate::read_radio(&mut self.radio, now, next)
     }
 
     /// Late work. Stops until the switch goes off then on.

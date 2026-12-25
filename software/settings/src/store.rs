@@ -1,10 +1,16 @@
 //! Two slots in flash. A save erases and writes the older slot, never the one in use.
 //! Record, low byte first: version (2), length of the values (2), counter (4), values,
 //! zero padding to a multiple of 4, CRC (4).
-use crate::{table::COUNT, values::Values};
+use crate::{
+    table::{COUNT, RADIO},
+    values::Values,
+};
 
 /// Change it with every change of `TABLE` or of the record.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
+/// Same record without the last value, `radio`: zero padding was in its place, and 0 is i-BUS,
+/// the only receiver that this version could read.
+const BEFORE_RADIO: u16 = 2;
 const HEAD: usize = 8;
 const LENGTH: usize = 2 * COUNT;
 /// Bytes used in each slot, a multiple of 4. Padding before the CRC keeps it aligned.
@@ -70,8 +76,11 @@ fn decode(bytes: &[u8; RECORD]) -> Option<(u32, Values)> {
     let pair = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
     let word = |i: usize| u32::from(pair(i)) | u32::from(pair(i + 2)) << 16;
     if word(CRC_AT) != crc32(&bytes[..CRC_AT])
-        || pair(0) != VERSION
-        || usize::from(pair(2)) != LENGTH
+        || !match (pair(0), usize::from(pair(2))) {
+            (VERSION, LENGTH) => true,
+            (BEFORE_RADIO, length) => length == LENGTH - 2 && pair(HEAD + 2 * RADIO) == 0,
+            _ => false,
+        }
     {
         return None;
     }

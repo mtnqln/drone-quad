@@ -3,7 +3,7 @@ use crate::table::*;
 use core::fmt;
 use drivers::{
     icm42688::Rotation,
-    radio::{Axis, Feel, Mapping, Signature},
+    radio::{Axis, Feel, Mapping, Protocol, Signature},
 };
 
 /// Normal channel values in µs: the private `RANGE` of `drivers::radio`. A test compares them.
@@ -102,6 +102,7 @@ impl Values {
         };
         let hundredths = |i: usize| f32::from(self.0[i]) / 100.;
         Mapping {
+            protocol: Protocol::from_raw(self.0[RADIO]).unwrap_or(Protocol::Ibus),
             roll: axis(ROLL),
             pitch: axis(PITCH),
             yaw: axis(YAW),
