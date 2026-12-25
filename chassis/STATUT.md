@@ -9,5 +9,5 @@ The bench accepts both drones. The user accepted 40 mm for the front and rear ho
 Strength is calculated for them too. Thrust on 3S is an estimate.
 **Strength (#97):** calculated for each design, see [`bench/README.md`](bench/README.md#strength). Nothing is measured, and a human must choose `strength.min_safety_factor`.
 **Vibration (#98):** natural frequencies with and without modules and across motor versions, compared with hover speed and software filters, see [`bench/README.md`](bench/README.md#vibration). Nothing is measured, and a human must choose `vibration.min_mode_separation`.
-**Bad-design tests:** [`bench/tests/run.py`](bench/tests/run.py) verifies all 17 remaining active limits (34 boundary designs) plus patched `strength.min_safety_factor` (2 designs) — 36/36 pass — and flags 6 limits that can never fail today (including `clearance.camera_ground`, missing from `COMMON` in `bench/run.py`), see [`bench/tests/README.md`](bench/tests/README.md).
-**Next:** real prints, measurements, `clearance.camera_ground` in `COMMON`, and human choices for the 5 `a_definir` / real-test limits.
+**Bad-design tests:** [Boundary tests](bench/tests/README.md) cover 18 active limits plus a patched strength limit. The bench now requires camera ground clearance for every design. The small-drone fixtures fail at 7.9 mm and pass at 8.1 mm. Five limits still cannot reject a design.
+**Next:** real prints, measurements, and human choices for the 5 `a_definir` / real-test limits.

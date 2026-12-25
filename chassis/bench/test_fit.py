@@ -22,7 +22,13 @@ def around(shape,points,z,r):
             if d.max()>r+.05: best=min(best,d.min()-r)
     return float(best)
 def main():
-    R=Report(); d=current().design(); lim=R.limit; hit='clearance.interference_volume'
+    R=Report(); a=current(); d=a.design(); lim=R.limit; hit='clearance.interference_volume'
+    camera='clearance.camera_ground'
+    if d.camera_z_min is not None:
+        ground=min(z for x,y,z,r in d.structure['feet'])
+        R.measure(camera,d.camera_z_min-ground,'camera and cradle at worst tilt')
+    elif not any(camera in t['limits'] for t in getattr(a,'TESTS',{}).values()):
+        R.check('camera ground clearance',False,'missing camera_z_min',camera)
     placed={(n if len(p.placed)==1 else f'{n} {i+1}'):o for n,p in {**d.parts,**d.modules}.items() for i,o in enumerate(p.placed)}
     everything=lambda o:{n:v for n,p in placed.items() if (v:=volume(o,p))>NOISE}
     say=lambda h:', '.join(f'{v:.1f} mm3 in {n}' for n,v in h.items()) or 'free'

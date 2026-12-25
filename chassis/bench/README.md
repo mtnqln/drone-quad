@@ -37,6 +37,8 @@ Write an `adapter.py` in its folder. Short example: [`examples/flat.py`](example
 
 Drone position: z up, +X to the front, millimetres and grams.
 
+Set `Design.camera_z_min` to the lowest Z of the camera and cradle across all supported tilts. The fit test subtracts the lowest foot Z in `structure["feet"]`. An adapter can instead declare and report `clearance.camera_ground` in its own tilt test. Without either result the bench rejects the design.
+
 ## Motor versions
 One family of [`motors.yaml`](../motors.yaml) = one version = one short adapter, for example [`adapter_25xx.py`](../petit-drone/adapter_25xx.py). `../motors.sh` tests them all.
 
