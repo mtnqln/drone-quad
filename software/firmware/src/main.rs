@@ -167,7 +167,11 @@ mod flight {
             }
             let time_left =
                 serial::can_serve_slot(timely, missed, hw::micros().wrapping_sub(now as u32));
-            if text.step(armed, time_left, &mut usb, &mut console, &mut store) {
+            #[cfg(not(feature = "motor-test"))]
+            let live = || Some(controller.live(now, sample));
+            #[cfg(feature = "motor-test")]
+            let live = || None;
+            if text.step_with_live(armed, time_left, &mut usb, &mut console, &mut store, live) {
                 if store.used() {
                     text.queue(RESTART);
                     text.finish(&mut usb, hw::micros);

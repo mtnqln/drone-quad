@@ -24,16 +24,18 @@ The simulated board runs the real `firmware::console::Console` and `firmware::se
 - Practice a failed flash save: add `--sim-fail-save`.
 - Connect to a real board over USB serial (*not verified* on hardware): `--port /dev/ttyACM0` (Linux) or `--port /dev/cu.usbmodem...` (macOS). On Linux you may need to be in the `dialout` or `uucp` group.
 
-## What this tool can and cannot check today
+## Live checks
 
-This tool only sends the six text commands the firmware really has: `list`, `read`, `write`, `confirm`, `save`, and `reset`.
+Keep the arm switch off. Type `check` at sensor, radio and failsafe.
+Start level, sticks centered and throttle low. Follow one prompt at a time,
+hold the movement and type `sample`. Return to the start between prompts.
+The simulator supplies the requested movement. On hardware, move the frame by hand.
+The guide checks for at least 10° of tilt or 20 percentage points of stick travel
+in the expected direction. Turning off the transmitter must produce an explicit failsafe.
 
-- **Checked over USB:** board connection, all 14 setting values and limits, channel swaps, failsafe value rules, `motor_directions` kept `normal`, human confirmation, flash save, and post-restart readback.
-- **Must still be checked by hand on the bench** (the firmware has no USB commands for these yet):
-  - Live IMU / sensor tilt direction (`software/firmware/BENCH.md`, section 2).
-  - Live radio sticks and switches (`software/drivers/RADIO.md` and `BENCH.md`, section 3).
-  - Live failsafe behavior when turning the transmitter off (`RADIO.md`, sections 4–5, and `BENCH.md`, section 4).
-  - Motor order and spin direction without propellers, using the separate `firmware-DRONE-motor-test` image (`software/firmware/README.md` and `BENCH.md`, section 6).
+Repeat after saving and restarting to test the active settings. For older boards,
+follow [bench sections 2–4](../firmware/BENCH.md) and use `keep` to continue.
+Switches, radio silence and recovery, motor order and spin direction still need manual checks.
 
 ## Tests
 
