@@ -51,6 +51,7 @@ struct Metrics {
     mode: Mode,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fly_window<const F: u32>(
     drone: &'static ParamsDrone,
     start_state: Etat,

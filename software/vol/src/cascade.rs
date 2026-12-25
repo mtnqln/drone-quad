@@ -152,13 +152,11 @@ impl Cascade {
         } else if !saturated {
             self.integral = next_i;
         } else {
-            for axis in 0..3 {
-                let prev = self.integral[axis];
-                let next = next_i[axis];
-                if next.abs() < prev.abs() {
-                    self.integral[axis] = next;
-                } else if prev * next < 0.0 {
-                    self.integral[axis] = 0.0;
+            for (kept, next) in self.integral.iter_mut().zip(next_i) {
+                if next.abs() < kept.abs() {
+                    *kept = next;
+                } else if *kept * next < 0.0 {
+                    *kept = 0.0;
                 }
             }
         }

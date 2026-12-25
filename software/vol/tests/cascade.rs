@@ -242,7 +242,7 @@ fn priority_mix_invariants_across_full_grid_and_edges() {
                     assert!(rx * x >= -1e-6 && ry * y >= -1e-6);
                     assert!(rx.abs() <= x.abs() + 1e-5 && ry.abs() <= y.abs() + 1e-5);
                     // Roll/pitch exact whenever within allowed span.
-                    let rp_cap = t.max(0.15).min(0.5);
+                    let rp_cap = t.clamp(0.15, 0.5);
                     if x.abs() + y.abs() <= rp_cap + 1e-6 {
                         assert!((rx - x).abs() < 1e-5 && (ry - y).abs() < 1e-5);
                     }
