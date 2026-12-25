@@ -168,9 +168,14 @@ impl ParamsPhysique {
             && self.tau_moteur.is_finite()
             && self.tau_moteur >= 0.0
             && self.facteurs.iter().all(|x| x.is_finite() && *x >= 0.0)
-            && [self.ratio_couple, self.trainee, self.amortissement]
+            && self.trainee.is_finite()
+            && self.trainee >= 0.0
+            && self.amortissement.is_finite()
+            && self.amortissement >= 0.0
+            && self.ratio_couple.is_finite()
+            && self
+                .vent
                 .iter()
-                .chain(&self.vent)
                 .chain(&self.couple_parasite)
                 .all(|x| x.is_finite())
     }
@@ -210,6 +215,13 @@ impl Dynamique {
             }
         });
         let mut etat = etat;
+        let qn = etat.q.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if !(qn.is_finite() && qn > 0.0) {
+            return Err(Erreur::Parametre);
+        }
+        if (qn - 1.0).abs() > 1e-12 {
+            etat.q = etat.q.map(|x| x * (1.0 / qn));
+        }
         etat.poussees = etat.poussees.map(|f| f.clamp(0.0, p.poussee_max_chassis));
         etat.position[2] = etat.position[2].max(0.0);
         etat.au_sol &= etat.position[2] <= 0.0;
@@ -313,7 +325,11 @@ impl Dynamique {
             self.force = [0.0, 0.0, G];
             return Ok(());
         }
-        let (t0, c0) = self.effort(e.poussees);
+        let (t0, c0) = if self.reponse == [1.0, 1.0] {
+            (t_fin, c_fin)
+        } else {
+            self.effort(e.poussees)
+        };
         let (t_mid, c_mid) = self.effort(f_mid);
 
         let (v, q, o) = (e.vitesse, e.q, e.omega);
