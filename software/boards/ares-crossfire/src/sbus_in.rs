@@ -66,6 +66,17 @@ impl SbusInput {
         self.0.assist_requested()
     }
 
+    /// The first six channels of the last whole frame, 0 without one.
+    pub fn channels(&self) -> [u16; 6] {
+        let all = self.0.sbus_channels().unwrap_or_default();
+        core::array::from_fn(|i| all[i])
+    }
+
+    /// A good frame came less than 0.1 s ago. `link` keeps its last value in a silence.
+    pub fn fresh(&self, now_us: u64) -> bool {
+        self.0.sticks(now_us).is_some_and(|s| s.age_us <= 100_000)
+    }
+
     pub fn link(&self) -> LinkState {
         self.0.link()
     }

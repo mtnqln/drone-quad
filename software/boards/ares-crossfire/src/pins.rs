@@ -290,7 +290,7 @@ pub const SBUS_RX: Pin = Pin::new(Port::A, 3);
 /// ST DS5319 Table 5. Not verified.
 pub const USART2_TX: Pin = Pin::new(Port::A, 2);
 
-/// Reserved for CP2102 USB-UART and ST ROM USART1 bootloader TX: PA9 = USART1_TX.
+/// Report to the PC (CP2102), and ST ROM USART1 bootloader TX: PA9 = USART1_TX.
 /// Sources: `juju.nz/michaelh/note/naze32/` (pin 30 -> CP2102), OpenNaze `Naze32.sch`,
 /// `dronetrest.com`, ST AN2606 Table 4. Not verified.
 pub const BOOTLOADER_TX: Pin = Pin::new(Port::A, 9);

@@ -74,6 +74,8 @@ pub fn is_busy() -> bool {
 
 /// One synchronized OneShot125 pulse per motor, 0..=2000, zero stopped.
 /// False: a previous pulse is still running, nothing is sent.
+/// Its name in the image proves that this image has motor code, see `software/drone`.
+#[inline(never)]
 pub fn send(values: [u16; 4]) -> bool {
     if is_busy() {
         return false;

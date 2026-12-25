@@ -75,7 +75,15 @@ if [ "$mode" = firmware ] || [ "$mode" = test ]; then
         if [ -d "$(rustc --print sysroot)/lib/rustlib/$target" ]; then
             for kind in "" motors; do
                 cargo build --offline --locked --release --target "$target" --features "$kind"
-                cp "$images/board-f103" "$images/ares-crossfire${kind:+-$kind}"
+                image="$images/ares-crossfire${kind:+-$kind}"
+                # The flash tool trusts this text. Only the image with motors has their code.
+                if [ "$(tr '\0' '\n' <"$images/board-f103" | LC_ALL=C grep -a -c "DRONEQUAD:ares-crossfire:${kind:-no-motors}\$")" != 1 ] ||
+                    [ "$(LC_ALL=C grep -a -o DRONEQUAD: "$images/board-f103" | wc -l)" -ne 1 ] ||
+                    [ "$(LC_ALL=C grep -a -q 6motors4send "$images/board-f103" && echo motors)" != "$kind" ]; then
+                    echo "Wrong content in $image" >&2
+                    exit 1
+                fi
+                cp "$images/board-f103" "$image"
             done
         else
             echo "SKIPPED: Crossfire images, the Rust target $target is not installed" >&2

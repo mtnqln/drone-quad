@@ -6,8 +6,10 @@ use board_f103::{
     chain::{Io, Read},
     combine_timer, late_us,
     pins::{pad_mask, pad_setup, Pin, Port, LED},
-    prio, select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
-    TIM3_ARR, TIM_US_PSC,
+    prio,
+    report::{Cause, Stop},
+    select_hse, HseClock, FLASH_ACR, HSI_HZ, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR,
+    IWDG_RUN_RLR, SYSCLK_HZ, TIM3_ARR, TIM_US_PSC,
 };
 use core::cell::Cell;
 use cortex_m::interrupt::{free, InterruptNumber, Mutex};
@@ -18,6 +20,7 @@ pub mod bus;
 #[cfg(feature = "motors")]
 pub mod motors;
 pub mod serial;
+pub mod usb;
 
 /// Raw MMIO peripheral block (word-aligned 32-bit registers).
 #[derive(Clone, Copy)]
@@ -42,10 +45,11 @@ impl Block {
         self.write(offset, (self.read(offset) & !clear) | set);
     }
 
-    pub(super) fn wait(self, offset: usize, mask: u32, want: u32, limit: u32) -> Option<()> {
+    pub(super) fn wait(self, offset: usize, mask: u32, want: u32, limit: u32) -> Result<(), Stop> {
         (0..limit)
             .any(|_| self.read(offset) & mask == want)
             .then_some(())
+            .ok_or(Cause::Clock.into())
     }
 }
 
@@ -77,6 +81,7 @@ pub(super) const GPIO_OUT_PP_2MHZ: u32 = 0x2;
 pub(super) const GPIO_OUT_OD_2MHZ: u32 = 0x6;
 #[cfg(feature = "motors")]
 pub(super) const GPIO_AF_PP_50MHZ: u32 = 0xb;
+pub(super) const GPIO_AF_PP_2MHZ: u32 = 0xa;
 pub(super) const GPIO_AF_OD_50MHZ: u32 = 0xf;
 
 pub(super) fn gpio_mode(pin: Pin, cfg_bits: u32) {
@@ -220,15 +225,16 @@ pub fn set_led(on: bool) {
     gpio_write(LED, !on);
 }
 
-/// Takes every motor pad low first, then waits for the watchdog. A running pulse is cut. The README
-/// gives how long it can become when the crystal stops.
-pub fn halt() -> ! {
+/// Takes every motor pad low first. A running pulse is cut. The README gives how long it can become
+/// when the crystal stops. Then one line tells the PC why, and the watchdog resets the chip.
+pub fn halt(stop: Stop) -> ! {
     // SAFETY: register writes only. The motor timers no longer own a pad after it.
     unsafe { __pre_init() };
     cortex_m::interrupt::disable();
     AFIO.write(0x04, 2 << 24);
     gpio_mode(LED, GPIO_OUT_PP_2MHZ);
     set_led(true);
+    usb::last_words(stop);
     loop {
         cortex_m::asm::nop();
     }
@@ -260,8 +266,8 @@ fn count_sysclk_over_rtc(rtc_ticks: u16) -> Option<u32> {
 }
 
 /// Measures HSE against internal 8 MHz HSI before starting the PLL (RM0008 §7.2, §18.4).
-/// Returns `Some(HseClock::Mhz8)` (PLL ×9) or `Some(HseClock::Mhz12)` (PLL ×6); refuses anything else.
-fn detect_hse() -> Option<HseClock> {
+/// Gives 8 MHz (PLL ×9) or 12 MHz (PLL ×6); refuses anything else.
+fn detect_hse() -> Result<HseClock, Stop> {
     // Enable LSI (already running if IWDG started) and wait LSIRDY.
     RCC.modify(0x24, 0, 1);
     RCC.wait(0x24, 1 << 1, 1 << 1, 500_000)?;
@@ -293,16 +299,17 @@ fn detect_hse() -> Option<HseClock> {
     SYST.write(0x00, 5); // CLKSOURCE = HCLK | ENABLE
 
     // 1. Measure internal 8 MHz HSI over 32 RTC ticks (~3.2 ms).
-    let hsi_ticks = count_sysclk_over_rtc(32)?;
+    let hsi_ticks = count_sysclk_over_rtc(32).ok_or(Cause::Clock)?;
 
     // 2. Start HSE crystal and switch SYSCLK directly to HSE (PLL still OFF).
     RCC.modify(0x00, 0, 1 << 16); // HSEON
-    RCC.wait(0x00, 1 << 17, 1 << 17, 500_000)?;
+    RCC.wait(0x00, 1 << 17, 1 << 17, 500_000)
+        .map_err(|_| Cause::CrystalSilent)?;
     RCC.modify(0x04, 3, 1); // SW = HSE
     RCC.wait(0x04, 0xc, 0x4, 100_000)?;
 
     // 3. Measure HSE over the same 32 RTC ticks (LSI cancels out).
-    let hse_ticks = count_sysclk_over_rtc(32)?;
+    let hse_ticks = count_sysclk_over_rtc(32).ok_or(Cause::Clock)?;
 
     // 4. Return SYSCLK to HSI before configuring PLL, and clean up SysTick/RTC.
     RCC.modify(0x04, 3, 0); // SW = HSI
@@ -311,12 +318,13 @@ fn detect_hse() -> Option<HseClock> {
     RCC.write(0x20, 0); // disable RTC
     PWR.modify(0x00, 1 << 8, 0);
 
-    select_hse(hsi_ticks, hse_ticks)
+    let khz = u64::from(hse_ticks) * u64::from(HSI_HZ / 1000) / u64::from(hsi_ticks.max(1));
+    select_hse(hsi_ticks, hse_ticks).ok_or(Stop(Cause::CrystalSpeed, khz as i32))
 }
 
 /// Initializes GPIO (all possible motors LOW), NVIC priorities, DWT, IWDG, measured HSE -> 72 MHz PLL,
-/// TIM2 (1 MHz clock), I2C2, and USART2. Returns the detected crystal or `None` on failure.
-pub fn init() -> Option<HseClock> {
+/// TIM2 (1 MHz clock), I2C2, and USART2. Returns the detected crystal.
+pub fn init() -> Result<HseClock, Stop> {
     // AFIO and ports A, B, C. The motor pads are low since the reset code.
     RCC.modify(0x18, 0, 1 << 4 | 1 << 3 | 1 << 2 | 1);
     let _ = RCC.read(0x18);
@@ -368,7 +376,8 @@ pub fn init() -> Option<HseClock> {
 
     bus::init();
     serial::init();
-    Some(hse)
+    usb::init(SYSCLK_HZ);
+    Ok(hse)
 }
 
 /// Starts TIM3: a tick every period, and two events just after each `late_us`.
@@ -397,6 +406,13 @@ pub fn clear_chain_timer() {
     let _ = TIM3.read(0x10);
 }
 
+/// Why the chip started, then clears it for the next time.
+pub fn reset_flags() -> u32 {
+    let flags = RCC.read(0x24);
+    RCC.modify(0x24, 0, 1 << 24);
+    flags
+}
+
 /// Monotonic 64-bit microsecond timestamp derived from 16-bit TIM2 + wrap IRQ.
 pub fn micros() -> u64 {
     free(|cs| {
@@ -407,18 +423,18 @@ pub fn micros() -> u64 {
     })
 }
 
-fn start_watchdog(pr: u32, rlr: u32) -> Option<()> {
+fn start_watchdog(pr: u32, rlr: u32) -> Result<(), Stop> {
     IWDG.write(0x00, 0xcccc);
     IWDG.write(0x00, 0x5555);
     IWDG.write(0x04, pr & 7);
     IWDG.write(0x08, rlr & 0xfff);
     IWDG.wait(0x0c, 3, 0, 200_000)?;
     IWDG.write(0x00, 0xaaaa);
-    Some(())
+    Ok(())
 }
 
 /// Shortens IWDG to the `LOOP_HZ` run budget once IMU startup has finished.
-pub fn shorten_watchdog() -> Option<()> {
+pub fn shorten_watchdog() -> Result<(), Stop> {
     start_watchdog(IWDG_RUN_PR, IWDG_RUN_RLR)
 }
 
@@ -478,20 +494,20 @@ pub static __INTERRUPTS: [Vector; 43] = {
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    halt()
+    halt(Cause::Software.into())
 }
 
 #[exception]
 unsafe fn HardFault(_: &ExceptionFrame) -> ! {
-    halt()
+    halt(Cause::Processor.into())
 }
 
 #[exception]
 unsafe fn DefaultHandler(_: i16) {
-    halt()
+    halt(Cause::Processor.into())
 }
 
 #[exception]
 unsafe fn NonMaskableInt() {
-    halt()
+    halt(Cause::CrystalStopped.into())
 }

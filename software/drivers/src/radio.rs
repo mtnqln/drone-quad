@@ -416,6 +416,14 @@ impl Radio {
         self.link
     }
 
+    /// Channels of the last S-BUS frame, even out of range. None after a failsafe.
+    pub fn sbus_channels(&self) -> Option<[u16; CHANNELS]> {
+        match &self.decoder {
+            Decoder::Ibus(_) => None,
+            Decoder::Sbus { before, .. } => *before,
+        }
+    }
+
     pub fn rejected_frames(&self) -> u32 {
         match &self.decoder {
             Decoder::Ibus(decoder) => decoder.rejected(),
