@@ -62,14 +62,18 @@ pub const MIN_CAL_TICKS: u32 = 4_000;
 
 /// Picks 8 MHz (PLL ×9) or 12 MHz (PLL ×6) by comparing HSE ticks against internal 8 MHz HSI
 /// ticks over the same reference interval. Refuses any other crystal frequency.
+///
+/// A right crystal is exact, so the window only covers the HSI: -2 to +2.5 % from -40 to 105 °C
+/// (DS5319 §5.3.7, *not read again here*), and 0.5 % for the measurement. A cold or warm HSI can still
+/// hide a crystal up to 5 % fast. The marking on the crystal must be checked.
 pub const fn select_hse(hsi_ticks: u32, hse_ticks: u32) -> Option<HseClock> {
     if hsi_ticks < MIN_CAL_TICKS || hse_ticks < MIN_CAL_TICKS {
         return None;
     }
     let ratio_milli = (hse_ticks as u64 * 1000) / (hsi_ticks as u64);
-    if ratio_milli >= 930 && ratio_milli <= 1070 {
+    if ratio_milli >= 970 && ratio_milli <= 1026 {
         Some(HseClock::Mhz8)
-    } else if ratio_milli >= 1400 && ratio_milli <= 1600 {
+    } else if ratio_milli >= 1455 && ratio_milli <= 1539 {
         Some(HseClock::Mhz12)
     } else {
         None
@@ -97,7 +101,10 @@ pub const fn late_us(read: chain::Read) -> u64 {
 const _: () = assert!(
     late_us(chain::Read::Gyro) > late_us(chain::Read::Accel) + read_us(mpu6xxx::GYRO.1) + 50
         && late_us(chain::Read::Gyro) + 100 < PERIOD_US
+        && START_US > late_us(chain::Read::Accel)
 );
+/// A gyro reading that starts later after its tick would be given up. The tick then flies without it.
+pub const START_US: u64 = late_us(chain::Read::Gyro) - read_us(mpu6xxx::GYRO.1) - 10;
 
 /// TIM2 and TIM3 prescaler: 72 MHz / (71 + 1) = 1 MHz (1 µs/tick).
 pub const TIM_US_PSC: u16 = (TIM_APB1_HZ / 1_000_000 - 1) as u16;

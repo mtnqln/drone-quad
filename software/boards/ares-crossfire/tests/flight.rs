@@ -15,7 +15,9 @@ use simu::{
     pilote::Pilote,
 };
 
-const FAULT: u64 = 3_000_000;
+/// The radio must be steady for 1 s before arming.
+const ARM: u64 = 1_100_000;
+const FAULT: u64 = 4_000_000;
 /// Computation of the fast part, more than the count in the README.
 const FAST_US: u64 = 60;
 const PULSE_US: u64 = 250;
@@ -61,8 +63,6 @@ impl Case {
 enum Line {
     Free,
     Busy(Read, u64),
-    /// The end of the last byte, before STOP or START.
-    Held,
     Broken,
 }
 
@@ -83,17 +83,10 @@ impl Io for Bus {
         if self.line == Line::Broken {
             return false;
         }
-        assert!(
-            matches!(self.line, Line::Free | Line::Held),
-            "bus collision"
-        );
+        assert_eq!(self.line, Line::Free, "bus collision");
         let len = if read == Read::Gyro { 6 } else { 7 };
         self.line = Line::Busy(read, self.now + read_us(len) + 10);
         true
-    }
-    fn release(&mut self) {
-        assert_eq!(self.line, Line::Held);
-        self.line = Line::Free;
     }
     fn recover(&mut self) {
         self.hung += u32::from(matches!(self.line, Line::Busy(..)));
@@ -183,10 +176,9 @@ impl Flight {
         if bad {
             self.bad += 1;
         } else {
-            self.bus.line = Line::Held;
+            self.bus.line = Line::Free;
         }
         self.board.complete((!bad).then_some(bytes), &mut self.bus);
-        assert_ne!(self.bus.line, Line::Held);
     }
 
     /// Everything that ends before `limit`, in order.
@@ -249,7 +241,7 @@ impl Controleur for Flight {
             assert_eq!(p.axes, [0.; 3]);
             let mut channels = [1500; 6];
             channels[2] = 1000 + (1000. * p.gaz).round() as u16;
-            channels[4] = if t < 200_000 { 1000 } else { 2000 };
+            channels[4] = if t < ARM { 1000 } else { 2000 };
             let frame = common::frame(channels, 0).into_iter().enumerate();
             self.wire
                 .extend(frame.map(|(i, b)| (tick + 120 * i as u64, b)));
@@ -272,7 +264,8 @@ impl Controleur for Flight {
             for read in [Read::Accel, Read::Gyro] {
                 self.readings(m, tick + late_us(read));
                 self.bus.now = self.bus.now.max(tick + late_us(read));
-                self.board.late(read, &mut self.bus);
+                let now = self.bus.now;
+                self.board.timer(now, core::iter::empty(), &mut self.bus);
                 self.repair(t);
             }
             self.main_thread(t);
@@ -304,7 +297,7 @@ impl Controleur for Flight {
 
 fn fly(case: Case) {
     let mut flight = Flight::new(case);
-    let seconds = if case == Case::Silence { 14 } else { 5 };
+    let seconds = if case == Case::Silence { 15 } else { 6 };
     let mut run = Essai::new(&PETIT_DRONE, Etat::default(), seconds * 1_000_000, 218);
     run.imu_hz = LOOP_HZ;
     run.retard = 1;
@@ -312,17 +305,17 @@ fn fly(case: Case) {
     run.gusts = (case == Case::Gust).then_some(Gusts::STRONG);
     run.radio_muette = (case == Case::Silence).then_some((FAULT, u64::MAX));
     let mut pilot = Pilote::new(run.drone, Some(2.));
-    pilot.gaz_bas_us = 300_000;
+    pilot.gaz_bas_us = ARM + 100_000;
     let mut peak = 0_f64;
     let mut impact = 0_f64;
     let mut cut = None;
     let end = simuler(&run, LOOP_HZ, &mut flight, &pilot, None, |tick| {
         let t = tick.t_us;
         let out = tick.sortie;
-        if t < 200_000 {
+        if t < ARM {
             assert_eq!(out.moteurs, [0.; 4], "{case:?} at {t} us");
         }
-        if t < 1_000_000 || (case.stop().is_some() && t >= FAULT) {
+        if t < ARM + 800_000 || (case.stop().is_some() && t >= FAULT) {
             return;
         }
         // The last frame ends 17_120 us before FAULT, and is read at the next tick.
@@ -352,7 +345,7 @@ fn fly(case: Case) {
     let bus = &flight.bus;
     let after = |date: u64| date.saturating_sub(FAULT + 10_000);
     println!(
-        "{case:?}: peak {peak:.2} deg, last turn {} us and last feed {} us after 3 s, \
+        "{case:?}: peak {peak:.2} deg, last turn {} us and last feed {} us after the fault, \
          longest without feed {} us, impact {impact:.2} m/s, cut {cut:?} us, {} lost",
         after(bus.turned),
         after(bus.fed),

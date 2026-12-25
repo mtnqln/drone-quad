@@ -1,9 +1,11 @@
 //! I2C2 master (PB10, PB11) at 400 kHz. A reading costs five short interrupts and one from the
-//! DMA. Nothing here waits, except `repair` and `Blocking`, both only for the main thread.
+//! DMA. `repair` and `Blocking` wait, only in the main thread. `start` waits for the end of a STOP,
+//! a few µs, only when a gyro follows an acceleration directly.
 //!
-//! Sources: RM0008 rev 21 §26.3.3, §26.3.7 and table 78 (I2C2_RX is DMA1 channel 5). ES096 rev 15
-//! §2.8: the DMA reads the bytes, so no event of a reception has a deadline (§2.8.1, §2.8.2). The
-//! others hold SCL low. A start that never comes is given up by `Board::late` (§2.8.4).
+//! Sources: RM0008 rev 21 §26.3.3, §26.3.7 (the interrupt of the DMA sends the STOP) and table 78
+//! (I2C2_RX is DMA1 channel 5). ES096 rev 15 §2.8: the DMA reads the bytes, so no event of a
+//! reception has a deadline (§2.8.1, §2.8.2). The others hold SCL low. A start that never comes is
+//! given up by `Board::timer` (§2.8.4).
 use super::*;
 use board_f103::{
     pins::{I2C_SCL, I2C_SDA, IMU_ADDR},
@@ -31,6 +33,8 @@ const LAST: u32 = 1 << 12;
 const SB: u32 = 1;
 const ADDR: u32 = 1 << 1;
 const BTF: u32 = 1 << 2;
+/// OVR, AF, ARLO and BERR.
+const FAULTS: u32 = 0xf << 8;
 const BUSY: u32 = 1 << 1;
 
 // DMA1 channel 5 (RM0008 §13.4).
@@ -46,8 +50,12 @@ const DMA_FLAGS: u32 = 0xf << 16;
 /// Bytes from the peripheral to increasing addresses, with the end and error interrupts.
 const DMA_READ: u32 = 1 << 7 | 1 << 3 | 1 << 1 | 1;
 
-/// Useless interrupts in a row before the bus counts as dead. Some come while a START is sent.
-const SPINS: u8 = 100;
+/// 100 µs without progress while useless interrupts come: the bus is dead. A few always come, because
+/// BTF stays set until the repeated START is on the wire (RM0008 §26.6.6). Without this limit they
+/// would block the lower priorities, and so `Board::timer`.
+const STUCK: u32 = 7200;
+/// 10 µs for a STOP. Estimate at 400 kHz: 5 µs after the last byte is read.
+const STOP_LIMIT: u32 = 720;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
@@ -59,8 +67,6 @@ enum Phase {
     Restart,
     ReadAddress,
     Read,
-    /// The last byte came. SCL stays low until a START or a STOP.
-    Held,
     Written,
     Failed,
     /// Waits for `repair`.
@@ -72,14 +78,15 @@ struct Transfer {
     phase: Phase,
     register: u8,
     value: Option<u8>,
-    spins: u8,
+    /// `cycles` of the last progress.
+    since: u32,
 }
 
 static STATE: Mutex<Cell<Transfer>> = Mutex::new(Cell::new(Transfer {
     phase: Phase::Broken,
     register: 0,
     value: None,
-    spins: 0,
+    since: 0,
 }));
 
 /// Written by the DMA from `start` to the end of the transfer, read only after it.
@@ -104,24 +111,29 @@ pub(super) fn init() {
     repair();
 }
 
+fn phase() -> Phase {
+    free(|cs| STATE.borrow(cs).get().phase)
+}
+
 /// Reads `len` bytes, 2 to 8, or writes `value`. False: the bus is not free.
 pub fn start(register: u8, value: Option<u8>, len: usize) -> bool {
-    free(|cs| {
-        let s = STATE.borrow(cs);
-        // CR1 must not change while a START or a STOP is under way (RM0008 §26.6.1).
-        let ready = match s.get().phase {
-            Phase::Held => true,
-            Phase::Idle => I2C2.read(SR2) & BUSY == 0 && I2C2.read(CR1) & (START | STOP) == 0,
-            _ => false,
-        };
-        if !ready {
+    if phase() != Phase::Idle {
+        return false;
+    }
+    // CR1 must not change before the hardware clears STOP (RM0008 §26.6.1).
+    let since = cycles();
+    while I2C2.read(CR1) & (START | STOP) != 0 || I2C2.read(SR2) & BUSY != 0 {
+        if cycles().wrapping_sub(since) > STOP_LIMIT {
             return false;
         }
+    }
+    free(|cs| {
+        let s = STATE.borrow(cs);
         s.set(Transfer {
             phase: Phase::Start,
             register,
             value,
-            spins: 0,
+            since: cycles(),
         });
         DMA1.write(DMA_CCR, 0);
         DMA1.write(DMA_IFCR, DMA_FLAGS);
@@ -137,15 +149,6 @@ pub fn start(register: u8, value: Option<u8>, len: usize) -> bool {
     })
 }
 
-pub fn release() {
-    free(|cs| {
-        if STATE.borrow(cs).get().phase == Phase::Held {
-            I2C2.write(CR1, PE | STOP);
-            set_phase(Phase::Idle);
-        }
-    });
-}
-
 /// Gives up the transfer. The bus stays closed until `repair`.
 pub fn recover() {
     free(|_| {
@@ -156,18 +159,20 @@ pub fn recover() {
     });
 }
 
-/// The end of a reading: its bytes, or `Some(None)` if it failed.
+/// The end of a reading: its bytes, or `Some(None)` if it failed. Sends the STOP.
 pub fn finished() -> Option<Option<[u8; 7]>> {
     free(|cs| {
         let flags = DMA1.read(DMA_ISR);
         match STATE.borrow(cs).get().phase {
-            Phase::Read if flags & DMA_ERROR != 0 => {}
+            // An error whose interrupt still waits also counts.
+            Phase::Read if flags & DMA_ERROR != 0 || I2C2.read(SR1) & FAULTS != 0 => {}
             Phase::Failed => {}
             Phase::Read if flags & DMA_DONE != 0 => {
                 DMA1.write(DMA_CCR, 0);
                 DMA1.write(DMA_IFCR, DMA_FLAGS);
                 I2C2.write(CR2, I2C2_FREQ_MHZ);
-                set_phase(Phase::Held);
+                I2C2.write(CR1, PE | STOP);
+                set_phase(Phase::Idle);
                 // SAFETY: the DMA is off, and only a caller of this function starts it again.
                 let b = unsafe { core::ptr::addr_of!(BYTES).read_volatile() };
                 return Some(Some([b[0], b[1], b[2], b[3], b[4], b[5], b[6]]));
@@ -190,9 +195,8 @@ fn end(phase: Phase) {
 pub(super) unsafe extern "C" fn I2C2_EV_IRQ() {
     free(|cs| {
         let cell = STATE.borrow(cs);
-        let mut s = cell.get();
+        let s = cell.get();
         let sr1 = I2C2.read(SR1);
-        s.spins += 1;
         let next = match s.phase {
             Phase::Start if sr1 & SB != 0 => {
                 I2C2.write(DR, u32::from(IMU_ADDR) << 1);
@@ -226,22 +230,32 @@ pub(super) unsafe extern "C" fn I2C2_EV_IRQ() {
                 let _ = I2C2.read(SR2);
                 Phase::Read
             }
-            _ if s.spins < SPINS => return cell.set(s),
+            _ if cycles().wrapping_sub(s.since) < STUCK => return,
             _ => return end(Phase::Failed),
         };
         cell.set(Transfer {
             phase: next,
-            spins: 0,
+            since: cycles(),
             ..s
         });
     });
 }
 
 /// No answer, lost arbitration or a wrong START or STOP. `repair` resets the peripheral.
+/// `finished` or `recover` may have ended the transfer just before: then nothing is left to fail.
 #[no_mangle]
 pub(super) unsafe extern "C" fn I2C2_ER_IRQ() {
-    I2C2.write(SR1, 0);
-    free(|_| end(Phase::Failed));
+    free(|_| {
+        let error = I2C2.read(SR1) & FAULTS != 0;
+        I2C2.write(SR1, 0);
+        let over = matches!(
+            phase(),
+            Phase::Idle | Phase::Written | Phase::Failed | Phase::Broken
+        );
+        if error && !over {
+            end(Phase::Failed);
+        }
+    });
 }
 
 /// 2 µs, longer if an interrupt comes.
@@ -251,11 +265,13 @@ fn pause() {
 }
 
 /// Main thread only, about 50 µs. Frees SDA with up to 9 clocks, moves both lines once to unlock
-/// the analog filters, then resets the peripheral: ES096 §2.8.7.
-pub fn repair() {
+/// the analog filters and checks that they follow, then resets the peripheral: ES096 §2.8.7.
+/// False: a line does not follow, and the bus stays closed.
+pub fn repair() -> bool {
     let line = |pin, high| {
         gpio_write(pin, high);
         pause();
+        gpio_read(pin) == high
     };
     I2C2.write(CR1, 0);
     gpio_write(I2C_SCL, true);
@@ -270,10 +286,18 @@ pub fn repair() {
         line(I2C_SCL, false);
         line(I2C_SCL, true);
     }
-    line(I2C_SDA, false);
-    line(I2C_SCL, false);
-    line(I2C_SCL, true);
-    line(I2C_SDA, true);
+    let moves = [
+        (I2C_SCL, true),
+        (I2C_SDA, true),
+        (I2C_SDA, false),
+        (I2C_SCL, false),
+        (I2C_SCL, true),
+        (I2C_SDA, true),
+    ];
+    let mut good = true;
+    for (pin, high) in moves {
+        good &= line(pin, high);
+    }
     gpio_mode(I2C_SCL, GPIO_AF_OD_50MHZ);
     gpio_mode(I2C_SDA, GPIO_AF_OD_50MHZ);
     I2C2.write(CR1, SWRST);
@@ -282,11 +306,12 @@ pub fn repair() {
     I2C2.write(0x1c, I2C2_CCR_400KHZ);
     I2C2.write(0x20, I2C2_TRISE_400KHZ);
     I2C2.write(CR1, PE);
-    set_phase(Phase::Idle);
+    set_phase(if good { Phase::Idle } else { Phase::Broken });
+    good
 }
 
 pub fn broken() -> bool {
-    free(|cs| STATE.borrow(cs).get().phase == Phase::Broken)
+    phase() == Phase::Broken
 }
 
 /// For the start-up only, before the interrupt of the DMA is on.
@@ -313,14 +338,13 @@ impl I2cBus for Blocking {
             repair();
             return Err(BusError::Nack);
         };
-        release();
         out.iter_mut().zip(bytes).for_each(|(to, b)| *to = b);
         Ok(())
     }
 
     fn write(&mut self, _: u8, register: u8, value: u8) -> Result<(), BusError> {
         Self::wait(|| start(register, Some(value), 0).then_some(()))?;
-        let ok = Self::wait(|| match free(|cs| STATE.borrow(cs).get().phase) {
+        let ok = Self::wait(|| match phase() {
             Phase::Written => Some(true),
             Phase::Failed => Some(false),
             _ => None,

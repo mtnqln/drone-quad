@@ -70,7 +70,8 @@ fn loss_damage_held_age_and_disarm_follow_the_same_link_rules() {
     let t = send(&mut input, channels, 0, false);
     assert_eq!(input.link(), Link::OutOfRange);
     assert!(!input.command(t).unwrap().enabled);
-    assert_eq!(input.command(t).unwrap().age_us, 32000);
+    // The date of the switch-off, not of the old sticks: too old, the kernel would ignore it.
+    assert_eq!(input.command(t).unwrap().age_us, 4000);
     for (throttle, flags) in [(1500, 8), (940, 0)] {
         channels = [1500, 1500, 1500, 1500, 1800, 1500];
         send(&mut input, channels, 0, false);

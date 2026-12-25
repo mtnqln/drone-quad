@@ -5,12 +5,13 @@ The board is probably Naze32-compatible (USB is a CP2102). Chip, crystal and **e
 Written from ST and InvenSense documents and public hardware notes only, no GPL code.
 
 STM32F103, 72 MHz, no FPU, 20 KiB RAM, assumed 64 KiB flash. The [integer kernel](../../fixed/README.md) runs at 2 kHz.
-A crystal of 8 or 12 MHz is recognised at start, anything else stops with all motor pins low.
+A crystal of 8 or 12 MHz is recognised at start, anything else stops with all motor pins low. The window is -3 to +2.6 %, the
+drift of the internal clock: a crystal up to 5 % too fast could still pass, so read its marking.
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| `ares-crossfire` | 45,028 B, 69 % of 64 KiB | 1,108 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
-| `ares-crossfire-motors` | 45,884 B, 70 % | 1,108 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
+| `ares-crossfire` | 45,708 B, 70 % of 64 KiB | 1,176 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 46,588 B, 71 % | 1,176 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
 The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 
@@ -18,37 +19,41 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 
 | Time | What happens | Processor |
 |---:|---|---|
-| 0 | TIM3: gyro reading starts, then the radio bytes are decoded | free after 1 to 39 µs |
-| ~213 µs | Last gyro byte (DMA): fast part, then the motor pulse | 38 µs at most |
+| 0 | TIM3: gyro reading starts, then the radio bytes are decoded | free after 1 to 45 µs |
+| ~213 µs | Last gyro byte (DMA): fast part, then the motor pulse | 42 µs at most |
 | ~255 µs | Every second loop: status and acceleration reading starts | free |
-| ~490 µs | Its end. If it passes the next tick, the gyro follows directly on the bus | |
+| ~490 µs | Its end. If it passes the next tick, the gyro follows after the STOP | at most 10 µs of waiting |
 
 - [`chain.rs`](src/chain.rs) decides all this without a register. The board and the simulator run the same file.
-- The slow part of the kernel is the main thread. Every interrupt can cut it. Nothing waits on the bus in flight.
+- The slow part of the kernel is the main thread. Every interrupt can cut it. In an interrupt, only the end of a STOP is waited for.
+- Every decision comes from the clock, not from the interrupt that woke the chain. Merged ticks count as one, with one fast part.
+- A reading keeps the date of the tick in which it started.
 - A reading still missing at 70 µs (acceleration) or 350 µs (gyro) is given up. The main thread repairs the bus in about 50 µs.
-- In flight a lost reading keeps the last value, and the kernel limits its age. On the ground it disarms.
-- After any reset, the arm switch must be seen off once. Before the loop, the drone must be still and level for 100 ms.
-- **From sensor to motor:** 0.98 ms filter in the chip, 0 to 125 µs sample age, ~213 µs bus, ~40 µs fast part, 125 to 250 µs pulse:
+  A tick seen more than 137 µs late flies at once with the last gyro.
+- In flight a lost reading keeps the last value for at most 2.5 ms. On the ground it disarms.
+- **Arming:** the rules of the F405 board, `drivers::arming::Lock`. Switch seen off, radio steady for 1 s, throttle low, level, assist
+  switch (channel 6) off, sensor and kernel ready. A refusal or a stop stays until the switch is off again. Before the loop, the drone must be still and level for 100 ms.
+- **From sensor to motor:** 0.98 ms filter in the chip, 0 to 125 µs sample age, ~213 µs bus, ~42 µs fast part, 125 to 250 µs pulse:
   about 1.4 to 1.6 ms. The kernel filter and the ESC come on top. Bus overhead (10 µs) and motor registers are estimates.
 
 ## Processor budget at 2 kHz, 36,000 cycles per loop
 
-Counted with the Cortex-M3 cycle counter of the project (issue 213) on the simulated flights of `tests/flight.rs`: 117,992 fast
-parts, same motor values as on the PC each time. Low to high bound. "Worst" is the worst seen, not a proof.
+Counted with [`m3`](../../m3/README.md) on the simulated flights of `tests/flight.rs`: 137,992 fast
+parts, same motor values as on the PC each time. The program that did it is not in the repository. Low to high bound. "Worst" is the worst seen, not a proof.
 
 | Part | Mean | Worst |
 |---|---:|---:|
-| Tick with radio decoding | 144 to 216 | 1,938 to 2,823 |
-| Gyro end: fast part, job for the slow part | 1,718 to 2,453 | 1,904 to 2,730 |
-| End of the acceleration, per loop | 143 to 217 | 285 to 434 |
-| Two late checks | 66 to 96 | 68 to 98 |
-| Slow part | 3,530 to 5,064 | 11,267 to 16,126 |
-| Answer to the fast part, interrupts off | 158 to 222 | 187 to 269 |
-| ***Estimate***: ~15 interrupt entries, bus, DMA and motor registers | 2,000 | 2,500 |
-| **Sum** | **7,800 to 10,300, 22 to 29 %** | **18,100 to 25,000, 50 to 69 %** |
+| Tick with radio decoding | 182 to 274 | 2,187 to 3,185 |
+| Gyro end: fast part, job for the slow part | 1,854 to 2,652 | 2,085 to 3,004 |
+| End of the acceleration, per loop | 144 to 223 | 288 to 446 |
+| Two late checks | 210 to 288 | 240 to 340 |
+| Slow part | 3,436 to 4,923 | 11,312 to 16,215 |
+| Answer to the fast part, interrupts off | 184 to 268 | 215 to 321 |
+| ***Estimate***: ~15 interrupt entries, bus, DMA and motor registers, STOP | 2,000 | 3,000 |
+| **Sum** | **8,000 to 10,600, 22 to 30 %** | **19,300 to 26,500, 54 to 74 %** |
 
-After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 5 KB, from the
-frames in the image (main 3,208, slow part 824, tick 628, four nested interrupts ~250), plus 1.1 KB static. *Estimate.*
+A late check that gives up a reading takes the place of the gyro end, 1,965 to 2,812. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 5 KB, from the
+frames in the image (main 3,330, slow part 832, tick 636, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
 
 ## Faults
 
@@ -58,27 +63,35 @@ The watchdog resets the board 5.6 to 11.2 ms after the last feed. It is fed only
 | Fault in flight | Motors | Then | Seen on the PC |
 |---|---|---|---|
 | One or two lost readings, error or stuck bus | go on | | flies on |
-| One to three lost ticks, slow part 1 ms late | go on | | flies on |
-| Gyro, acceleration or bus dead, sensor reset | 3 ms | watchdog | 1.9 ms |
+| Interrupts blocked up to 1.6 ms, slow part 1 ms late | go on | | flies on |
+| Interrupts blocked 1.6 to 2 ms | go on, or stop when the acceleration is 2.5 ms old | stays stopped until the switch is off | 1 of 5 stops |
+| Gyro, acceleration or bus dead, sensor reset | 3 ms | watchdog. If the sensor comes back first: no reset, stopped until the switch is off | 1.9 ms |
+| Pilot switches off | next fast part after the second S-BUS frame, even if the slow part is blocked | can arm again | 1 ms after the frame |
+| Stop decided by the slow part | no new turning pulse, the running one ends in 0.25 ms. Stop pulse at once or at the next tick | stays stopped until the switch is off | same |
 | Slow part blocked | 3 ms | watchdog | 2.3 ms |
 | Fast part, timer or DMA interrupt blocked | no new pulse, the running one ends in 0.25 ms | watchdog | 0 |
-| Panic, HardFault, unknown interrupt | pins low in a few µs | watchdog | not tested |
+| Panic, HardFault, unknown interrupt | pins low in a few µs, a running pulse is cut | watchdog | not tested |
 | Crystal stops | clock monitor, then as a panic. Delay *not verified* | watchdog | not tested |
 | Motor timer blocked | no new pulse | watchdog | 0 |
 | Gyro frozen | 50 ms | stays stopped until the switch is off | 49.8 ms |
 | Radio lost | descent after 0.5 s, then cut | | on the ground at 3.5 s, from 2 m |
 
-A stop decided by the slow part goes out at once, or at the next tick if a pulse is running: a cut pulse could look like a valid one.
+**Cut a running pulse?** A stop by the program lets it end, because a stop pulse follows. If the interrupts were just blocked for about
+a whole tick, that pulse can come one tick later. A fault cuts it: the pulse only gets shorter, so it asks for less
+throttle or is below 125 µs, and nothing follows. Waiting would be worse: after a crystal stop the timers are 9 times slower, and the pulse
+would grow past full throttle.
 
 ## What a human must check, without propellers
 
 1. Chip and crystal marking, every pad with a multimeter, `ACTIVE_MOTORS`, motor order and direction.
 2. Default image: the six pads stay low during power-up, reset and run.
-3. `STATS` with a debugger, 32-bit words: ticks, mode, lost readings, damaged radio bytes, longest gyro end to pulse and longest slow
+3. `STATS` with a debugger, without halting the processor (the watchdog then resets it), 32-bit words: fast parts, mode, lost readings, damaged radio bytes, longest gyro end to pulse and longest slow
    part (cycles), crystal in MHz. Lost readings must stay near 0. Compare the cycles with the table above.
-4. With a logic analyser: bus timing, the direct start after an acceleration, one pulse per loop.
+4. With a logic analyser: bus timing, the gyro that follows an acceleration, one pulse per loop.
 5. Pull SDA low, then SCL, stop the radio, block each part in a test image: measure the stop times, and what the ESC does.
 6. Orientation of the sensor (`IMU_ROTATION`), signs and range of the sticks, failsafe of the receiver.
+7. `PB2`: on a Rev6 it may drive the inverter of the radio line. The program does not touch it. *Not verified.*
+8. The start needs an acceleration within 3 % of 1 g while still. A sensor with a larger offset never starts: measure it.
 
 **Not done:** battery voltage (pin unknown, the kernel gets `None`), log, settings. Descent thrust and drag are the defaults of
 the kernel, not values of this drone.
@@ -90,7 +103,10 @@ the kernel, not values of this drone.
 - **Status with the acceleration, 7 bytes:** shows a sensor that reset alone, whose range would be wrong.
 - **4 kHz does not fit:** the gyro alone takes 203 of 250 µs at 400 kHz, the limit of the chip.
 - **DMA:** I2C2_RX is DMA1 channel 5 (RM0008 rev 21 table 78). It avoids the deadlines of ES096 rev 15 §2.8.1 and §2.8.2.
-  The repair follows §2.8.7. A new START right after the refused last byte, without STOP, follows RM0008 §26.3.3. On DMA it is *not verified*.
+  The repair follows §2.8.7 and checks that both lines move. The interrupt of the DMA sends the STOP (RM0008 §26.3.7), and a
+  START waits until the chip cleared it (§26.6.1).
+- **Repeated START:** after the register byte, BTF stays set until the START is on the wire (§26.6.6), so the interrupt repeats for about
+  2 to 3 µs. After 100 µs the bus counts as dead.
 - **Priorities:** TIM2 1, I2C2 2, USART2 3, TIM3 and DMA 5. The last two share one priority, so the chain never interrupts itself.
 
 ## Naze32-compatible pins to verify (`src/pins.rs` — all *not verified*)

@@ -4,6 +4,7 @@ use board_f103::{
     chain::{Board, Io, Read},
     RxByte, PERIOD_US,
 };
+use drivers::arming::{Reason, State};
 use fixed::{Mode, Slow};
 
 #[derive(Default)]
@@ -24,9 +25,6 @@ impl Io for Bus {
         }
         !self.closed
     }
-    fn release(&mut self) {
-        self.calls.push("release");
-    }
     fn recover(&mut self) {
         self.calls.push("recover");
         self.closed = true;
@@ -44,6 +42,9 @@ impl Io for Bus {
     }
 }
 
+/// 1.05 s with the switch off: the radio must be steady for 1 s before arming.
+const OFF: u32 = 2100;
+
 struct Ground {
     board: Board,
     slow: Slow,
@@ -54,6 +55,7 @@ struct Ground {
     pilot: Option<(bool, u16)>,
     fail: Option<Read>,
     skip_slow: bool,
+    tilted: bool,
 }
 
 impl Ground {
@@ -68,6 +70,7 @@ impl Ground {
             pilot,
             fail: None,
             skip_slow: false,
+            tilted: false,
         }
     }
 
@@ -77,6 +80,8 @@ impl Ground {
         };
         let mut bytes = match read {
             Read::Gyro => [0, 5, 0, 5, 0, 5, 0],
+            // 27 degrees: 0.4 rad is 23.
+            Read::Accel if self.tilted => [1, 4, 0, 0, 1, 8, 0],
             Read::Accel => [1, 0, 1, 0, 1, 8, 0],
         };
         bytes[5] ^= (self.ticks % 2) as u8; // not frozen
@@ -120,7 +125,7 @@ impl Ground {
     /// Switch off, then on.
     fn armed(throttle: u16) -> Self {
         let mut g = Self::new(Some((false, 1000)));
-        g.ticks(200);
+        g.ticks(OFF);
         g.pilot = Some((true, 1000));
         g.ticks(200);
         assert_eq!(g.board.mode, Mode::Pilot);
@@ -136,19 +141,16 @@ fn motors_come_right_after_the_gyro_and_the_acceleration_every_second_tick() {
     g.ticks(11);
     for _ in 0..5 {
         g.tick();
-        assert_eq!(g.bus.calls, ["gyro", "release", "motors", "feed"]);
+        assert_eq!(g.bus.calls, ["gyro", "motors", "feed"]);
         g.tick();
-        assert_eq!(
-            g.bus.calls,
-            ["gyro", "release", "motors", "feed", "accel", "release"]
-        );
+        assert_eq!(g.bus.calls, ["gyro", "motors", "feed", "accel"]);
     }
     // A spurious interrupt does nothing.
     g.bus.calls.clear();
     g.board.complete(None, &mut g.bus);
-    g.board.timer(g.t + 499, core::iter::empty(), &mut g.bus);
-    g.board.late(Read::Accel, &mut g.bus);
-    g.board.late(Read::Gyro, &mut g.bus);
+    for phase in [70, 350, 499] {
+        g.board.timer(g.t + phase, core::iter::empty(), &mut g.bus);
+    }
     assert!(g.bus.calls.is_empty());
 }
 
@@ -167,7 +169,7 @@ fn a_reset_with_the_switch_on_does_not_arm() {
 #[test]
 fn one_lost_reading_disarms_on_the_ground_only() {
     for read in [Read::Gyro, Read::Accel] {
-        for (throttle, wanted) in [(1000, Mode::Stop), (1500, Mode::Pilot)] {
+        for (throttle, wanted) in [(1000, State::Blocked(Reason::Imu)), (1500, State::Armed)] {
             let mut g = Ground::armed(throttle);
             g.fail = Some(read);
             while g.board.lost == 0 {
@@ -175,11 +177,14 @@ fn one_lost_reading_disarms_on_the_ground_only() {
             }
             g.fail = None;
             g.ticks(4);
-            assert_eq!(g.board.mode, wanted, "{read:?} {throttle}");
-            assert_eq!(g.bus.motors == [0; 4], wanted == Mode::Stop);
+            let stopped = wanted != State::Armed;
+            assert_eq!(g.board.state(), wanted, "{read:?} {throttle}");
+            assert_eq!(g.bus.motors == [0; 4], stopped);
             // The chain is healthy again, so the watchdog does not reset the board.
             assert!(g.bus.calls.contains(&"feed"));
-            if wanted == Mode::Stop {
+            if stopped {
+                g.ticks(1000);
+                assert_eq!(g.bus.motors, [0; 4]);
                 g.pilot = Some((false, 1000));
                 g.ticks(100);
                 g.pilot = Some((true, 1000));
@@ -223,4 +228,46 @@ fn a_stop_from_the_slow_part_does_not_wait_for_the_next_tick() {
     let d = g.slow.slow(g.board.pop().unwrap()).unwrap();
     g.board.publish(d, &mut g.bus);
     assert_eq!(g.bus.motors, [0; 4]);
+}
+
+#[test]
+fn a_lost_gyro_stops_a_flight_without_a_reset_and_never_restarts_alone() {
+    let mut g = Ground::armed(1500);
+    g.fail = Some(Read::Gyro);
+    // 2 ms of the last value, then stopped.
+    for lost in 1..=8 {
+        g.tick();
+        assert_eq!(g.bus.motors == [0; 4], lost > 4, "{lost}");
+    }
+    g.fail = None;
+    for tick in 0..2000 {
+        g.tick();
+        assert_eq!(g.bus.motors, [0; 4]);
+        assert!(tick == 0 || g.bus.calls.contains(&"feed"));
+    }
+    assert_eq!(g.board.state(), State::Blocked(Reason::Imu));
+    g.pilot = Some((false, 1000));
+    g.ticks(100);
+    g.pilot = Some((true, 1000));
+    g.ticks(100);
+    assert_eq!(g.board.mode, Mode::Pilot);
+}
+
+#[test]
+fn arming_needs_a_steady_radio_and_a_level_board() {
+    let mut g = Ground::new(Some((false, 1000)));
+    g.ticks(1000); // 0.5 s
+    g.pilot = Some((true, 1000));
+    g.ticks(4000);
+    assert_eq!(g.board.state(), State::Blocked(Reason::Radio));
+    assert_eq!((g.board.mode, g.bus.motors), (Mode::Idle, [0; 4]));
+    for (tilt, wanted) in [(true, State::Blocked(Reason::Tilt)), (false, State::Armed)] {
+        g.pilot = Some((false, 1000));
+        g.ticks(100);
+        g.tilted = tilt;
+        g.ticks(4);
+        g.pilot = Some((true, 1000));
+        g.ticks(100);
+        assert_eq!(g.board.state(), wanted);
+    }
 }

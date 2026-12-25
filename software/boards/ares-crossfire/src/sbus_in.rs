@@ -42,6 +42,15 @@ impl SbusInput {
     }
 
     pub fn command(&self, now_us: u64) -> Option<Command> {
+        // Newer than the sticks. Also the only way to disarm after a failsafe with a broken channel.
+        if let Some(age_us) = self.0.switch_off_age(now_us) {
+            return Some(Command {
+                age_us,
+                enabled: false,
+                axes: [0; 3],
+                throttle: 0,
+            });
+        }
         let s = self.0.sticks(now_us)?;
         let [roll, pitch, yaw] = s.axes;
         Some(Command {
@@ -50,6 +59,11 @@ impl SbusInput {
             throttle: s.throttle * 2,
             axes: [stick(roll, TILT), stick(pitch, TILT), stick(yaw, YAW)],
         })
+    }
+
+    /// The assist switch. This board has no assist: it only refuses arming.
+    pub fn assist(&self) -> bool {
+        self.0.assist_requested()
     }
 
     pub fn link(&self) -> LinkState {

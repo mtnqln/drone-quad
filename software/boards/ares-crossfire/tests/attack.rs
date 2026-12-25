@@ -1,12 +1,15 @@
-//! Independent adversarial tests for the Crossfire board (issue 229).
-//! Failing proofs of findings are marked `#[ignore = "finding N"]` so the default suite stays green.
-//! Run `cargo test --offline --locked --test attack -- --ignored` to see every finding fail.
+//! Independent adversarial tests for the Crossfire board (issue 229). Each finding failed before its
+//! fix. `REVIEW.md` gives the decision for each one.
 mod common;
 use board_f103::{
     chain::{Board, Io, Read},
     select_hse, RxByte, PERIOD_US,
 };
+use drivers::arming::{Reason, State};
 use fixed::{Mode, Slow};
+
+/// 1.05 s with the switch off: the radio must be steady for 1 s before arming.
+const OFF: u32 = 2100;
 
 #[derive(Default)]
 struct RigBus {
@@ -33,7 +36,6 @@ impl Io for RigBus {
         }
         true
     }
-    fn release(&mut self) {}
     fn recover(&mut self) {
         self.closed = true;
         self.reading = None;
@@ -155,8 +157,7 @@ impl Rig {
 
     fn flying() -> Self {
         let mut r = Self::new();
-        r.channels = [1500, 1500, 1000, 1500, 1000, 1000];
-        r.ticks(120);
+        r.ticks(OFF);
         r.channels[4] = 2000;
         r.ticks(120);
         assert_eq!(r.board.mode, Mode::Pilot);
@@ -168,7 +169,6 @@ impl Rig {
 }
 
 #[test]
-#[ignore = "finding 1"]
 fn finding_1_late_tick_sticks_waiting_and_latches_fast_failed_in_flight() {
     let mut r = Rig::flying();
     // Ensure we start with no accel pending, and accel will be due on the next tick.
@@ -178,37 +178,31 @@ fn finding_1_late_tick_sticks_waiting_and_latches_fast_failed_in_flight() {
     assert_eq!(r.bus.reading, None);
 
     // TIM3_IRQ delayed by 360 us (< 1 tick; README claims 1..3 lost ticks fly on).
-    // Real main.rs TIM3_IRQ runs late(Accel), late(Gyro), then timer().
     r.t += PERIOD_US;
     r.ticks += 1;
     let delayed = r.t + 360;
     r.bus.now = delayed;
-    r.board.late(Read::Accel, &mut r.bus);
-    r.board.late(Read::Gyro, &mut r.bus);
+    r.bus.motor_calls = 0;
     r.board.timer(delayed, core::iter::empty(), &mut r.bus);
-    assert_eq!(r.bus.reading, Some(Read::Gyro));
+    // Too late for a reading: this tick flies at once with the last gyro. The proof asserted here,
+    // and below, the readings that made the defect.
+    assert_eq!((r.bus.reading, r.bus.motor_calls), (None, 1));
 
-    // Next tick arrives 140 us later while the 213 us Read::Gyro is still in progress.
+    // Next tick arrives 140 us later.
     r.t += PERIOD_US;
     r.ticks += 1;
     r.bus.now = r.t;
     r.board.timer(r.t, core::iter::empty(), &mut r.bus);
 
-    // Read::Gyro finishes 73 us into the new tick: `waiting` is left true and Read::Accel starts.
-    r.bus.now = r.t + 73;
+    r.bus.now = r.t + 213;
     r.finish_read();
     assert_eq!(r.bus.reading, Some(Read::Accel));
-
-    // Read::Accel finishes at +338 us: stale `waiting == true` immediately starts a second Read::Gyro.
-    r.bus.now = r.t + 338;
-    r.finish_read();
-    assert_eq!(r.bus.reading, Some(Read::Gyro));
-
-    // At +350 us, late(Gyro) fires -> fly_without_gyro() calls Fast::fast() a second time
-    // with the same sample.time_us -> gap == 0 < 500 -> Fast.failed = true!
     r.bus.now = r.t + 350;
-    r.board.late(Read::Gyro, &mut r.bus);
-    r.bus.closed = false;
+    r.board.timer(r.t + 350, core::iter::empty(), &mut r.bus);
+    r.bus.now = r.t + 478;
+    r.finish_read();
+    // One fast part per tick, and no second gyro.
+    assert_eq!((r.bus.reading, r.bus.motor_calls), (None, 2));
     r.drain_slow();
     r.ticks(4);
 
@@ -222,12 +216,11 @@ fn finding_1_late_tick_sticks_waiting_and_latches_fast_failed_in_flight() {
 }
 
 #[test]
-#[ignore = "finding 2"]
 fn finding_2_arming_with_throttle_up_starts_motors_when_stick_is_lowered() {
     let mut r = Rig::new();
     // Arm switch seen OFF once on the ground.
     r.channels = [1500, 1500, 1000, 1500, 1000, 1000];
-    r.ticks(100);
+    r.ticks(OFF);
     assert_eq!(r.board.mode, Mode::Idle);
 
     // Pilot raises throttle to 50 % and flips arm switch ON -> must refuse AND latch blocked.
@@ -244,21 +237,26 @@ fn finding_2_arming_with_throttle_up_starts_motors_when_stick_is_lowered() {
         Mode::Idle,
         "lowering throttle with arm switch left ON armed immediately"
     );
-}
-
-#[test]
-#[ignore = "finding 2"]
-fn finding_2b_arming_with_ch6_assist_switch_on_is_not_refused() {
-    let mut r = Rig::new();
-    r.channels = [1500, 1500, 1000, 1500, 1000, 2000];
+    assert_eq!(r.board.state(), State::Blocked(Reason::Throttle));
+    r.channels[4] = 1000;
     r.ticks(100);
     r.channels[4] = 2000;
     r.ticks(100);
-    assert_eq!(r.board.mode, Mode::Idle, "armed with CH6 assist switch ON");
+    assert_eq!(r.board.mode, Mode::Pilot);
 }
 
 #[test]
-#[ignore = "finding 3"]
+fn finding_2b_arming_with_ch6_assist_switch_on_is_not_refused() {
+    let mut r = Rig::new();
+    r.channels = [1500, 1500, 1000, 1500, 1000, 2000];
+    r.ticks(OFF);
+    r.channels[4] = 2000;
+    r.ticks(100);
+    assert_eq!(r.board.mode, Mode::Idle, "armed with CH6 assist switch ON");
+    assert_eq!(r.board.state(), State::Blocked(Reason::Assist));
+}
+
+#[test]
 fn finding_3_accel_age_out_latches_slow_failed_even_after_recovery() {
     let mut r = Rig::flying();
 
@@ -267,8 +265,15 @@ fn finding_3_accel_age_out_latches_slow_failed_even_after_recovery() {
     r.ticks(8);
     assert_eq!(r.board.mode, Mode::Stop);
 
-    // Sensor recovers completely and pilot disarms on the ground.
+    // The motors never restart alone.
     r.fail_accel = false;
+    for _ in 0..2000 {
+        r.tick();
+        assert_eq!(r.bus.motors, [0; 4]);
+    }
+    assert_eq!(r.board.state(), State::Blocked(Reason::KernelStop));
+
+    // Sensor recovers completely and pilot disarms on the ground.
     r.channels[2] = 1000;
     r.channels[4] = 1000;
     r.ticks(100);
@@ -282,10 +287,12 @@ fn finding_3_accel_age_out_latches_slow_failed_even_after_recovery() {
         r.bus.fed,
         "watchdog remains unfed forever even after sensor recovered and pilot disarmed"
     );
+    r.channels[4] = 2000;
+    r.ticks(100);
+    assert_eq!(r.board.mode, Mode::Pilot);
 }
 
 #[test]
-#[ignore = "finding 4"]
 fn finding_4_merged_ticks_misdate_stale_accel_past_max_age() {
     let mut r = Rig::flying();
     // Ensure a fresh accel read just started at t0 (r.t).
@@ -305,14 +312,13 @@ fn finding_4_merged_ticks_misdate_stale_accel_past_max_age() {
     r.bus.now = r.t;
     r.board.timer(r.t, core::iter::empty(), &mut r.bus);
 
-    // The accel captured at t0 (already 2000 us old!) completes, but chain.rs:166 stamps
-    // accel_us = t0 + 1500 (1500 us in the future).
+    // The accel captured at t0 is already 2000 us old.
     r.finish_read(); // Accel -> starts Gyro
     r.finish_read(); // Gyro -> fly() at t0 + 2000
     r.drain_slow();
 
     // Now fail accel for 4 more ticks (+2000 us): at t0 + 4000 the real accel is 4000 us old
-    // (1500 us past MAX_AGE = 2500 us), yet Fast still accepts it as 2500 us old!
+    // (1500 us past MAX_AGE = 2500 us), Fast must refuse it.
     r.fail_accel = true;
     r.ticks(4);
 
@@ -323,7 +329,6 @@ fn finding_4_merged_ticks_misdate_stale_accel_past_max_age() {
 }
 
 #[test]
-#[ignore = "finding 5"]
 fn finding_5_tim3_irq_order_misses_late_accel_timeout_when_delayed_75_us() {
     let mut r = Rig::flying();
     // Advance until Read::Accel is pending at the end of a tick.
@@ -337,13 +342,11 @@ fn finding_5_tim3_irq_order_misses_late_accel_timeout_when_delayed_75_us() {
     }
 
     // Read::Accel hangs; TIM3_IRQ arrives 75 us late with both tick and late_accel flags set.
-    // Real main.rs executes late(Accel) before timer().
     r.t += PERIOD_US;
     r.ticks += 1;
     r.bus.now = r.t + 75;
     r.bus.recovered = false;
     r.bus.motor_calls = 0;
-    r.board.late(Read::Accel, &mut r.bus);
     r.board.timer(r.t + 75, core::iter::empty(), &mut r.bus);
 
     assert!(
@@ -353,7 +356,6 @@ fn finding_5_tim3_irq_order_misses_late_accel_timeout_when_delayed_75_us() {
 }
 
 #[test]
-#[ignore = "finding 9"]
 fn finding_9_select_hse_accepts_crystals_wrong_by_more_than_uart_and_clock_limits() {
     // 8.5 MHz crystal vs 8 MHz HSI (+6.25%): PLL x9 = 76.5 MHz (> 72 MHz), UART error > 4.76%.
     assert_eq!(select_hse(25_600, 27_200), None);
@@ -362,7 +364,6 @@ fn finding_9_select_hse_accepts_crystals_wrong_by_more_than_uart_and_clock_limit
 }
 
 #[test]
-#[ignore = "finding 10"]
 fn finding_10a_sbus_cannot_disarm_after_failsafe_with_bad_ch6() {
     let mut r = Rig::flying();
     r.flags = 0x08; // FAILSAFE
@@ -381,9 +382,8 @@ fn finding_10a_sbus_cannot_disarm_after_failsafe_with_bad_ch6() {
 }
 
 #[test]
-#[ignore = "finding 10"]
 fn finding_10b_fast_path_disarm_is_unreachable_for_sbus() {
-    // Fast::fast() only sets immediate inhibit when c.age_us == 0, impossible for S-BUS (>= 1000 us).
+    // Without the slow part: the arming rules of the board stop the motors in the same fast part.
     let mut r = Rig::flying();
     r.channels[4] = 1000;
     // Send first switch-off frame (S-BUS steady check needs 2 agreeing frames).
@@ -425,9 +425,10 @@ fn finding_10b_fast_path_disarm_is_unreachable_for_sbus() {
     }
 }
 
+/// The rule: a running pulse always ends, since a cut one could ask for another valid throttle.
+/// After the stop no pulse that turns a motor starts, and the next tick sends the stop pulse.
 #[test]
-#[ignore = "finding 11"]
-fn finding_11_slow_stop_blocked_by_250us_oneshot_pulse_in_progress() {
+fn finding_11_after_a_stop_only_the_running_pulse_ends_and_the_next_tick_sends_stop() {
     let mut r = Rig::flying();
     // Realistic 250 us OneShot125 timer busy window (ARR = 9000 at 36 MHz).
     r.bus.pulse_us = 250;
@@ -450,16 +451,21 @@ fn finding_11_slow_stop_blocked_by_250us_oneshot_pulse_in_progress() {
 
     // Slow finishes at +380 us and publishes Mode::Stop while the 250 us pulse is still running.
     r.bus.now = r.t + 380;
+    let calls = r.bus.motor_calls;
     r.drain_slow();
     assert_eq!(r.board.mode, Mode::Stop);
-    assert_eq!(
-        r.bus.motors, [0; 4],
-        "publish() could not emit immediate stop because the 250 us OneShot125 timer is still busy"
-    );
+    assert_eq!(r.bus.motor_calls, calls);
+    r.finish_read();
+
+    r.t += PERIOD_US;
+    r.bus.now = r.t;
+    r.board.timer(r.t, core::iter::empty(), &mut r.bus);
+    r.bus.now = r.t + 253;
+    r.finish_read();
+    assert_eq!((r.bus.motors, r.bus.motor_calls), ([0; 4], calls + 1));
 }
 
 #[test]
-#[ignore = "finding 12"]
 fn finding_12_lost_accel_on_ground_skips_next_tick_retry() {
     let mut r = Rig::new();
     r.ticks(20);

@@ -9,15 +9,12 @@ mod hw;
 #[cfg(target_os = "none")]
 mod app {
     use super::hw::{self, bus, Hardware};
-    use board_f103::{
-        boot::Boot,
-        chain::{Board, Read},
-    };
+    use board_f103::{boot::Boot, chain::Board};
     use cortex_m::{asm::wfi, interrupt::free};
     use cortex_m_rt::entry;
     use fixed::Slow;
 
-    /// For the debugger: ticks, mode, lost readings, damaged radio bytes, longest gyro end to motor
+    /// For the debugger: fast parts, mode, lost readings, damaged radio bytes, longest gyro end to motor
     /// pulse, longest slow part with its interruptions (both in cycles), crystal in MHz.
     static mut STATS: [u32; 7] = [0; 7];
 
@@ -44,8 +41,7 @@ mod app {
         let Some(mut slow) = start() else { hw::halt() };
         loop {
             // The motors stop alone if this thread stops. It has the lowest priority.
-            if bus::broken() {
-                bus::repair();
+            if bus::broken() && bus::repair() {
                 // SAFETY: interrupts off.
                 free(|_| unsafe { board(|b| b.repaired(hw::micros(), &mut Hardware)) });
             }
@@ -96,26 +92,17 @@ mod app {
 
     #[no_mangle]
     unsafe extern "C" fn TIM3_IRQ() {
-        let [tick, late_accel, late_gyro] = hw::chain_timer();
+        hw::clear_chain_timer();
         board(|b| {
-            // More than one: this handler was blocked for long, and the tick is the last event.
-            if late_accel {
-                b.late(Read::Accel, &mut Hardware);
-            }
-            if late_gyro {
-                b.late(Read::Gyro, &mut Hardware);
-            }
-            if tick {
-                b.timer(
-                    hw::micros(),
-                    core::iter::from_fn(hw::serial::receive),
-                    &mut Hardware,
-                );
-                stat(0, |n| n.wrapping_add(1));
-                stat(1, |_| b.mode as u32);
-                stat(2, |_| b.lost);
-                stat(3, |_| hw::serial::lost());
-            }
+            b.timer(
+                hw::micros(),
+                core::iter::from_fn(hw::serial::receive),
+                &mut Hardware,
+            );
+            stat(0, |_| b.flown as u32);
+            stat(1, |_| b.mode as u32);
+            stat(2, |_| b.lost);
+            stat(3, |_| hw::serial::lost());
         });
     }
 

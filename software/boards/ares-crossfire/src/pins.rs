@@ -225,6 +225,20 @@ pub const MOTOR_PINS: [Pin; 4] = motor_pins(ACTIVE_MOTORS);
 /// Sources: OpenNaze `Naze32.sch` (`JP1` PWM1..PWM6), `juju.nz/michaelh/note/naze32/`. Not verified.
 pub const POSSIBLE_MOTOR_PINS: [Pin; 6] = [MOTOR_1, MOTOR_2, MOTOR_3, MOTOR_4, MOTOR_5, MOTOR_6];
 
+/// The possible motor pins of a port, one bit each.
+pub const fn pad_mask(port: Port) -> u32 {
+    let mut mask = 0;
+    let mut i = 0;
+    while i < POSSIBLE_MOTOR_PINS.len() {
+        let pin = POSSIBLE_MOTOR_PINS[i];
+        if pin.port as u8 == port as u8 {
+            mask |= 1 << pin.num;
+        }
+        i += 1;
+    }
+    mask
+}
+
 /// `CRL` (or `CRH` if `high`) of a port with its possible motor pins as 2 MHz push-pull outputs.
 /// The other pins keep the reset value, a floating input (RM0008 §9.2.1).
 pub const fn pad_setup(port: Port, high: bool) -> u32 {

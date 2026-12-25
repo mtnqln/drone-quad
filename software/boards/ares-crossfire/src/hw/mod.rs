@@ -5,7 +5,7 @@
 use board_f103::{
     chain::{Io, Read},
     combine_timer, late_us,
-    pins::{pad_setup, Pin, Port, LED, POSSIBLE_MOTOR_PINS},
+    pins::{pad_mask, pad_setup, Pin, Port, LED, POSSIBLE_MOTOR_PINS},
     prio, select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
     TIM3_ARR, TIM_US_PSC,
 };
@@ -158,9 +158,6 @@ impl Io for Hardware {
         };
         bus::start(register, None, len)
     }
-    fn release(&mut self) {
-        bus::release();
-    }
     fn recover(&mut self) {
         bus::recover();
     }
@@ -179,7 +176,7 @@ impl Io for Hardware {
 }
 
 // Before the RAM is ready, the reset code calls this: the six possible motor pads become outputs.
-// Their level is low, the reset value (RM0008 §9.2.4). In assembly, since Rust needs the RAM.
+// Their level is written low first (RM0008 §9.2.6). In assembly, since Rust needs the RAM.
 core::arch::global_asm!(
     ".section .text.__pre_init, \"ax\", %progbits",
     ".global __pre_init",
@@ -192,17 +189,23 @@ core::arch::global_asm!(
     "str r1, [r0]",
     "ldr r1, [r0]",
     "ldr r0, =0x40010800", // GPIOA
+    "ldr r1, ={am}",
+    "str r1, [r0, #0x14]", // BRR
     "ldr r1, ={al}",
     "str r1, [r0]",
     "ldr r1, ={ah}",
     "str r1, [r0, #4]",
     "ldr r0, =0x40010c00", // GPIOB
+    "ldr r1, ={bm}",
+    "str r1, [r0, #0x14]",
     "ldr r1, ={bl}",
     "str r1, [r0]",
     "ldr r1, ={bh}",
     "str r1, [r0, #4]",
     "bx lr",
     ".ltorg",
+    am = const pad_mask(Port::A),
+    bm = const pad_mask(Port::B),
     al = const pad_setup(Port::A, false),
     ah = const pad_setup(Port::A, true),
     bl = const pad_setup(Port::B, false),
@@ -228,6 +231,10 @@ pub fn set_led(on: bool) {
 
 /// Safe halt: masks IRQs, disables TIM1/TIM4 outputs, forces all possible motor pins LOW,
 /// and spins until IWDG resets the chip.
+///
+/// A running pulse is cut at once. It only becomes shorter: less throttle than the pulse asked, or
+/// below 125 µs. Waiting for its end is worse: after a crystal stop the timers run 9 times slower,
+/// and the pulse would grow past full throttle. No pulse follows.
 pub fn halt() -> ! {
     cortex_m::interrupt::disable();
     #[cfg(feature = "motors")]
@@ -377,29 +384,30 @@ pub fn init() -> Option<HseClock> {
     Some(hse)
 }
 
-/// Starts TIM3: a tick every period, and two `late_us` events after it.
+/// Starts TIM3: a tick every period, and two events just after each `late_us`.
+/// The clock of `Board::new` was read a few µs before, so the chain never sees an event too early.
 pub fn start_chain() {
     TIM3.write(0x00, 0);
     TIM3.write(0x28, u32::from(TIM_US_PSC));
     TIM3.write(0x2c, u32::from(TIM3_ARR));
-    TIM3.write(0x34, late_us(Read::Accel) as u32); // CCR1
-    TIM3.write(0x38, late_us(Read::Gyro) as u32); // CCR2
+    TIM3.write(0x34, late_us(Read::Accel) as u32 + 1); // CCR1
+    TIM3.write(0x38, late_us(Read::Gyro) as u32 + 1); // CCR2
     TIM3.write(0x14, 1); // UG: load PSC/ARR
     TIM3.write(0x10, 0); // clear UIF caused by UG
     TIM3.write(0x0c, 7); // UIE, CC1IE, CC2IE
     for irq in [Irq::Tim3, Irq::Dma1Ch5] {
         set_irq_priority(irq, prio::CHAIN);
-        // SAFETY: the board is ready, and only these two handlers and masked code use it.
+        cortex_m::peripheral::NVIC::unpend(irq); // left by the start-up
+                                                 // SAFETY: the board is ready, and only these two handlers and masked code use it.
         unsafe { cortex_m::peripheral::NVIC::unmask(irq) };
     }
     TIM3.write(0x00, 1); // CEN
 }
 
-/// Clears the events of TIM3 and gives them: tick, late acceleration, late gyro.
-pub fn chain_timer() -> [bool; 3] {
-    let sr = TIM3.read(0x10);
-    TIM3.write(0x10, !sr); // write 0 to clear
-    [1, 2, 4].map(|bit| sr & bit != 0)
+/// Clears the events of TIM3. The chain reads the clock after it, so no event is missed.
+pub fn clear_chain_timer() {
+    TIM3.write(0x10, 0);
+    let _ = TIM3.read(0x10);
 }
 
 /// Monotonic 64-bit microsecond timestamp derived from 16-bit TIM2 + wrap IRQ.

@@ -57,8 +57,8 @@ fn clock_and_peripheral_register_math() {
 fn hse_crystal_detection_selects_8_or_12_mhz_and_refuses_anything_else() {
     // 8 MHz HSE vs 8 MHz HSI (ratio ~1.00) -> PLL x9 = 72 MHz.
     assert_eq!(select_hse(25_600, 25_600), Some(HseClock::Mhz8));
-    assert_eq!(select_hse(25_600, 24_320), Some(HseClock::Mhz8)); // -5%
-    assert_eq!(select_hse(25_600, 26_880), Some(HseClock::Mhz8)); // +5%
+    assert_eq!(select_hse(25_600, 24_960), Some(HseClock::Mhz8)); // HSI +2.5%
+    assert_eq!(select_hse(25_600, 26_130), Some(HseClock::Mhz8)); // HSI -2%
     assert_eq!(HseClock::Mhz8.hz(), 8_000_000);
     assert_eq!(HseClock::Mhz8.pll_mul(), 9);
     assert_eq!(HseClock::Mhz8.hz() * HseClock::Mhz8.pll_mul(), SYSCLK_HZ);
@@ -66,8 +66,8 @@ fn hse_crystal_detection_selects_8_or_12_mhz_and_refuses_anything_else() {
 
     // 12 MHz HSE vs 8 MHz HSI (ratio ~1.50) -> PLL x6 = 72 MHz.
     assert_eq!(select_hse(25_600, 38_400), Some(HseClock::Mhz12));
-    assert_eq!(select_hse(25_600, 36_480), Some(HseClock::Mhz12)); // -5%
-    assert_eq!(select_hse(25_600, 40_320), Some(HseClock::Mhz12)); // +5%
+    assert_eq!(select_hse(25_600, 37_440), Some(HseClock::Mhz12)); // HSI +2.5%
+    assert_eq!(select_hse(25_600, 39_190), Some(HseClock::Mhz12)); // HSI -2%
     assert_eq!(HseClock::Mhz12.hz(), 12_000_000);
     assert_eq!(HseClock::Mhz12.pll_mul(), 6);
     assert_eq!(HseClock::Mhz12.hz() * HseClock::Mhz12.pll_mul(), SYSCLK_HZ);
@@ -78,6 +78,10 @@ fn hse_crystal_detection_selects_8_or_12_mhz_and_refuses_anything_else() {
         (0, 0),
         (25_600, 0),
         (100, 100),       // too short
+        (25_600, 24_800), // 7.75 MHz
+        (25_600, 26_400), // 8.25 MHz
+        (25_600, 37_200), // 11.6 MHz
+        (25_600, 39_600), // 12.4 MHz
         (25_600, 12_800), // 4 MHz
         (25_600, 19_200), // 6 MHz
         (25_600, 28_000), // ~8.75 MHz (in dead zone)
@@ -128,6 +132,7 @@ fn naze32_pin_map_and_motor_pin_disjointness() {
         .map(|(port, high)| pins::pad_setup(port, high)),
         [0x4444_4444, 0x4444_2442, 0x2244_4444, 0x4444_4422]
     );
+    assert_eq!([Port::A, Port::B].map(pins::pad_mask), [0x0900, 0x03c0]);
     // IMU on I2C2: PB10 (SCL), PB11 (SDA).
     assert_eq!(pins::I2C_SCL, Pin::new(Port::B, 10));
     assert_eq!(pins::I2C_SDA, Pin::new(Port::B, 11));
