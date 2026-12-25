@@ -5,7 +5,7 @@
 use board_f103::{
     chain::{Io, Read},
     combine_timer, late_us,
-    pins::{pad_mask, pad_setup, Pin, Port, LED, POSSIBLE_MOTOR_PINS},
+    pins::{pad_mask, pad_setup, Pin, Port, LED},
     prio, select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
     TIM3_ARR, TIM_US_PSC,
 };
@@ -151,6 +151,9 @@ pub fn cycles() -> u32 {
 pub struct Hardware;
 
 impl Io for Hardware {
+    fn now_us(&self) -> u64 {
+        micros()
+    }
     fn start(&mut self, read: Read) -> bool {
         let (register, len) = match read {
             Read::Gyro => GYRO,
@@ -175,8 +178,9 @@ impl Io for Hardware {
     }
 }
 
-// Before the RAM is ready, the reset code calls this: the six possible motor pads become outputs.
-// Their level is written low first (RM0008 §9.2.6). In assembly, since Rust needs the RAM.
+// The six possible motor pads become low outputs. The reset code calls this before the RAM is ready,
+// so it is in assembly, and `halt` calls it first. The level is written before the mode (RM0008 §9.2.6),
+// and three stores in a row take all pads from the timers. The other pins of ports A and B become inputs.
 core::arch::global_asm!(
     ".section .text.__pre_init, \"ax\", %progbits",
     ".global __pre_init",
@@ -188,20 +192,19 @@ core::arch::global_asm!(
     "orr r1, r1, #12",
     "str r1, [r0]",
     "ldr r1, [r0]",
-    "ldr r0, =0x40010800", // GPIOA
+    "ldr r0, =0x40010800", // GPIOA, and GPIOB 0x400 after it
     "ldr r1, ={am}",
+    "ldr r2, ={bm}",
     "str r1, [r0, #0x14]", // BRR
-    "ldr r1, ={al}",
-    "str r1, [r0]",
+    "str.w r2, [r0, #0x414]",
     "ldr r1, ={ah}",
+    "ldr r2, ={bl}",
+    "ldr r3, ={bh}",
     "str r1, [r0, #4]",
-    "ldr r0, =0x40010c00", // GPIOB
-    "ldr r1, ={bm}",
-    "str r1, [r0, #0x14]",
-    "ldr r1, ={bl}",
+    "str.w r2, [r0, #0x400]",
+    "str.w r3, [r0, #0x404]",
+    "ldr r1, ={al}", // no motor there today
     "str r1, [r0]",
-    "ldr r1, ={bh}",
-    "str r1, [r0, #4]",
     "bx lr",
     ".ltorg",
     am = const pad_mask(Port::A),
@@ -212,38 +215,20 @@ core::arch::global_asm!(
     bh = const pad_setup(Port::B, true),
 );
 
-/// Immediately forces EVERY possible Naze32 motor pin (PA8, PA11, PB6, PB7, PB8, PB9) LOW
-/// as push-pull outputs. Called at entry and on every halt/fault.
-pub fn inactive_motors() {
-    // Enable AFIO, GPIOA, GPIOB, GPIOC clocks so every motor pad can be driven immediately.
-    RCC.modify(0x18, 0, (1 << 4) | (1 << 3) | (1 << 2) | 1);
-    let _ = RCC.read(0x18);
-    for &pin in &POSSIBLE_MOTOR_PINS {
-        gpio_write(pin, false);
-        gpio_mode(pin, GPIO_OUT_PP_2MHZ);
-    }
-}
-
 /// Sets the assumed active-low status LED on PB4 (JTAG disabled, SWD enabled).
 pub fn set_led(on: bool) {
     gpio_write(LED, !on);
 }
 
-/// Safe halt: masks IRQs, disables TIM1/TIM4 outputs, forces all possible motor pins LOW,
-/// and spins until IWDG resets the chip.
-///
-/// A running pulse is cut at once. It only becomes shorter: less throttle than the pulse asked, or
-/// below 125 µs. Waiting for its end is worse: after a crystal stop the timers run 9 times slower,
-/// and the pulse would grow past full throttle. No pulse follows.
+/// Takes every motor pad low first, then waits for the watchdog. A running pulse is cut. The README
+/// gives how long it can become when the crystal stops.
 pub fn halt() -> ! {
+    // SAFETY: register writes only. The motor timers no longer own a pad after it.
+    unsafe { __pre_init() };
     cortex_m::interrupt::disable();
-    #[cfg(feature = "motors")]
-    motors::stop();
-    inactive_motors();
     AFIO.write(0x04, 2 << 24);
     gpio_mode(LED, GPIO_OUT_PP_2MHZ);
     set_led(true);
-    cortex_m::asm::dsb();
     loop {
         cortex_m::asm::nop();
     }
@@ -332,7 +317,9 @@ fn detect_hse() -> Option<HseClock> {
 /// Initializes GPIO (all possible motors LOW), NVIC priorities, DWT, IWDG, measured HSE -> 72 MHz PLL,
 /// TIM2 (1 MHz clock), I2C2, and USART2. Returns the detected crystal or `None` on failure.
 pub fn init() -> Option<HseClock> {
-    inactive_motors();
+    // AFIO and ports A, B, C. The motor pads are low since the reset code.
+    RCC.modify(0x18, 0, 1 << 4 | 1 << 3 | 1 << 2 | 1);
+    let _ = RCC.read(0x18);
     init_priorities();
 
     // Disable JTAG, keep SWD on PA13/PA14 (RM0008 §9.4.2) before touching PB4 LED.
@@ -385,7 +372,7 @@ pub fn init() -> Option<HseClock> {
 }
 
 /// Starts TIM3: a tick every period, and two events just after each `late_us`.
-/// The clock of `Board::new` was read a few µs before, so the chain never sees an event too early.
+/// The clock of `Board::new` was read before and has the same source, so it is never behind this timer.
 pub fn start_chain() {
     TIM3.write(0x00, 0);
     TIM3.write(0x28, u32::from(TIM_US_PSC));
@@ -442,6 +429,7 @@ pub fn feed_watchdog() {
 // --- Vector table for STM32F103 medium-density (43 IRQs, ST RM0008 Table 63) ---
 
 extern "C" {
+    fn __pre_init();
     fn DefaultHandler();
     fn TIM3_IRQ();
     fn DMA1_CH5_IRQ();

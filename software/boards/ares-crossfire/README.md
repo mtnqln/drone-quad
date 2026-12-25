@@ -11,8 +11,8 @@ drift of the internal clock: a crystal up to 5 % too fast could still pass, and 
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| `ares-crossfire` | 45,708 B, 70 % of 64 KiB | 1,176 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
-| `ares-crossfire-motors` | 46,588 B, 71 % | 1,176 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
+| `ares-crossfire` | 45,116 B, 69 % of 64 KiB | 1,172 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 45,928 B, 70 % | 1,172 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
 The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 
@@ -27,10 +27,12 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 
 - [`chain.rs`](src/chain.rs) decides all this without a register. The board and the simulator run the same file.
 - The slow part of the kernel is the main thread. Every interrupt can cut it. In an interrupt, only the end of a STOP is waited for.
-- Every decision comes from the clock, not from the interrupt that woke the chain. Merged ticks count as one, with one fast part.
+- One function, `Board::run`, starts and gives up readings. It asks the clock, not the interrupt that woke it, and starts nothing that
+  cannot end before its limit. Each tick seen has one fast part. Ticks missed in one block count as one.
+- The chain counts its ticks 2 µs early, so a clock up to 2 µs behind the timer loses no tick and no limit.
 - A reading keeps the date of the tick in which it started.
 - A reading still missing at 70 µs (acceleration) or 350 µs (gyro) is given up. The main thread repairs the bus in about 50 µs.
-  A tick seen more than 137 µs late flies at once with the last gyro.
+  A tick seen more than 127 µs late flies at once with the last gyro.
 - In flight a lost reading keeps the last value for at most 2.5 ms. On the ground it disarms.
 - **Arming:** the rules of the F405 board, `drivers::arming::Lock`. Switch seen off, radio steady for 1 s, throttle low, level, assist
   switch (channel 6) off, sensor and kernel ready. A refusal or a stop stays until the switch is off again. Before the loop, the drone must be still and level for 100 ms.
@@ -44,17 +46,17 @@ parts, same motor values as on the PC each time. The program that did it is not 
 
 | Part | Mean | Worst |
 |---|---:|---:|
-| Tick with radio decoding | 182 to 274 | 2,187 to 3,185 |
-| Gyro end: fast part, job for the slow part | 1,854 to 2,652 | 2,085 to 3,004 |
-| End of the acceleration, per loop | 144 to 223 | 288 to 446 |
-| Two late checks | 210 to 288 | 240 to 340 |
-| Slow part | 3,436 to 4,923 | 11,312 to 16,215 |
-| Answer to the fast part, interrupts off | 184 to 268 | 215 to 321 |
+| Tick with radio decoding | 230 to 334 | 2,335 to 3,439 |
+| Gyro end: fast part, job for the slow part | 1,963 to 2,819 | 2,204 to 3,183 |
+| End of the acceleration, per loop | 198 to 297 | 395 to 594 |
+| Two late checks | 354 to 498 | 400 to 560 |
+| Slow part | 3,389 to 4,866 | 11,229 to 16,135 |
+| Answer to the fast part, interrupts off | 196 to 289 | 235 to 347 |
 | ***Estimate***: ~15 interrupt entries, bus, DMA and motor registers, STOP | 2,000 | 3,000 |
-| **Sum** | **8,000 to 10,600, 22 to 30 %** | **19,300 to 26,500, 54 to 74 %** |
+| **Sum** | **8,300 to 11,100, 23 to 31 %** | **19,800 to 27,300, 55 to 76 %** |
 
-A late check that gives up a reading takes the place of the gyro end, 1,965 to 2,812. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 5 KB, from the
-frames in the image (main 3,330, slow part 832, tick 636, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
+A late check that gives up a reading takes the place of the gyro end, 2,142 to 3,083. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 5 KB, from the
+frames in the image (main 3,330, slow part 816, tick 660, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
 
 ## Faults
 
@@ -64,23 +66,30 @@ The watchdog resets the board 5.6 to 11.2 ms after the last feed. It is fed only
 | Fault in flight | Motors | Then | Seen on the PC |
 |---|---|---|---|
 | One or two lost readings, error or stuck bus | go on | | flies on |
-| Interrupts blocked up to 1.6 ms, slow part 1 ms late | go on | | flies on |
-| Interrupts blocked 1.6 to 2 ms | go on, or stop when the acceleration is 2.5 ms old | stays stopped until the switch is off | 1 of 5 stops |
+| Interrupts blocked up to 1.1 ms, or the slow part up to 2 ms | go on | | flies on |
+| Interrupts blocked 1.1 to 2 ms | go on, or stop when the acceleration is 2.5 ms old | stays stopped until the switch is off | 1 to 2 of 5 stop |
 | Gyro, acceleration or bus dead, sensor reset | 3 ms | watchdog. If the sensor comes back first: no reset, stopped until the switch is off | 1.9 ms |
 | Pilot switches off | next fast part after the second S-BUS frame, even if the slow part is blocked | can arm again | 1 ms after the frame |
 | Stop decided by the slow part | no new turning pulse, the running one ends in 0.25 ms. Stop pulse at once or at the next tick | stays stopped until the switch is off | same |
 | Slow part blocked | 3 ms | watchdog | 2.3 ms |
 | Fast part, timer or DMA interrupt blocked | no new pulse, the running one ends in 0.25 ms | watchdog | 0 |
-| Panic, HardFault, unknown interrupt | pins low in a few µs, a running pulse is cut | watchdog | not tested |
-| Crystal stops | clock monitor, then as a panic. Delay *not verified* | watchdog | not tested |
+| Panic, HardFault, unknown interrupt | pins low first, in a few µs. A running pulse is cut | watchdog | not tested |
+| Crystal stops | clock monitor, then as a panic. The running pulse can grow, see below | watchdog | not tested |
 | Motor timer blocked | no new pulse | watchdog | 0 |
 | Gyro frozen | 50 ms | stays stopped until the switch is off | 49.8 ms |
 | Radio lost | descent after 0.5 s, then cut | | on the ground at 3.5 s, from 2 m |
 
 **Cut a running pulse?** A stop by the program lets it end, because a stop pulse follows. If the interrupts were just blocked for about
-a whole tick, that pulse can come one tick later. A fault cuts it: the pulse only gets shorter, so it asks for less
-throttle or is below 125 µs, and nothing follows. Waiting would be worse: after a crystal stop the timers are 9 times slower, and the pulse
-would grow past full throttle.
+a whole tick, that pulse can come one tick later. A panic cuts it: the pulse gets shorter, and nothing follows.
+
+**When the crystal stops, the last pulse can get longer.** The chip falls back to 8 MHz, so the timers run 9 times slower and a pulse that was
+about to end stays high until the program drives the pins low. That is the first thing it does, with three writes in a row for the six pins.
+The pulse grows by at most `t_monitor + t_low`:
+- `t_low`, from the alarm to the last pin: 6 to 12 µs, *estimated* from the instructions of the image at 8 MHz.
+- `t_monitor`, from the last edge of the crystal to the alarm: *not verified*, no value found in RM0008.
+
+So a stop pulse of 125 µs can become 137 µs plus `t_monitor`: 10 % of throttle or more, once, then no pulse. How the ESC reacts to it is
+*not verified*. Measure it: stop the crystal in a test image, without propellers.
 
 ## What a human must check, without propellers
 
@@ -107,7 +116,7 @@ the kernel, not values of this drone.
   The repair follows §2.8.7 and checks that both lines move. The interrupt of the DMA sends the STOP (RM0008 §26.3.7), and a
   START waits until the chip cleared it (§26.6.1).
 - **Repeated START:** after the register byte, BTF stays set until the START is on the wire (§26.6.6), so the interrupt repeats for about
-  2 to 3 µs. After 100 µs the bus counts as dead.
+  2 to 3 µs. After 60 µs the bus counts as dead: a radio byte comes every 120 µs.
 - **Priorities:** TIM2 1, I2C2 2, USART2 3, TIM3 and DMA 5. The last two share one priority, so the chain never interrupts itself.
 
 ## Marked on the board (photos of 2026-12-25)

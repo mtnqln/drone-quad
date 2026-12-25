@@ -79,6 +79,9 @@ struct Bus {
 }
 
 impl Io for Bus {
+    fn now_us(&self) -> u64 {
+        self.now
+    }
     fn start(&mut self, read: Read) -> bool {
         if self.line == Line::Broken {
             return false;
@@ -204,7 +207,7 @@ impl Flight {
         if self.bus.line == Line::Broken && !self.stopped(t, FAULT) {
             self.bus.now += REPAIR_US;
             self.bus.line = Line::Free;
-            self.board.repaired(self.bus.now, &mut self.bus);
+            self.board.repaired(&mut self.bus);
         }
     }
 
@@ -260,12 +263,11 @@ impl Controleur for Flight {
             });
             // The interrupt starts a little late, never the same.
             self.bus.now = self.bus.now.max(tick + t / PERIOD_US % 4);
-            self.board.timer(self.bus.now, rx, &mut self.bus);
+            self.board.timer(rx, &mut self.bus);
             for read in [Read::Accel, Read::Gyro] {
                 self.readings(m, tick + late_us(read));
                 self.bus.now = self.bus.now.max(tick + late_us(read));
-                let now = self.bus.now;
-                self.board.timer(now, core::iter::empty(), &mut self.bus);
+                self.board.timer(core::iter::empty(), &mut self.bus);
                 self.repair(t);
             }
             self.main_thread(t);

@@ -1,9 +1,9 @@
 //! Second independent attack on the Crossfire board program.
-//! Failing proofs are marked `#[ignore = "finding N"]`; see `REVIEW2.md`.
+//! Each finding failed before its fix. `REVIEW.md` gives the decision for each one.
 mod common;
 use board_f103::{
     chain::{Board, Io, Read},
-    late_us, read_us, RxByte, PERIOD_US, START_US,
+    late_us, read_us, start_us, RxByte, PERIOD_US,
 };
 use drivers::arming::State;
 use fixed::{Decision, Kernel, Mode, Sample, Settings, Slow};
@@ -22,6 +22,9 @@ struct Bus {
 }
 
 impl Io for Bus {
+    fn now_us(&self) -> u64 {
+        self.now
+    }
     fn start(&mut self, read: Read) -> bool {
         if self.broken {
             return false;
@@ -96,7 +99,8 @@ fn arm_flight(fast_us: u64) -> (Board, Slow, Bus, u64) {
             byte,
             damaged: false,
         });
-        board.timer(t, rx, &mut bus);
+        bus.now = t;
+        board.timer(rx, &mut bus);
         finish(&mut board, &mut bus, t + PERIOD_US - 1, tick);
         drain(&mut board, &mut slow, &mut bus);
     }
@@ -105,7 +109,6 @@ fn arm_flight(fast_us: u64) -> (Board, Slow, Bus, u64) {
 }
 
 #[test]
-#[ignore = "finding 1"]
 fn finding_1a_complete_gyro_starts_doomed_accel_and_stops_flight_under_1600_us() {
     // Exact delay.rs model (fast_us = 0), aligned to an Accel tick: 1580 us block (< 1600 us).
     let (mut board, mut slow) = Board::new(0).unwrap();
@@ -160,14 +163,16 @@ fn finding_1a_complete_gyro_starts_doomed_accel_and_stops_flight_under_1600_us()
                     damaged: false,
                 })
             });
-            board.timer(now, rx, bus);
+            bus.now = now;
+            board.timer(rx, bus);
         } else if let Some((end, d)) = work {
             if now >= *end {
                 match d.take() {
                     Some(d) => board.publish(d, bus),
                     None => {
                         bus.broken = false;
-                        board.repaired(now, bus);
+                        bus.now = now;
+                        board.repaired(bus);
                     }
                 }
                 *work = None;
@@ -243,7 +248,6 @@ fn finding_1a_complete_gyro_starts_doomed_accel_and_stops_flight_under_1600_us()
 }
 
 #[test]
-#[ignore = "finding 1"]
 fn finding_1b_complete_gyro_at_start_us_starts_doomed_accel_and_breaks_bus() {
     let (mut board, mut slow, mut bus, mut t) = arm_flight(42);
     // Step until no reading is pending and Accel is due on the next tick.
@@ -251,46 +255,46 @@ fn finding_1b_complete_gyro_at_start_us_starts_doomed_accel_and_breaks_bus() {
     while bus.accel_ok == before {
         t += PERIOD_US;
         bus.now = t;
-        board.timer(t, core::iter::empty(), &mut bus);
+        board.timer(core::iter::empty(), &mut bus);
         finish(&mut board, &mut bus, t + PERIOD_US - 1, t / PERIOD_US);
         drain(&mut board, &mut slow, &mut bus);
     }
     // One non-accel tick.
     t += PERIOD_US;
     bus.now = t;
-    board.timer(t, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
     finish(&mut board, &mut bus, t + PERIOD_US - 1, t / PERIOD_US);
     drain(&mut board, &mut slow, &mut bus);
 
-    // Accel tick arrives at phase = 100 us (<= START_US = 137 us).
+    // Accel tick arrives at phase = 100 us (<= start_us(Gyro)).
     let rec0 = bus.recovers;
     t += PERIOD_US;
     bus.now = t + 100;
-    board.timer(t + 100, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
     assert!(matches!(bus.end, Some((Read::Gyro, _))));
     // Gyro finishes at t + 313 (< 350), fly() ends at t + 355, complete(Gyro) starts Accel ending at t + 590!
     finish(&mut board, &mut bus, t + 350, t / PERIOD_US);
     // Next tick arrives on time; CCR1 at t + 500 + 71 aborts Accel and breaks the bus.
     t += PERIOD_US;
     bus.now = t;
-    board.timer(t, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
     bus.now = t + late_us(Read::Accel) + 1;
-    board.timer(bus.now, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
     assert_eq!(
         bus.recovers, rec0,
-        "100 us tick jitter (< START_US={START_US}) caused complete(Gyro) to start a doomed Accel and break the bus"
+        "100 us tick jitter (< start_us {}) caused complete(Gyro) to start a doomed Accel and break the bus",
+        start_us(Read::Gyro)
     );
 }
 
 #[test]
-#[ignore = "finding 1"]
 fn finding_1c_complete_accel_after_delay_starts_stale_gyro_and_drops_fast_part() {
     // Realistic 60 us fast part (as in tests/flight.rs): Accel ends 8 us past the next tick.
     let (mut board, mut slow, mut bus, mut t) = arm_flight(60);
     while !matches!(bus.end, Some((Read::Accel, _))) {
         t += PERIOD_US;
         bus.now = t;
-        board.timer(t, core::iter::empty(), &mut bus);
+        board.timer(core::iter::empty(), &mut bus);
         finish(&mut board, &mut bus, t + PERIOD_US - 1, t / PERIOD_US);
         drain(&mut board, &mut slow, &mut bus);
     }
@@ -300,7 +304,8 @@ fn finding_1c_complete_accel_after_delay_starts_stale_gyro_and_drops_fast_part()
     bus.now = t;
     let flown0 = board.flown;
     let rec0 = bus.recovers;
-    board.timer(t, core::iter::empty(), &mut bus);
+    bus.now = t;
+    board.timer(core::iter::empty(), &mut bus);
 
     // Block interrupts from t + 5 to t + 510 (505 us). Accel ended at t + 8, so DMA1_CH5 runs first.
     bus.now = t + 510;
@@ -308,7 +313,10 @@ fn finding_1c_complete_accel_after_delay_starts_stale_gyro_and_drops_fast_part()
     board.complete(Some([1, 0, 1, 0, 1, 8, 0]), &mut bus);
     // TIM3 runs next at t + 512 (tick T + 500): aborts the Gyro just started for stale tick T.
     bus.now = t + 512;
-    board.timer(t + 512, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
+
+    // The fast part of T + 500 comes with the end of its gyro reading.
+    finish(&mut board, &mut bus, t + 2 * PERIOD_US - 1, t / PERIOD_US);
 
     assert_eq!(
         (board.flown - flown0, bus.recovers - rec0),
@@ -318,7 +326,6 @@ fn finding_1c_complete_accel_after_delay_starts_stale_gyro_and_drops_fast_part()
 }
 
 #[test]
-#[ignore = "finding 3"]
 fn finding_3_future_accel_us_feeds_watchdog_and_desyncs_fast_from_slow() {
     let (mut fast, mut slow) = Kernel::split(&Settings {
         hz: 2000,
@@ -354,20 +361,19 @@ fn finding_3_future_accel_us_feeds_watchdog_and_desyncs_fast_from_slow() {
 }
 
 #[test]
-#[ignore = "finding 5"]
 fn finding_5_clock_behind_tim3_aborts_accel_or_misses_late_gyro_timeout() {
     // 2 us clock lag vs TIM3: CCR2 fires at phase = 349 (< late_us(Gyro) = 350), missing timeout.
     let (mut board, _slow, mut bus, mut t) = arm_flight(42);
     t += PERIOD_US;
     bus.now = t;
-    board.timer(t, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
     assert!(matches!(bus.end, Some((Read::Gyro, _))));
 
     // Gyro hangs; TIM3 CCR2 fires 2 us early relative to clock (phase = 349 < 350).
     let rec0 = bus.recovers;
     let flown0 = board.flown;
     bus.now = t + late_us(Read::Gyro) - 1;
-    board.timer(bus.now, core::iter::empty(), &mut bus);
+    board.timer(core::iter::empty(), &mut bus);
     assert!(
         bus.recovers > rec0 && board.flown == flown0 + 1,
         "2 us clock lag at CCR2 (phase=349) missed late_us(Gyro)=350 timeout"

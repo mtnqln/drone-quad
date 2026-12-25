@@ -101,10 +101,20 @@ pub const fn late_us(read: chain::Read) -> u64 {
 const _: () = assert!(
     late_us(chain::Read::Gyro) > late_us(chain::Read::Accel) + read_us(mpu6xxx::GYRO.1) + 50
         && late_us(chain::Read::Gyro) + 100 < PERIOD_US
-        && START_US > late_us(chain::Read::Accel)
+        && start_us(chain::Read::Gyro) > late_us(chain::Read::Accel)
 );
-/// A gyro reading that starts later after its tick would be given up. The tick then flies without it.
-pub const START_US: u64 = late_us(chain::Read::Gyro) - read_us(mpu6xxx::GYRO.1) - 10;
+/// Latest time after the tick for the start of a reading: it must end before its limit. An
+/// acceleration ends after the next tick. 20 µs: twice the estimate for START, STOP and interrupts.
+pub const fn start_us(read: chain::Read) -> u64 {
+    let (limit, len) = match read {
+        chain::Read::Gyro => (0, mpu6xxx::GYRO.1),
+        chain::Read::Accel => (PERIOD_US, mpu6xxx::ACCEL.1),
+    };
+    limit + late_us(read) - read_us(len) - 20
+}
+/// The chain counts its ticks this much early. So a clock that is behind the timer by up to 2 µs
+/// still sees every tick and every limit at its own event.
+pub const CLOCK_LAG_US: u64 = 2;
 
 /// TIM2 and TIM3 prescaler: 72 MHz / (71 + 1) = 1 MHz (1 µs/tick).
 pub const TIM_US_PSC: u16 = (TIM_APB1_HZ / 1_000_000 - 1) as u16;

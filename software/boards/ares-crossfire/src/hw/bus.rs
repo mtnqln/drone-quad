@@ -50,11 +50,14 @@ const DMA_FLAGS: u32 = 0xf << 16;
 /// Bytes from the peripheral to increasing addresses, with the end and error interrupts.
 const DMA_READ: u32 = 1 << 7 | 1 << 3 | 1 << 1 | 1;
 
-/// 100 µs without progress while useless interrupts come: the bus is dead. A few always come, because
+/// 60 µs without progress while useless interrupts come: the bus is dead. A few always come, because
 /// BTF stays set until the repeated START is on the wire (RM0008 §26.6.6). Without this limit they
-/// would block the lower priorities, and so `Board::timer`.
-const STUCK: u32 = 7200;
-/// 10 µs for a STOP. Estimate at 400 kHz: 5 µs after the last byte is read.
+/// would block the lower priorities: `Board::timer`, and a radio byte, lost after 120 µs.
+const STUCK: u32 = 4320;
+/// 10 µs for a STOP, twice its longest time at 400 kHz: refused byte 2.5 µs, rise 0.3 µs, setup of the
+/// STOP 0.6 µs, bus free 1.3 µs, so 4.7 µs. These I2C times and a sensor that never holds SCL are
+/// *not verified*. An interrupt does not stop the bus, and `start` reads the time before the flags, so
+/// an interrupt can only make a good STOP look finished, never late.
 const STOP_LIMIT: u32 = 720;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -111,6 +114,14 @@ pub(super) fn init() {
     repair();
 }
 
+/// No transfer on the bus. Its interrupts can still come once, after `finished` or `recover`.
+fn over(phase: Phase) -> bool {
+    matches!(
+        phase,
+        Phase::Idle | Phase::Written | Phase::Failed | Phase::Broken
+    )
+}
+
 fn phase() -> Phase {
     free(|cs| STATE.borrow(cs).get().phase)
 }
@@ -122,8 +133,12 @@ pub fn start(register: u8, value: Option<u8>, len: usize) -> bool {
     }
     // CR1 must not change before the hardware clears STOP (RM0008 §26.6.1).
     let since = cycles();
-    while I2C2.read(CR1) & (START | STOP) != 0 || I2C2.read(SR2) & BUSY != 0 {
-        if cycles().wrapping_sub(since) > STOP_LIMIT {
+    loop {
+        let late = cycles().wrapping_sub(since) > STOP_LIMIT;
+        if I2C2.read(CR1) & (START | STOP) == 0 && I2C2.read(SR2) & BUSY == 0 {
+            break;
+        }
+        if late {
             return false;
         }
     }
@@ -230,7 +245,7 @@ pub(super) unsafe extern "C" fn I2C2_EV_IRQ() {
                 let _ = I2C2.read(SR2);
                 Phase::Read
             }
-            _ if cycles().wrapping_sub(s.since) < STUCK => return,
+            _ if over(s.phase) || cycles().wrapping_sub(s.since) < STUCK => return,
             _ => return end(Phase::Failed),
         };
         cell.set(Transfer {
@@ -242,17 +257,12 @@ pub(super) unsafe extern "C" fn I2C2_EV_IRQ() {
 }
 
 /// No answer, lost arbitration or a wrong START or STOP. `repair` resets the peripheral.
-/// `finished` or `recover` may have ended the transfer just before: then nothing is left to fail.
 #[no_mangle]
 pub(super) unsafe extern "C" fn I2C2_ER_IRQ() {
     free(|_| {
         let error = I2C2.read(SR1) & FAULTS != 0;
         I2C2.write(SR1, 0);
-        let over = matches!(
-            phase(),
-            Phase::Idle | Phase::Written | Phase::Failed | Phase::Broken
-        );
-        if error && !over {
+        if error && !over(phase()) {
             end(Phase::Failed);
         }
     });

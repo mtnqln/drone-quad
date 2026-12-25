@@ -1,15 +1,16 @@
 //! The flight chain: timer, gyro, fast part and motors, acceleration.
 //!
 //! No register here. On the board, interrupts of one priority call it. On the PC, the simulator
-//! flies it. A reading ends in [`Board::complete`], or [`Board::timer`] gives it up. Every decision comes
-//! from the time, never from the order in which merged interrupts are seen.
+//! flies it. Every interrupt ends in [`Board::run`], which alone gives up a reading or starts the next one.
+//! It decides from the time, never from the interrupt that comes first.
 use crate::{
-    late_us, pins::IMU_ROTATION, read_us, sbus_in::SbusInput, RxByte, LOOP_HZ, PERIOD_US, START_US,
+    late_us, pins::IMU_ROTATION, sbus_in::SbusInput, start_us, RxByte, CLOCK_LAG_US, LOOP_HZ,
+    PERIOD_US,
 };
 use drivers::{
     arming::{accel_level_raw, Lock, Mode as Safe, State, Switch},
     icm42688::Rotation,
-    mpu6xxx::{accel, gyro, ACCEL, GYRO_ODR_US},
+    mpu6xxx::{accel, gyro, GYRO_ODR_US},
 };
 use fixed::{Decision, Fast, Job, Kernel, Mode, Sample, Settings, Slow, MAX_AGE};
 
@@ -29,6 +30,8 @@ pub enum Read {
 
 /// The hardware. No call waits, except `start` for the end of a STOP, a few µs.
 pub trait Io {
+    /// The clock of the dates given to `Board::new`.
+    fn now_us(&self) -> u64;
     /// Starts a reading. False: the bus is not free.
     fn start(&mut self, read: Read) -> bool;
     /// Forgets the reading. The main thread then repairs the bus.
@@ -69,7 +72,7 @@ pub struct Board {
     lock: Lock,
     fast: Fast,
     jobs: Jobs,
-    /// Last good raw readings. `time_us` is the date of the tick.
+    /// Last good raw readings. `time_us` is the date of the tick, `CLOCK_LAG_US` early.
     sample: Sample,
     accel_us: u64,
     /// The reading on the bus, and the date of the tick in which it started.
@@ -92,6 +95,7 @@ impl Board {
             hz: LOOP_HZ,
             ..Settings::default()
         });
+        let now_us = now_us.saturating_sub(CLOCK_LAG_US);
         let board = Self {
             radio: SbusInput::new()?,
             rotation: Rotation::new(IMU_ROTATION)?,
@@ -124,86 +128,96 @@ impl Board {
         self.lock.state()
     }
 
-    /// Every timer event: the tick and each `late_us` after it. `rx` gives the bytes received since
-    /// the last tick. Merged ticks count as one, with one fast part.
-    pub fn timer(&mut self, now_us: u64, rx: impl Iterator<Item = RxByte>, io: &mut impl Io) {
+    /// Every timer event: the tick and each `late_us` after it. `rx` gives the new radio bytes.
+    pub fn timer(&mut self, rx: impl Iterator<Item = RxByte>, io: &mut impl Io) {
+        self.run(io);
         // Whole periods, so that the delay of the interrupt is not in the dates.
-        let ticks = now_us.saturating_sub(self.sample.time_us) as u32 / PERIOD_US as u32;
-        self.sample.time_us += u64::from(ticks) * PERIOD_US;
-        self.due |= ticks > 0;
         let tick = self.sample.time_us;
-        let phase = now_us.saturating_sub(tick);
-        if self.due {
-            match self.pending {
-                None if phase <= START_US => self.begin(io),
-                // Too late for a gyro reading. The bus is free for the acceleration.
-                None => {
-                    self.fly_without_gyro(io);
-                    self.accel_if_time(phase, io);
-                }
-                // The gyro follows an acceleration that ends soon.
-                Some((Read::Accel, _)) if phase < late_us(Read::Accel) => {}
-                Some((Read::Gyro, date)) if date == tick && phase < late_us(Read::Gyro) => {}
-                _ => self.fly_without_gyro(io),
-            }
-        }
-        if ticks == 0 {
-            return;
-        }
         for b in rx {
             self.radio.push(b.byte, b.damaged, tick);
         }
         self.radio.quiet(tick);
     }
 
-    /// The main thread repaired the bus. An acceleration lost with the gyro of this tick is read
-    /// now, so that two losses in a row stay under the age limit of the kernel.
-    pub fn repaired(&mut self, now_us: u64, io: &mut impl Io) {
-        self.accel_if_time(now_us.saturating_sub(self.sample.time_us), io);
+    /// The main thread repaired the bus. An acceleration lost with the gyro of this tick can be
+    /// read now, so that two losses in a row stay under the age limit of the kernel.
+    pub fn repaired(&mut self, io: &mut impl Io) {
+        self.run(io);
     }
 
-    fn accel_if_time(&mut self, phase: u64, io: &mut impl Io) {
-        if self.pending.is_none()
-            && phase + read_us(ACCEL.1) + 15 < PERIOD_US + late_us(Read::Accel)
-        {
-            self.read_accel(io);
+    fn phase(&self, io: &impl Io) -> u64 {
+        io.now_us().saturating_sub(self.sample.time_us)
+    }
+
+    /// What comes next. Each tick that is seen has one fast part. Ticks merged before it count as
+    /// one. No reading starts that would end after its limit.
+    fn run(&mut self, io: &mut impl Io) {
+        if self.due && self.phase(io) >= PERIOD_US {
+            self.fly_without_gyro(io);
         }
+        let ticks = self.phase(io) as u32 / PERIOD_US as u32;
+        self.sample.time_us += u64::from(ticks) * PERIOD_US;
+        self.due |= ticks > 0;
+        if self.due {
+            let phase = self.phase(io);
+            let wait = match self.pending {
+                // The gyro follows an acceleration that ends soon.
+                Some((read, _)) => phase < late_us(read),
+                None => phase <= start_us(Read::Gyro) && self.start(Read::Gyro, io),
+            };
+            if wait {
+                return;
+            }
+            self.fly_without_gyro(io);
+        }
+        if self.pending.is_none()
+            && self.sample.time_us - self.accel_us >= ACCEL_US
+            && self.phase(io) <= start_us(Read::Accel)
+        {
+            self.start(Read::Accel, io);
+        }
+    }
+
+    fn start(&mut self, read: Read, io: &mut impl Io) -> bool {
+        let started = io.start(read);
+        if started {
+            self.pending = Some((read, self.sample.time_us));
+        } else {
+            io.recover();
+            if read == Read::Accel {
+                self.lose(read);
+            }
+        }
+        started
     }
 
     /// End of the reading, with the bytes if it worked.
     pub fn complete(&mut self, bytes: Option<[u8; 7]>, io: &mut impl Io) {
         match (self.pending.take(), bytes) {
-            // The end of a reading that `timer` gave up.
-            (None, _) => {}
+            // The end of a reading that `run` gave up.
+            (None, _) => return,
             (Some((Read::Gyro, date)), Some([a, b, c, d, e, f, _])) => {
                 self.sample.gyro = self.rotation.apply_i16(gyro([a, b, c, d, e, f]));
                 self.sample.gyro_valid = true;
                 self.sample.imu_us = date.saturating_sub(GYRO_ODR_US);
                 self.fly(io);
-                self.read_accel(io);
             }
-            (Some((Read::Accel, date)), Some(bytes)) => {
-                if let Ok(a) = accel(bytes) {
+            (Some((Read::Accel, date)), Some(bytes)) => match accel(bytes) {
+                Ok(a) => {
                     self.sample.accel = self.rotation.apply_i16(a);
                     self.sample.accel_valid = true;
                     self.accel_us = date;
-                } else {
-                    self.lose(Read::Accel);
                 }
-                if self.due {
-                    self.begin(io);
-                }
-            }
+                Err(_) => self.lose(Read::Accel),
+            },
             (Some((read, _)), None) => {
                 io.recover();
                 if read == Read::Accel {
                     self.lose(read);
                 }
-                if self.due {
-                    self.fly_without_gyro(io);
-                }
             }
         }
+        self.run(io);
     }
 
     /// Next job for the slow part.
@@ -228,27 +242,6 @@ impl Board {
         let stop = self.fast.publish(d) || self.state() != State::Armed;
         if stop && self.turning && io.motors([0; 4]) {
             self.turning = false;
-        }
-    }
-
-    fn begin(&mut self, io: &mut impl Io) {
-        if io.start(Read::Gyro) {
-            self.pending = Some((Read::Gyro, self.sample.time_us));
-        } else {
-            io.recover();
-            self.fly_without_gyro(io);
-        }
-    }
-
-    fn read_accel(&mut self, io: &mut impl Io) {
-        if self.sample.time_us - self.accel_us < ACCEL_US {
-            return;
-        }
-        if io.start(Read::Accel) {
-            self.pending = Some((Read::Accel, self.sample.time_us));
-        } else {
-            self.lose(Read::Accel);
-            io.recover();
         }
     }
 

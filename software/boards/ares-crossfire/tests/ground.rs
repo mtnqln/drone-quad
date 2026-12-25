@@ -9,6 +9,7 @@ use fixed::{Mode, Slow};
 
 #[derive(Default)]
 struct Bus {
+    now: u64,
     calls: Vec<&'static str>,
     reading: Option<Read>,
     closed: bool,
@@ -17,6 +18,9 @@ struct Bus {
 }
 
 impl Io for Bus {
+    fn now_us(&self) -> u64 {
+        self.now
+    }
     fn start(&mut self, read: Read) -> bool {
         self.calls
             .push(["gyro", "accel"][usize::from(read == Read::Accel)]);
@@ -103,12 +107,14 @@ impl Ground {
             byte,
             damaged: false,
         });
-        self.board.timer(self.t + 3, rx, &mut self.bus);
+        self.bus.now = self.t + 3;
+        self.board.timer(rx, &mut self.bus);
         self.end();
         self.end();
         if self.bus.closed {
             self.bus.closed = false;
-            self.board.repaired(self.t + 400, &mut self.bus);
+            self.bus.now = self.t + 400;
+            self.board.repaired(&mut self.bus);
         }
         while let Some(job) = self.board.pop() {
             if !self.skip_slow {
@@ -148,8 +154,9 @@ fn motors_come_right_after_the_gyro_and_the_acceleration_every_second_tick() {
     // A spurious interrupt does nothing.
     g.bus.calls.clear();
     g.board.complete(None, &mut g.bus);
-    for phase in [70, 350, 499] {
-        g.board.timer(g.t + phase, core::iter::empty(), &mut g.bus);
+    for phase in [70, 350, 497] {
+        g.bus.now = g.t + phase;
+        g.board.timer(core::iter::empty(), &mut g.bus);
     }
     assert!(g.bus.calls.is_empty());
 }
@@ -222,7 +229,8 @@ fn a_stop_from_the_slow_part_does_not_wait_for_the_next_tick() {
     g.tick(); // This job is lost, the kernel stops at the next one.
     g.skip_slow = false;
     g.t += PERIOD_US;
-    g.board.timer(g.t, core::iter::empty(), &mut g.bus);
+    g.bus.now = g.t;
+    g.board.timer(core::iter::empty(), &mut g.bus);
     g.end();
     assert_ne!(g.bus.motors, [0; 4]);
     let d = g.slow.slow(g.board.pop().unwrap()).unwrap();
