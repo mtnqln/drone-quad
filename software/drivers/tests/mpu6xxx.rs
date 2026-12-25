@@ -406,3 +406,35 @@ fn mpu6500_accel_config2_verify_is_checked() {
         Err(Fault::Config(0x1d))
     );
 }
+
+#[test]
+fn last_fault_exposes_transient_errors_even_while_sample_is_held() {
+    let (mut d, mut f, mut t) = running(Chip::Mpu6050, 1000);
+    assert_eq!(d.last_fault(), None);
+
+    // One timeout: sample is held within MAX_AGE_US, but last_fault reports Fault::Bus.
+    f.error = Some(BusError::Timeout);
+    t += 1000;
+    assert!(d.poll(&mut f, t).is_ok());
+    assert_eq!(d.last_fault(), Some(Fault::Bus));
+
+    // Fresh sample clears last_fault.
+    f.error = None;
+    t += 1000;
+    f.sample(true);
+    assert!(d.poll(&mut f, t).is_ok());
+    assert_eq!(d.last_fault(), None);
+
+    // Transient stuck bus triggers recover() and reports Fault::StuckBus while holding sample.
+    f.error = Some(BusError::Stuck);
+    t += 1000;
+    assert!(d.poll(&mut f, t).is_ok());
+    assert_eq!(d.last_fault(), Some(Fault::StuckBus));
+    assert_eq!(f.recoveries, 1);
+
+    // Next good sample clears last_fault again.
+    t += 1000;
+    f.sample(true);
+    assert!(d.poll(&mut f, t).is_ok());
+    assert_eq!(d.last_fault(), None);
+}

@@ -1,14 +1,19 @@
 //! Local integer flight-kernel interface matching issue 210 until it is merged.
 //!
 //! Shape: `Kernel::new(&Settings)`, `Kernel::step(&mut self, &Sample, Option<Command>) -> Output`.
-//! `Sample` holds raw `i16` gyro/accel, timestamp in µs and validity flags.
+//! `Sample` holds raw `i16` gyro/accel, current loop time in µs and validity/fault flags.
 //! `Output` holds four motor commands `0..=2000` (0 = stopped) and `armed`.
 
-/// Validity flag bits for `Sample::flags`.
+/// Validity and fault flag bits for `Sample::flags`.
 pub const FLAG_GYRO_OK: u8 = 1 << 0;
 pub const FLAG_ACCEL_OK: u8 = 1 << 1;
 pub const FLAG_FRESH: u8 = 1 << 2;
+/// Fatal or ground-stopping fault: motors must stop.
 pub const FLAG_FAULT: u8 = 1 << 3;
+/// IMU transfer/read fault occurred on this tick (even if a previous sample is held in flight).
+pub const FLAG_IMU_FAULT: u8 = 1 << 4;
+/// Elapsed time exceeded one nominal slot (`gap > PERIOD_US`).
+pub const FLAG_MISSED_SLOT: u8 = 1 << 5;
 
 /// Kernel configuration passed at creation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,20 +23,29 @@ pub struct Settings {
     pub rotation: [[i8; 3]; 3],
 }
 
-/// One raw integer IMU sample at a microsecond timestamp.
+/// One raw integer IMU sample at the current loop timestamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
     /// Raw gyro in body axes (±2000 deg/s full scale).
     pub gyro: [i16; 3],
     /// Raw accelerometer in body axes (±16 g full scale).
     pub accel: [i16; 3],
-    /// Timestamp in microseconds.
+    /// Current loop timestamp in microseconds (reflects true elapsed time).
     pub time_us: u64,
-    /// Bitmask of `FLAG_*` validity bits.
+    /// Bitmask of `FLAG_*` validity and fault bits.
     pub flags: u8,
 }
 
 impl Sample {
+    pub const fn new(gyro: [i16; 3], accel: [i16; 3], time_us: u64, flags: u8) -> Self {
+        Self {
+            gyro,
+            accel,
+            time_us,
+            flags,
+        }
+    }
+
     pub const fn valid(gyro: [i16; 3], accel: [i16; 3], time_us: u64, fresh: bool) -> Self {
         let mut flags = FLAG_GYRO_OK | FLAG_ACCEL_OK;
         if fresh {
@@ -45,18 +59,22 @@ impl Sample {
         }
     }
 
-    pub const fn invalid(time_us: u64) -> Self {
+    pub const fn invalid(time_us: u64, extra_flags: u8) -> Self {
         Self {
             gyro: [0; 3],
             accel: [0; 3],
             time_us,
-            flags: FLAG_FAULT,
+            flags: FLAG_FAULT | extra_flags,
         }
     }
 
     pub const fn is_valid(&self) -> bool {
         self.flags & FLAG_FAULT == 0
             && (self.flags & (FLAG_GYRO_OK | FLAG_ACCEL_OK)) == (FLAG_GYRO_OK | FLAG_ACCEL_OK)
+    }
+
+    pub const fn has_fault(&self) -> bool {
+        self.flags & (FLAG_FAULT | FLAG_IMU_FAULT | FLAG_MISSED_SLOT) != 0
     }
 }
 

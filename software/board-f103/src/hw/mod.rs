@@ -1,10 +1,12 @@
 //! Minimal STM32F103C8/CB register access written from ST RM0008 (medium-density) and DS5319.
-//! No GPL code, no external PAC crate. Fault handlers and panic force all motor pins LOW.
+//! No GPL code, no external PAC crate. Every possible motor pin is held LOW from the first
+//! instructions and in every fault/panic handler.
 
 use board_f103::{
     combine_timer,
-    pins::{Pin, Port, LED, MOTOR_PINS},
-    FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR, RCC_CFGR, TIM2_PSC,
+    pins::{Pin, Port, LED, POSSIBLE_MOTOR_PINS},
+    select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
+    TIM2_PSC,
 };
 use core::cell::Cell;
 use cortex_m::interrupt::{free, InterruptNumber, Mutex};
@@ -45,17 +47,22 @@ impl Block {
     }
 }
 
-// Peripheral base addresses (ST RM0008 §3.3, Table 3).
+// Peripheral base addresses (ST RM0008 §3.3 Table 3 & Cortex-M3 SysTick).
 pub(super) const TIM2: Block = Block(0x4000_0000);
 #[cfg(feature = "motors")]
-pub(super) const TIM3: Block = Block(0x4000_0400);
+pub(super) const TIM4: Block = Block(0x4000_0800);
+const RTC: Block = Block(0x4000_2800);
 const IWDG: Block = Block(0x4000_3000);
 pub(super) const USART2: Block = Block(0x4000_4400);
-pub(super) const I2C1: Block = Block(0x4000_5400);
+pub(super) const I2C2: Block = Block(0x4000_5800);
+const PWR: Block = Block(0x4000_7000);
 const AFIO: Block = Block(0x4001_0000);
 const GPIO: [Block; 3] = [Block(0x4001_0800), Block(0x4001_0c00), Block(0x4001_1000)];
+#[cfg(feature = "motors")]
+pub(super) const TIM1: Block = Block(0x4001_2c00);
 pub(super) const RCC: Block = Block(0x4002_1000);
 const FLASH: Block = Block(0x4002_2000);
+const SYST: Block = Block(0xe000_e010);
 
 // STM32F103 GPIO 4-bit CRL/CRH mode codes (ST RM0008 §9.2.1–2).
 pub(super) const GPIO_IN_PULL: u32 = 0x8;
@@ -88,8 +95,8 @@ pub(super) fn gpio_read(pin: Pin) -> bool {
 #[repr(u16)]
 pub(super) enum Irq {
     Tim2 = 28,
-    I2c1Ev = 31,
-    I2c1Er = 32,
+    I2c2Ev = 33,
+    I2c2Er = 34,
     Usart2 = 38,
 }
 
@@ -100,28 +107,32 @@ unsafe impl InterruptNumber for Irq {
     }
 }
 
-/// Immediately forces all four motor pins LOW as push-pull outputs.
+/// Immediately forces EVERY possible Naze32 motor pin (PA8, PA11, PB6, PB7, PB8, PB9) LOW
+/// as push-pull outputs. Called as the first instruction at entry and on every halt/fault.
 pub fn inactive_motors() {
-    // Enable AFIO, GPIOA, GPIOB, GPIOC clocks so motor pads can be driven immediately.
+    // Enable AFIO, GPIOA, GPIOB, GPIOC clocks so every motor pad can be driven immediately.
     RCC.modify(0x18, 0, (1 << 4) | (1 << 3) | (1 << 2) | 1);
     let _ = RCC.read(0x18);
-    for &pin in &MOTOR_PINS {
+    for &pin in &POSSIBLE_MOTOR_PINS {
         gpio_write(pin, false);
         gpio_mode(pin, GPIO_OUT_PP_2MHZ);
     }
 }
 
-/// Sets the assumed active-low status LED on PC13.
+/// Sets the assumed active-low status LED on PB4 (JTAG disabled, SWD enabled).
 pub fn set_led(on: bool) {
     gpio_write(LED, !on);
 }
 
-/// Safe halt: masks IRQs, forces all motor pins LOW, and spins until IWDG resets the chip.
+/// Safe halt: masks IRQs, disables TIM1/TIM4 outputs, forces all possible motor pins LOW,
+/// and spins until IWDG resets the chip.
 pub fn halt() -> ! {
     cortex_m::interrupt::disable();
     #[cfg(feature = "motors")]
     motors::stop();
     inactive_motors();
+    AFIO.write(0x04, 2 << 24);
+    gpio_mode(LED, GPIO_OUT_PP_2MHZ);
     set_led(true);
     cortex_m::asm::dsb();
     loop {
@@ -131,9 +142,91 @@ pub fn halt() -> ! {
 
 static TIMER_HIGH: Mutex<Cell<u32>> = Mutex::new(Cell::new(0));
 
-/// Initializes GPIO (motors LOW), IWDG, 72 MHz HSE PLL clock, TIM2 1 MHz clock, I2C1 and USART2.
-pub fn init() -> Option<()> {
+/// Measures SYSCLK cycles over `rtc_ticks` ticks of RTC clocked from LSI (~10 kHz at PRL=3).
+fn count_sysclk_over_rtc(rtc_ticks: u16) -> Option<u32> {
+    let initial = RTC.read(0x1c) as u16;
+    let mut synced = None;
+    for _ in 0..1_000_000u32 {
+        let cur = RTC.read(0x1c) as u16;
+        if cur != initial {
+            synced = Some(cur);
+            break;
+        }
+    }
+    let start_rtc = synced?;
+    let t0 = SYST.read(0x08) & 0x00ff_ffff;
+    for _ in 0..10_000_000u32 {
+        let cur = RTC.read(0x1c) as u16;
+        if cur.wrapping_sub(start_rtc) >= rtc_ticks {
+            let t1 = SYST.read(0x08) & 0x00ff_ffff;
+            return Some(t0.wrapping_sub(t1) & 0x00ff_ffff);
+        }
+    }
+    None
+}
+
+/// Measures HSE against internal 8 MHz HSI before starting the PLL (RM0008 §7.2, §18.4).
+/// Returns `Some(HseClock::Mhz8)` (PLL ×9) or `Some(HseClock::Mhz12)` (PLL ×6); refuses anything else.
+fn detect_hse() -> Option<HseClock> {
+    // Enable LSI (already running if IWDG started) and wait LSIRDY.
+    RCC.modify(0x24, 0, 1);
+    RCC.wait(0x24, 1 << 1, 1 << 1, 500_000)?;
+
+    // Enable PWR and BKP clocks on APB1, unlock backup domain, reset it, select LSI for RTC.
+    RCC.modify(0x1c, 0, (1 << 28) | (1 << 27));
+    let _ = RCC.read(0x1c);
+    PWR.modify(0x00, 0, 1 << 8); // DBP = 1
+    RCC.write(0x20, 1 << 16); // BDRST = 1
+    RCC.write(0x20, 0);
+    RCC.write(0x20, (2 << 8) | (1 << 15)); // RTCSEL = LSI (10), RTCEN = 1
+
+    // Sync RTC registers and set prescaler PRL = 3 (LSI / 4 ~ 10 kHz -> ~100 us/tick).
+    RTC.modify(0x04, 1 << 3, 0); // clear RSF
+    RTC.wait(0x04, 1 << 3, 1 << 3, 500_000)?;
+    RTC.wait(0x04, 1 << 5, 1 << 5, 500_000)?; // RTOFF
+    RTC.modify(0x04, 0, 1 << 4); // CNF = 1
+    RTC.write(0x08, 0); // PRLH
+    RTC.write(0x0c, 3); // PRLL
+    RTC.write(0x18, 0); // CNTH
+    RTC.write(0x1c, 0); // CNTL
+    RTC.modify(0x04, 1 << 4, 0); // CNF = 0
+    RTC.wait(0x04, 1 << 5, 1 << 5, 500_000)?; // RTOFF
+
+    // Start 24-bit SysTick on HCLK.
+    SYST.write(0x00, 0);
+    SYST.write(0x04, 0x00ff_ffff);
+    SYST.write(0x08, 0);
+    SYST.write(0x00, 5); // CLKSOURCE = HCLK | ENABLE
+
+    // 1. Measure internal 8 MHz HSI over 32 RTC ticks (~3.2 ms).
+    let hsi_ticks = count_sysclk_over_rtc(32)?;
+
+    // 2. Start HSE crystal and switch SYSCLK directly to HSE (PLL still OFF).
+    RCC.modify(0x00, 0, 1 << 16); // HSEON
+    RCC.wait(0x00, 1 << 17, 1 << 17, 500_000)?;
+    RCC.modify(0x04, 3, 1); // SW = HSE
+    RCC.wait(0x04, 0xc, 0x4, 100_000)?;
+
+    // 3. Measure HSE over the same 32 RTC ticks (LSI cancels out).
+    let hse_ticks = count_sysclk_over_rtc(32)?;
+
+    // 4. Return SYSCLK to HSI before configuring PLL, and clean up SysTick/RTC.
+    RCC.modify(0x04, 3, 0); // SW = HSI
+    RCC.wait(0x04, 0xc, 0x0, 100_000)?;
+    SYST.write(0x00, 0);
+    RCC.write(0x20, 0); // disable RTC
+    PWR.modify(0x00, 1 << 8, 0);
+
+    select_hse(hsi_ticks, hse_ticks)
+}
+
+/// Initializes GPIO (all possible motors LOW), IWDG, measured HSE -> 72 MHz PLL, TIM2, I2C2, USART2.
+/// Returns the detected crystal (`HseClock::Mhz8` or `Mhz12`), or `None` on failure.
+pub fn init() -> Option<HseClock> {
     inactive_motors();
+
+    // Disable JTAG, keep SWD on PA13/PA14 (RM0008 §9.4.2) before touching PB4 LED.
+    AFIO.write(0x04, 2 << 24);
     gpio_write(LED, true); // active-low LED off
     gpio_mode(LED, GPIO_OUT_PP_2MHZ);
 
@@ -144,12 +237,12 @@ pub fn init() -> Option<()> {
     FLASH.write(0x00, FLASH_ACR);
     FLASH.wait(0x00, 0x17, FLASH_ACR, 1_000)?;
 
-    // Start 8 MHz HSE crystal (RM0008 §7.3.1).
-    RCC.modify(0x00, 0, 1 << 16);
-    RCC.wait(0x00, 1 << 17, 1 << 17, 500_000)?;
+    // Measure HSE vs HSI and pick PLL ×9 (8 MHz) or ×6 (12 MHz); refuse anything else.
+    let hse = detect_hse()?;
+    feed_watchdog();
 
-    // Configure PLL (HSE × 9 = 72 MHz), APB1 = /2 (36 MHz), APB2 = /1 (72 MHz).
-    RCC.write(0x04, RCC_CFGR);
+    // Configure PLL for exact 72 MHz, APB1 = /2 (36 MHz), APB2 = /1 (72 MHz).
+    RCC.write(0x04, hse.rcc_cfgr());
     RCC.modify(0x00, 0, 1 << 24); // PLLON
     RCC.wait(0x00, 1 << 25, 1 << 25, 500_000)?;
 
@@ -157,11 +250,9 @@ pub fn init() -> Option<()> {
     RCC.modify(0x04, 3, 2);
     RCC.wait(0x04, 0xc, 0x8, 10_000)?;
 
-    // Disable JTAG, keep SWD enabled on PA13/PA14 (RM0008 §9.4.2; all other remaps = 0).
-    AFIO.write(0x04, 2 << 24);
-
-    // Enable TIM2, USART2, I2C1 on APB1 (TIM3 is only enabled under feature `motors`).
-    RCC.modify(0x1c, 0, (1 << 21) | (1 << 17) | 1);
+    // Enable TIM2 (bit 0), USART2 (bit 17), I2C2 (bit 22) on APB1.
+    // TIM1 and TIM4 are ONLY enabled under `--features motors`.
+    RCC.modify(0x1c, 0, (1 << 22) | (1 << 17) | 1);
     let _ = RCC.read(0x1c);
 
     // TIM2: 72 MHz / 72 = 1 MHz 16-bit free-running counter with wrap IRQ.
@@ -176,7 +267,7 @@ pub fn init() -> Option<()> {
 
     i2c::init();
     serial::init();
-    Some(())
+    Some(hse)
 }
 
 /// Monotonic 64-bit microsecond timestamp derived from 16-bit TIM2 + wrap IRQ.
@@ -199,7 +290,7 @@ fn start_watchdog(pr: u32, rlr: u32) -> Option<()> {
     Some(())
 }
 
-/// Shortens IWDG to ~10 ms nominal once IMU startup has finished.
+/// Shortens IWDG to ~10.1 ms nominal once IMU startup has finished.
 pub fn shorten_watchdog() -> Option<()> {
     start_watchdog(IWDG_RUN_PR, IWDG_RUN_RLR)
 }
@@ -239,11 +330,11 @@ pub static __INTERRUPTS: [Vector; 43] = {
         handler: DefaultHandler,
     }; 43];
     table[Irq::Tim2 as usize] = Vector { handler: TIM2_IRQ };
-    table[Irq::I2c1Ev as usize] = Vector {
-        handler: i2c::I2C1_EV_IRQ,
+    table[Irq::I2c2Ev as usize] = Vector {
+        handler: i2c::I2C2_EV_IRQ,
     };
-    table[Irq::I2c1Er as usize] = Vector {
-        handler: i2c::I2C1_ER_IRQ,
+    table[Irq::I2c2Er as usize] = Vector {
+        handler: i2c::I2C2_ER_IRQ,
     };
     table[Irq::Usart2 as usize] = Vector {
         handler: serial::USART2_IRQ,
@@ -251,7 +342,6 @@ pub static __INTERRUPTS: [Vector; 43] = {
     table
 };
 
-// Keep Port import used for clarity on host/target parity.
 const _: Port = Port::A;
 
 #[panic_handler]

@@ -163,6 +163,7 @@ pub struct Mpu6xxx {
     last_raw: Option<[i16; 6]>,
     same_count: u16,
     problem: Fault,
+    tick_fault: Option<Fault>,
 }
 
 impl Mpu6xxx {
@@ -178,6 +179,7 @@ impl Mpu6xxx {
             last_raw: None,
             same_count: 0,
             problem: Fault::Starting,
+            tick_fault: Some(Fault::Starting),
         }
     }
 
@@ -193,31 +195,55 @@ impl Mpu6xxx {
         self.chip
     }
 
+    /// Fault from the most recent `poll`, even when a previous sample was held within `MAX_AGE_US`.
+    pub const fn last_fault(&self) -> Option<Fault> {
+        self.tick_fault
+    }
+
     /// Call once per loop. Bounded to at most two register transfers and never waits.
     pub fn poll(&mut self, bus: &mut impl I2cBus, now_us: u64) -> Result<Sample, Fault> {
         if let Step::Failed(fault) = self.step {
+            self.tick_fault = Some(fault);
             return Err(fault);
         }
         if now_us < self.now_us {
             self.last = None;
+            self.tick_fault = Some(Fault::Clock);
             return Err(Fault::Clock);
         }
         self.now_us = now_us;
         if !matches!(self.step, Step::Running) {
             self.advance(bus, now_us);
             return match self.step {
-                Step::Failed(fault) => Err(fault),
-                _ => self.last.ok_or(Fault::Starting),
+                Step::Failed(fault) => {
+                    self.tick_fault = Some(fault);
+                    Err(fault)
+                }
+                Step::Running => {
+                    self.tick_fault = None;
+                    self.last.ok_or(Fault::Starting)
+                }
+                _ => {
+                    self.tick_fault = Some(Fault::Starting);
+                    Err(Fault::Starting)
+                }
             };
         }
         match self.sample(bus, now_us) {
-            Ok(s) => self.last = Some(s),
+            Ok(s) => {
+                self.last = Some(s);
+                self.tick_fault = None;
+            }
             Err(Fault::Frozen) => {
                 self.last = None;
                 self.problem = Fault::Frozen;
+                self.tick_fault = Some(Fault::Frozen);
                 return Err(Fault::Frozen);
             }
-            Err(fault) => self.problem = fault,
+            Err(fault) => {
+                self.problem = fault;
+                self.tick_fault = Some(fault);
+            }
         }
         self.last = self
             .last
