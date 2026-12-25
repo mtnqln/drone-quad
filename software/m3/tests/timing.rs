@@ -158,6 +158,20 @@ fn flash_wait_states() {
     assert!(load.1 - same.1 >= 1 + 4, "{load:?} {same:?}");
 }
 
+/// Data that the program can write is in RAM, wherever it is linked.
+#[test]
+fn only_read_only_data_waits() {
+    let code = [0x4801, 0x4770, 0, 0, 0, 0];
+    let mut file = program(&code);
+    let mut cycles = |flags: u8| {
+        file[52 + 24] = flags;
+        let run = Machine::load(&file, 64).unwrap().call("f", &[]).unwrap();
+        (run.cycles.low, run.cycles.high)
+    };
+    let (fixed, writable) = (cycles(5), cycles(7));
+    assert_eq!(fixed, (writable.0 + 2, writable.1 + 4));
+}
+
 #[test]
 fn errors_are_clear() {
     let error = |code: &[u16], r| run(2, code, r).err().unwrap();

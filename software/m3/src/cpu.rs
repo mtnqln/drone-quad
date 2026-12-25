@@ -6,7 +6,7 @@ use crate::elf::Segment;
 const SP: usize = 13;
 const LR: usize = 14;
 const PC: usize = 15;
-/// First address of the data memory of the board. Read-only segments below count as flash.
+/// First address of the data memory of the board.
 pub const RAM: u32 = 0x2000_0000;
 
 /// Name and variant of an instruction, to check that the proof runs all of them.
@@ -103,6 +103,11 @@ impl Cpu {
             }
         }
         Err(format!("no memory at {at:#010x}"))
+    }
+    /// What the program cannot write is in flash, the rest is in RAM, at any address.
+    fn in_flash(&self, at: u32) -> bool {
+        let inside = |s: &&Segment| (at.wrapping_sub(s.base) as usize) < s.data.len();
+        self.memory.iter().find(inside).is_some_and(|s| !s.writable)
     }
     fn load(&mut self, at: u32, size: u32) -> Step<u32> {
         let b = self.bytes(at, size, false)?;
@@ -243,7 +248,7 @@ impl Cpu {
         // 18.3: with a base update, one cycle before some instructions.
         let low = if form == 2 { 1 } else { 2 };
         let mut op = plain(between(low + split, 2 + split));
-        if at < RAM {
+        if self.in_flash(at) {
             op.flash = Some((at & !3, if (at % 4) + size > 4 { 2 } else { 1 }));
         }
         if t == PC {
@@ -286,7 +291,7 @@ impl Cpu {
             }
             at += 4;
         }
-        if load && start < RAM {
+        if load && self.in_flash(start) {
             op.flash = Some((start, words));
         }
         Ok(op)
@@ -760,7 +765,7 @@ impl Cpu {
             let by = self.load(at, 1 << wide)?;
             // 18.3: at least six cycles. Table 18-1: 4 + P.
             let op = Op {
-                flash: (at < RAM).then_some((at & !3, 1)),
+                flash: self.in_flash(at).then_some((at & !3, 1)),
                 jump: Some((self.jump(pc + 4 + 2 * by), 3)),
                 ..plain(between(3, 4))
             };
@@ -786,7 +791,7 @@ impl Cpu {
         let mut op = plain(exactly(3));
         if load {
             (self.r[t], self.r[t2]) = (self.word(at)?, self.word(at.wrapping_add(4))?);
-            op.flash = (at < RAM).then_some((at, 2));
+            op.flash = self.in_flash(at).then_some((at, 2));
         } else {
             self.set_word(at, self.r[t])?;
             self.set_word(at.wrapping_add(4), self.r[t2])?;
