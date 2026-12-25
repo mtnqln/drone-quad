@@ -15,6 +15,7 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **codex** | Rust and Python code, tests, reorganisation | follows a precise brief well, writes in a single worktree |
 | **agy, Gemini Helium** | default for Gemini: translations, documents, simple research, price checks | about half the price of Neon |
 | **agy, Gemini Neon** | harder work: Chrome, comparing sources, PR review | same quota as Helium. The browser uses up the 5 h quota fast |
+| **agy, Orchestrator (Neon)** | big tasks: plans, then does the work itself. `--model gemini-pro-orchestrator-neon` | asked by the owner on 2026-12-25. Quality and quota cost not measured yet: note them after the first use |
 | **agy, Claude models** | important reviews | separate quota from Gemini: `--model claude-opus-5-5-high`. One full audit took 40 % of the 5 h and 20 % of the week |
 | **Claude Code** | orchestration, CAD, final review | the orchestrator also uses this quota |
 | **DeepSeek V4.1 Flash** (`opencode`) | whole issues: tests, tools, guides, code outside the flight path | free for now: **always keep it busy**, 3 or 4 tasks at the same time. Its work is always checked |
@@ -140,7 +141,7 @@ agy --mode plan --new-project -p "Review PR N, read only."
 **Helium or Neon?** Without `--model`, agy uses the user's default, which was Neon. So choose each time:
 1. Start with Helium. If a free helper can do the task, do not use Gemini at all.
 2. Take Neon when a mistake is costly or hard to see, or when Helium failed once.
-3. For a big task, split it: Helium collects or drafts, Neon checks and decides.
+3. For a big task, try the Orchestrator (Neon). Or split it: Helium collects or drafts, Neon checks and decides.
 4. `low` for simple edits, `medium` by default, `high` only for a review. Do not use the Orchestrator models: you are the orchestrator.
 5. Run `agy usage` before and after a task to learn the real cost. The price gap comes from public API prices, the effect on this quota is not measured yet.
 
