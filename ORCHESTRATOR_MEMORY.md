@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 25 December 2026, 13:30
+**Last update:** 25 December 2026, 17:00
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -17,16 +17,20 @@ Each agent commits (codex does not) in its own worktree. The orchestrator tests,
 
 If it exists, `build/orchestration/STATE.md` (local) is newer than this table. Each worktree has its own `build/PROGRESS.md`.
 
-Nothing is running and no open issue is `ready` (25 December, after the software wave #180 to #188): every open one waits for the user or for hardware. Do not invent work: ask.
+Nothing is running and no open issue is `ready` (25 December, after #180 to #188, #200, #201, #203 and #205): every open one waits for the user or for hardware. Do not invent work: ask.
 
 Firmware crates for offline builds, USB included: `software/build/cargo` of the worktree `armcheck`, keep it. The caches of `flog` and `loop` lack the USB crates.
-Local scripts in `build/orchestration/`: `launch.sh` (Gemini), `launchx.sh` (codex), `launchd.sh` (DeepSeek), `lint.sh` (the checks of GitHub), `ship.sh` (rebase, all tests, merge: one at a time), `pr.sh` (push and merge only).
+Local scripts in `build/orchestration/`: `launch.sh` (Gemini), `launchx.sh` (codex, model in `CODEX_ARGS`, for example `-m gpt-6.3-astra --effort high`), `launchd.sh` (DeepSeek), `lint.sh` (the checks of GitHub), `ship.sh` (rebase, all tests with the large campaigns, merge: one at a time; its last argument is the text of the pull request, not a file), `pr.sh` (push and merge only).
 The worktrees `chassis-0008` and `chassis-moteurs` belong to another session: do not touch them.
 
 ## Next wave
 The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is not copied here. When the user says "launch 3-4 agents", take that many issues of the first unfinished wave and follow "One issue, one agent, one pull request" in `ORCHESTRATOR.md`.
 
 ## Waiting for the user
+- The user wants to reuse parts they own (25 December). Seen on photos of the boxes only, nothing measured:
+  - Ares Crossfire 280 racing quad: its 4 motors, sold as 2204 2300 KV, may fit the small drone. They try one on `motor_test.gcode`, then send photos. Its ESCs and flight board do not fit our software.
+  - RadioLink AT9: the software reads S-BUS since #203. The receiver model, the line inversion and the radio loss are not verified (`software/drivers/RADIO.md`, section 6). FlySky stays on the list until then.
+  - Pro-Tronik AP681 charger, 80 W: replaces the ToolkitRC C3. Nothing is ordered before the motor test.
 - Printing. Allowed now: `motor_test.gcode` (25 min) and the optional plates 3. Strength is checked (#155): small drone body can be printed; large drone: print and test one arm first. Buy and measure one motor before the body of the small drone.
 - Buy the motors, #25. Advice given: small drone Velox V2306 V3 2550 KV, large drone T-Motor AIR2216II (`electronique/releves/2026-12-25-motor-choice.md`). At full throttle the small drone draws 67 to 79 A, over the 39 A of the listed battery: stronger battery or a throttle limit.
 - Approve the removal of the old Python code, #31. #23 is merged, so nothing blocks it.
@@ -66,6 +70,7 @@ The plan is the [roadmap](https://github.com/mtnqln/drone-quad/issues/82), it is
 - DeepSeek stopped at 20:52 on 24 December after about 10 heavy tasks: "Free usage limit reached". Try it again later, never pay and never take another `opencode` model.
 - An independent review with proof tests found 6 real defects that all other tests missed (#66). Do it again after each big step.
 - Read the code, not only the report, then fly random cases with the old and the new kernel side by side. On 25 December this found a serious defect in three changes that passed all tests: worse recovery after a knock (#180), motors cut after a knock the drone survives (#181), motors never stopped when landed tilted (#186).
+- #205: 96,000 flights showed no new failure, and a knock in the air during a radio loss still landed much harder. Test what the author says without a number.
 - Lock the results of the simulator alone, never of the flight kernel: a kernel change must be allowed to change flights.
 - agy stops when its quota runs out and loses the current step. Give it short tasks and check its files.
 - Read the Claude Code quota with `claude -p "/usage"`. The user wants everything saved and stopped when 15 to 20 % is left: run a background check that ends at 80 % used.
