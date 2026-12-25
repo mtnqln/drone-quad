@@ -27,15 +27,10 @@ fn stick(v: i16, limit: u32) -> i16 {
 
 pub struct SbusInput(Radio);
 
-impl Default for SbusInput {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SbusInput {
-    pub fn new() -> Self {
-        Self(Radio::new(MAP).expect("valid static radio mapping"))
+    /// `None` only for a wrong `MAP`.
+    pub fn new() -> Option<Self> {
+        Radio::new(MAP).map(Self)
     }
 
     pub fn push(&mut self, byte: u8, damaged: bool, now_us: u64) {

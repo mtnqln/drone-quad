@@ -6,7 +6,7 @@ use common::frame;
 
 #[test]
 fn integer_sticks_match_the_driver_across_the_whole_valid_range() {
-    let mut input = SbusInput::new();
+    let mut input = SbusInput::new().unwrap();
     let mut radio = Radio::new(Mapping {
         protocol: Protocol::Sbus,
         ..Mapping::ASSUMED
@@ -40,7 +40,7 @@ fn integer_sticks_match_the_driver_across_the_whole_valid_range() {
 
 #[test]
 fn loss_damage_held_age_and_disarm_follow_the_same_link_rules() {
-    let mut input = SbusInput::new();
+    let mut input = SbusInput::new().unwrap();
     let mut now = 0;
     let mut send = |input: &mut SbusInput, values, flags, damaged| {
         for byte in frame(values, flags) {
