@@ -1,6 +1,6 @@
 # Chassis architecture candidates (`chassis/ideas/`)
 
-Three distinct `petit-drone` chassis architectures described with the common bench interface (`chassis/bench/README.md`) and compared automatically by [`../bench/compare.py`](../bench/compare.py):
+Three distinct `petit-drone` chassis architectures described with the common bench interface (`chassis/bench/README.md`) and compared automatically by [`../bench/compare.py`](../bench/compare.py). None includes a camera mount yet: each provides the module holes where a camera platform will screw later (`clearance.camera_ground` is not judged).
 
 | Architecture | Folder | Description | Plates | Repair 1 broken arm |
 |---|---|---|---|---|
@@ -18,8 +18,17 @@ python3 -B chassis/bench/compare.py --jobs 3
 
 Options: `--ideas onepiece,bolted,tubes`, `--top N`, `--sort mass|print_time|repair_mass|tw`, `--screen-only`.
 
+## Results (2026-12-25, after strength fix #155)
+Ranked by printed `mass` among `ACCEPTED` designs (6 of 35 limits not judged for all three: `strength.min_safety_factor`, `strength.motor_base_temperature`, `landing.min_survivable_drop_height`, `vibration.min_mode_separation`, `clearance.camera_ground`, `assembly.motor_thread_depth`).
+
+| Rank | Architecture | Verdict | Mass | T/W | Lowest strength factor (not judged)* | First mode (not judged)* | Print time | Repair 1 arm (g / time / ~EUR*) | Modules |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `onepiece` (`light`) | ACCEPTED - INCOMPLETE | 71 g | 2.91 | **1.98** (`clamping, upper deck screws, head 5.5 mm`; lowest landing: 2.18 on 1 foot, front module) | 36.0 Hz (sep 140.5 Hz) | 6h 13m (1p) | 71 g / 6h 13m / ~1.42 EUR* | 4 pairs (40/70 mm) |
+| 2 | `bolted` (`light`) | ACCEPTED - INCOMPLETE | 107 g | 2.73 | **1.22** (`5 g landing on 1 foot, front module`) | 43.4 Hz (sep 131.6 Hz) | 9h 19m (2p) | 12 g / 1h 12m / ~0.24 EUR* | 8 pairs (40/70 mm) |
+| 3 | `tubes` (`light`) | ACCEPTED - INCOMPLETE | 131 g | 2.65 | **1.51** (`5 g landing on 1 foot, front module`) | 48.8 Hz (sep 83.5 Hz) | 11h 35m (2p) | 18 g / 1h 46m / ~0.36 EUR* | 8 pairs (40/70 mm) |
+
 ## Limits and caveats
 - **No automatic winner:** the bench ranks ACCEPTED designs on a judged-compatible computed metric (`mass` by default); the user chooses the next version.
-- **Not judged:** `strength.min_safety_factor` and `vibration.min_mode_separation` are `a_definir` (never used to rank). Strength factors are still under check (issue #155).
-- **Assumptions (`hypothese`):** PLA+ mechanical properties and density, hardware mass, and the 20 EUR/kg filament price estimate.
+- **Not judged:** `strength.min_safety_factor` (strength test fixed in #155, threshold still `a_definir`), `vibration.min_mode_separation` (`a_definir`), and `clearance.camera_ground` (no camera mount yet) are never used to rank.
+- **Assumptions (`hypothese`):** PLA+ mechanical properties and density, hardware mass, and the 20 EUR/kg filament price estimate (marked `*`).
 - **Tests:** `python3 -B chassis/bench/test_compare.py`.
