@@ -2,6 +2,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 mod crc;
+mod fast;
+pub use fast::{Fast, FastPage};
 mod reader;
 mod record;
 mod writer;

@@ -39,6 +39,18 @@ impl Speeds {
     pub fn record(&mut self, id: usize, t: u64, rpm: Option<f32>) {
         self.0[id] = rpm.filter(|v| v.is_finite() && *v > 0.).map(|v| (t, v));
     }
+    pub fn logged(&self, now: u64) -> [u16; 4] {
+        self.0.map(|entry| match entry {
+            Some((t, rpm))
+                if now.checked_sub(t).is_some_and(|age| age <= 8 * PERIOD)
+                    && rpm <= f32::from(u16::MAX) =>
+            {
+                (rpm + 0.5) as u16
+            }
+            _ => 0,
+        })
+    }
+
     // Date the aggregate at this tick only after checking every source date.
     pub fn mean(&self, now: u64) -> Option<(u64, f32)> {
         let mut sum = 0.;

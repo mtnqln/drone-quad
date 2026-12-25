@@ -1,7 +1,7 @@
 use crate::RECORD_BYTES;
 
 // Codes per unit.
-const GYRO: f32 = 900.;
+pub(crate) const GYRO: f32 = 900.;
 const ACCEL: f32 = 200.;
 const ANGLE: f32 = 10_000.;
 const AXIS: f32 = 1000.;
@@ -41,7 +41,7 @@ pub struct Record {
     pub dropped: u16,
 }
 
-fn signed(v: f32, scale: f32) -> [u8; 2] {
+pub(crate) fn signed(v: f32, scale: f32) -> [u8; 2] {
     let x = v * scale;
     let code = if x.abs() <= f32::from(LIMIT) {
         (x + if x < 0. { -0.5 } else { 0.5 }) as i16
@@ -100,12 +100,7 @@ impl Record {
     }
 
     pub fn decode(b: &[u8; RECORD_BYTES]) -> Self {
-        let signed = |at: usize, scale: f32| match i16::from_le_bytes([b[at], b[at + 1]]) {
-            NAN => f32::NAN,
-            MINUS_INF => f32::NEG_INFINITY,
-            PLUS_INF => f32::INFINITY,
-            code => f32::from(code) / scale,
-        };
+        let signed = |at: usize, scale: f32| decode_signed([b[at], b[at + 1]], scale);
         let three = |at: usize, scale| [0, 2, 4].map(|i| signed(at + i, scale));
         Self {
             date_us: u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
@@ -120,5 +115,14 @@ impl Record {
             load: signed(36, LOAD),
             dropped: u16::from_le_bytes([b[38], b[39]]),
         }
+    }
+}
+
+pub(crate) fn decode_signed(bytes: [u8; 2], scale: f32) -> f32 {
+    match i16::from_le_bytes(bytes) {
+        NAN => f32::NAN,
+        MINUS_INF => f32::NEG_INFINITY,
+        PLUS_INF => f32::INFINITY,
+        code => f32::from(code) / scale,
     }
 }

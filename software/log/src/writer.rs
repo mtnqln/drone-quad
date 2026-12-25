@@ -12,6 +12,8 @@ pub struct Writer<const N: usize> {
     flight: u16,
     number: u32,
     dropped: u16,
+    reserved: usize,
+    fast_queued: usize,
 }
 
 impl<const N: usize> Writer<N> {
@@ -26,6 +28,8 @@ impl<const N: usize> Writer<N> {
             flight,
             number: 0,
             dropped: 0,
+            reserved: 0,
+            fast_queued: 0,
         }
     }
 
@@ -36,7 +40,7 @@ impl<const N: usize> Writer<N> {
 
     /// Stores one record, or counts it as dropped and returns false.
     pub fn push(&mut self, record: &Record) -> bool {
-        if self.full == N {
+        if self.full == N || self.full - self.fast_queued == N - self.reserved {
             self.dropped = self.dropped.saturating_add(1);
             return false;
         }
@@ -70,20 +74,58 @@ impl<const N: usize> Writer<N> {
 
     /// Gives the oldest full block back, once it is stored.
     pub fn release(&mut self) {
+        if self.ready().is_some_and(|b| b[4] == 2) {
+            self.fast_queued -= 1;
+        }
         self.full = self.full.saturating_sub(1);
     }
 
     fn seal(&mut self) {
-        let block = &mut self.blocks[self.filling];
-        block[..4].copy_from_slice(&MAGIC);
-        block[4] = VERSION;
-        block[5] = self.records as u8;
-        block[6..8].copy_from_slice(&self.flight.to_le_bytes());
-        block[8..12].copy_from_slice(&self.number.to_le_bytes());
-        let crc = !crc::update(self.crc, &block[..12]);
-        block[12..16].copy_from_slice(&crc.to_le_bytes());
+        self.finish(VERSION, self.records as u8, self.crc);
         self.crc = crc::START;
         self.records = 0;
+    }
+
+    /// Keep slots for vibration pages and the rest for flight records.
+    pub fn with_reserved_pages(flight: u16, reserved: usize) -> Self {
+        assert!(reserved < N);
+        Self {
+            reserved,
+            ..Self::new(flight)
+        }
+    }
+
+    pub fn push_fast(&mut self, page: &crate::FastPage) -> bool {
+        if page.count != crate::fast::COUNT {
+            return false;
+        }
+        if self.full + usize::from(self.records > 0) >= N
+            || (self.reserved > 0 && self.fast_queued == self.reserved)
+        {
+            self.dropped = self.dropped.saturating_add(1);
+            return false;
+        }
+        // Move the open flight page forward without sealing it or changing its CRC.
+        if self.records > 0 {
+            let next = (self.filling + 1) % N;
+            self.blocks[next] = self.blocks[self.filling];
+        }
+        self.blocks[self.filling][HEADER_BYTES..].copy_from_slice(&page.body);
+        self.finish(2, crate::fast::COUNT, page.crc);
+        self.fast_queued += 1;
+        true
+    }
+
+    fn finish(&mut self, version: u8, count: u8, body_crc: u32) {
+        let block = &mut self.blocks[self.filling];
+        block[..4].copy_from_slice(&MAGIC);
+        block[4] = version;
+        block[5] = count;
+        block[6..8].copy_from_slice(&self.flight.to_le_bytes());
+        block[8..12].copy_from_slice(&self.number.to_le_bytes());
+        let crc = !crc::update(body_crc, &block[..12]);
+        block[12..16].copy_from_slice(&crc.to_le_bytes());
+
         self.number = self.number.wrapping_add(1);
         self.full += 1;
         self.filling += 1;

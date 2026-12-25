@@ -118,7 +118,18 @@ At 200 Hz six records fill one page in 30 ms. Blank check, program and
 readback take 27 chunks plus write enable, status and busy polls.
 With 12 extra busy replies (3 ms at full service, assumed), the fake DMA
 test needs under 120 calls, allowing service every other slot.
-Two RAM pages absorb short stalls. Drop and count when full. On rapid
+The [vibration log](../log/README.md) adds up to ten pages over 190 ms
+every two seconds while armed. It takes a fresh gyro sample every 500 µs
+between regular records. On motor images it uses receive slots after
+telemetry decoding. Each page starts with four speeds in output order.
+Missing, stale (over 1 ms) or out-of-range speeds are zero. Images
+without motors record zero speeds. A gap discards a partial fast page.
+Check for 40 µs left again before servicing flash. Neither stream waits
+for free space. Two RAM pages per stream absorb short stalls, plus one
+page for incoming gyro data. Count a rejected fast page as one drop.
+With service every slot and 12 busy replies per program, the DMA
+simulation writes 38 regular records and all ten fast pages including
+the final flush within 225 ms. Slower service can lose pages. On rapid
 rearm, losses while draining the previous flight count only in STATS.
 Stop logging after 16 pending calls per chunk, 80 busy replies for a
 program or 4800 for startup or erase. These limits count service calls.
