@@ -3,7 +3,7 @@ gmsh makes the mesh, scikit-fem the quadratic tetrahedra, CHOLMOD (cvxopt) solve
 Each different part is solved once, free in space, for unit loads. A load case is then a sum of these results: it takes a second."""
 import math,os,sys,tempfile
 from pathlib import Path
-CPUS=4
+CPUS=min(4,len(os.sched_getaffinity(0))) if hasattr(os,'sched_getaffinity') else 4
 for _n in('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS'): os.environ[_n]=str(CPUS)      # before numpy
 import numpy as np
 from scipy.sparse import coo_matrix

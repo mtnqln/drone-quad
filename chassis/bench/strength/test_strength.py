@@ -18,7 +18,7 @@ PLASTIC=dict(
 SKIP=2.          # mm3 left out at the highest stresses, same rule as VERIFICATION.md
 SIDE=.5          # side force / vertical force at landing: 19.6 N / 39 N in chassis/grand-drone/VERIFICATION.md. hypothese
 FRICTION=.2      # screw: force = torque / (0.2 x diameter), usual rule for dry steel. hypothese
-CARRIED=10.      # mm, height of the centre of mass of a module above its base. hypothese
+def floor2(v): return math.floor(v*100+1e-9)/100 if math.isfinite(v) else v
 
 def corners(o): return np.array([v.toTuple() for v in o.val().Vertices()])
 def middle(o): return np.array(o.val().Center().toTuple()) if len(o.vals())==1 else None
@@ -63,7 +63,7 @@ class Model:
     def __init__(self,adapter,R,size=None,solid=False):
         self.d=d=adapter.design(); s=self.s=d.structure; self.R=R; self.size=size or s.get('size',6.); lim=R.limit
         if not s: raise RuntimeError('the adapter gives no structure: strength cannot be judged')
-        P={k:v[0] for k,v in PLASTIC.items()}; mods=json.load(open('mods.json')); plates={i:mods.get(str(i),[]) for i in adapter.PLATES}
+        P={k:v[0] for k,v in PLASTIC.items()}; mods=json.loads(Path('mods.json').read_text()); plates={i:mods.get(str(i),[]) for i in adapter.PLATES}
         copies=[]; self.printed=0
         for n in s['parts']:
             part=d.parts[n]; full=None if solid else filling(part.shape,columns_of(part.shape,plates)); t=time.time()
@@ -76,9 +76,11 @@ class Model:
         self.motors=[ring(s['motor_part'],x,y,z,*s['motor_ring']) for x,y,z in s['motors']]; self.feet=[ring(s['foot_part'],x,y,z,0,r) for x,y,z,r in s['feet']]
         for one,two,x,y,z,i,o in s.get('joints',[]): a.tie(ring(one,x,y,z,i,o),ring(two,x,y,z,i,o))
         # masses. Each one is held by one surface
-        m={k:v[0] for k,v in d.masses.items()}; self.items=[(q,(m.pop('motors',0)+m.pop('propellers',0))/len(self.motors),np.array([x,y,z+d.motor_height/2])) for q,(x,y,z) in zip(self.motors,s['motors'])]
+        m={k:v[0] for k,v in d.masses.items()}; each=(m.pop('motors',0)+m.pop('propellers',0))/len(self.motors); self.items=[(q,each,np.array([x,y,z+d.motor_height/2])) for q,(x,y,z) in zip(self.motors,s['motors'])]
         self.hold={k:self.support(k,v) for k,v in s['carried'].items()}
         self.items.append((self.hold['stack'],sum(m.values()),np.array(s['carried']['stack']['centre'])))
+        lost=sum(v[0] for v in d.masses.values())-sum(w for _,w,_ in self.items)
+        if abs(lost)>.01: raise RuntimeError(f'{lost:.1f} g of the drone are not loaded')
         for n,part in d.parts.items():       # printed parts outside the structure, such as guards: on the nearest motor
             if n in s['parts']: continue
             for q in part.placed: c=middle(q); i=int(np.argmin([math.dist(c[:2],p[:2]) for p in s['motors']])); g=q.val().Volume()*P['density']; self.items.append((self.motors[i],g,c)); self.printed+=g
@@ -87,11 +89,10 @@ class Model:
         sets=[fem.ring(x,y,v['z'],*v['ring']) for x,y in v['at']] if 'ring' in v else [fem.rectangle(x,y,v['z'],*v['size']) for x,y in v['at']]; return self.a.surface(v['part'],np.concatenate([p for p,_ in sets]),np.concatenate([w for _,w in sets]),name)
     def load(self,**g):
         """All masses on board, with the given ones: battery, centre, front (g)."""
-        it=self.items+[(self.hold[k],m,np.array(self.s['carried'][k]['centre'],float)) for k,m in g.items() if m]; return it,self.printed+sum(m for _,m,_ in it)
+        it=self.items+[(self.hold[k],m,np.array(self.s['carried'][k]['centre'],float)) for k,m in g.items() if m]; return it,sum(p.solid.mass for p in self.a.parts)+sum(m for _,m,_ in it)
     def factor(self,forces,items):
         """Smallest safety factor, with its place and its reason."""
         C,acc=self.a.solve(forces,items); best=(math.inf,'')
-        done={}
         for c,p in zip(C,self.a.parts):
             u=fem.use(p.solid.stress(c),PLASTIC['strength'][0],PLASTIC['layers'][0])
             for v,why in zip(u,('in the layers','between the layers')):
@@ -111,15 +112,23 @@ def cases(M,R):
     t,ft=M.load(**front); out[f'{g} g landing on 2 feet, front module']=(land(ft,two),t,ft); out[f'{g} g landing on 1 foot, front module']=(land(ft,[(i,) for i in feet]),t,ft)
     out['side load on one arm']=([(f'motor {i+1}, {sg:+d}',[(p,np.array([-y,x,0])/math.hypot(x,y)*sg*SIDE*F(m),p[2])]) for i,(p,(x,y)) in enumerate(zip(M.motors,xy)) for sg in(-1,1)],it,m)
     return out
+def clamp_area(shapes,x,y,z,head):
+    """Contact area (mm2) under a circular head or washer at z from the CAD solids, holes and slots left out."""
+    import cadquery as cq
+    r=head/2; h=.02; best=0.
+    for s in(-1,1):
+        z0=z+s*.05; slab=cq.Workplane('XY',origin=(x,y,z0-h/2)).circle(r).extrude(h); area=0.
+        for q in shapes:
+            bb=q.val().BoundingBox()
+            if bb.xmax<x-r or bb.xmin>x+r or bb.ymax<y-r or bb.ymin>y+r or bb.zmax<z0-h or bb.zmin>z0+h: continue
+            area=max(area,sum(sol.Volume() for sol in q.intersect(slab).solids().vals())/h)
+        best=max(best,area)
+    return best
 def clamping(M,R):
     """Average pressure under the head or washer at the largest torque allowed. The area comes from the CAD: holes and slots are left out."""
     for c in M.s['clamps']:
-        T=min(R.limit(c['limit']),c.get('torque',math.inf)); force=T*1000/(FRICTION*c['screw']); worst=math.inf
-        for x,y in c['at']:
-            pts,w=fem.ring(x,y,c['z'],0,c['head']/2); area=0
-            for p in M.a.parts:
-                if p.name==c['part']: area=max(area,*(w[p.solid.locate(p.local(pts+[0,0,s*.05]))[0]>=0].sum() for s in(-1,1)))
-            worst=min(worst,area)
+        T=min(R.limit(c['limit']),c.get('torque',math.inf)); force=T*1000/(FRICTION*c['screw']); shapes=M.d.parts[c['part']].placed
+        worst=min((clamp_area(shapes,x,y,c['z'],c['head']) for x,y in c['at']),default=0.)
         f=PLASTIC['strength'][0]*worst/force; yield f'clamping, {c["name"]}',f,f'{force:.0f} N on {worst:.1f} mm2 at {T:g} N.m',c['limit']
 def main():
     o=argparse.ArgumentParser(); o.add_argument('--size',type=float); o.add_argument('--solid',action='store_true'); o.add_argument('--all',action='store_true'); o=o.parse_args(); start=time.time(); R=Report(); M=Model(current(),R,o.size,o.solid)
@@ -128,12 +137,12 @@ def main():
     for name,(loads,items,m) in cases(M,R).items():
         rows=[(*M.factor(f,items),w) for w,f in loads]; f,where,w=min(rows)
         if o.all: [print(f'       {name}, {b[2]}: {b[0]:.2f}, {b[1]}') for b in rows]
-        low[name]=f; print(f'{name}: factor {f:.2f} at {m:.0f} g, {where}{", "+w if w else ""}',flush=True); R.measure('strength.min_safety_factor',round(f,2),name)
+        low[name]=f; print(f'{name}: factor {f:.2f} at {m:.0f} g, {where}{", "+w if w else ""}',flush=True); R.measure('strength.min_safety_factor',floor2(f),name)
     g=R.limit('landing.design_load_factor'); land=lambda front:min(v for k,v in low.items() if 'landing' in k and ('front' in k)==front)
     R.measure('landing.design_load_factor',g*min(land(0),land(1)),f'landing load carried before the plastic breaks, {note}')
     # 0.01: a design at the limit must not depend on the last digit
     for ident,f,what in(('mass.max_battery_mass',min(land(0),land(1)),'battery'),('modules.center_max_mass',min(land(0),low['thrust, all motors'],low['thrust, 2 opposite motors']),'centre module'),('modules.front_max_mass',land(1),'front module')): R.check(f'the frame carries the {what} of {R.limit(ident):g} g',f>=1,f'factor {f:.2f}, must be above 1, {note}',ident)
-    for name,f,detail,ident in clamping(M,R): R.measure('strength.min_safety_factor',round(f,2),name); R.check(f'{name}: the plastic is not crushed',f>=1,f'factor {f:.2f}, {detail}',ident)
+    for name,f,detail,ident in clamping(M,R): R.measure('strength.min_safety_factor',floor2(f),name); R.check(f'{name}: the plastic is not crushed',f>=1,f'factor {f:.2f}, {detail}',ident)
     R.write(dict(name='drop',ok=None,detail='not judged: no drop height, floor or contact time in the project',limit='landing.min_survivable_drop_height')); print(f'drop: not judged, no drop height, floor or contact time in the project\n{time.time()-start:.0f} s, {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1e6:.1f} GB')
     return R.done()
 if __name__=='__main__': sys.exit(main())
