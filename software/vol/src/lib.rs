@@ -1,15 +1,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
-//! Banc numérique uniquement. Aucun pilote, armement ou signal moteur.
-//! Vol::<8000>::initialiser(profil) valide les angles initiaux (rad), le filtre fixe
-//! et la bande facultative de régime (Hz). Cadences admises en Hz : 400, 1000, 2000, 4000, 8000.
-//! Appeler pas(mesures, radio, aide) à chaque top. Les deux consignes sont des
-//! Option<guard::Request> (âges en µs, axes en rad, rad, rad/s et gaz de 0 à 1).
-//! Sortie contient quatre commandes normalisées, le mode, la source et les estimations.
+//! Simulation bench only. No driver, arming or motor signal.
+//! Vol::<8000>::initialiser(profil) checks the initial angles (rad), fixed filter
+//! and optional RPM band (Hz). Supported rates in Hz are 400, 1000, 2000, 4000 and 8000.
+//! Call pas(mesures, radio, aide) on every tick. Both commands are
+//! Option<guard::Request> (ages in µs, axes in rad, rad, rad/s and throttle from 0 to 1).
+//! Sortie holds four normalized commands, the mode, the source and the estimates.
 //! A late tick can recover only from idle, after a new off/on switch cycle.
-//! Une mesure de régime absente ou hors bande saute le filtre de régime, sans arrêter le vol.
-//! Une trame radio incohérente compte comme une perte radio : descente, puis coupure après 3 s.
-//! Si les gaz n'ont jamais dépassé 0,05 depuis l'armement, la coupure est immédiate.
+//! Missing or out-of-band RPM skips the RPM filter and flight continues.
+//! An inconsistent radio frame counts as radio loss. Descend, then cut power after 3 s.
+//! Cut power immediately if throttle has never exceeded 0.05 since arming.
 pub mod attitude;
 pub mod battery;
 pub mod cascade;
@@ -23,16 +23,16 @@ pub mod rate;
 use notch::RpmNotch;
 use rate::RateController;
 
-/// Horloge simulée commune, pas de 1 ms. Axes avant, gauche, haut.
+/// Shared simulation clock with 1 ms steps. Axes point forward, left and up.
 #[derive(Clone, Copy)]
 pub struct Frame {
     pub tick_ms: u64,
     pub radio_ms: u64,
     pub gyro_ms: u64,
-    /// Vitesses angulaires en rad/s.
+    /// Angular rates in rad/s.
     pub target: [f32; 3],
     pub gyro: [f32; 3],
-    /// Horodatage en ms et régime commun simulé en tr/min mécaniques.
+    /// Timestamp in ms and shared simulated mechanical speed in rpm.
     pub rpm: Option<(u64, f32)>,
 }
 
@@ -46,8 +46,8 @@ pub enum Fault {
 }
 
 #[derive(Default)]
-/// Adaptateur des essais historiques de couple à 1 kHz. Il garde le PI et
-/// le délai de 50 ms du banc, sans produire de commandes moteur.
+/// Adapter for the historical 1 kHz torque tests. It retains the bench PI
+/// controller and 50 ms delay without generating motor commands.
 pub struct Loop {
     previous: Option<(u64, [f32; 3])>,
     band: Option<[f32; 2]>,
@@ -57,7 +57,7 @@ pub struct Loop {
 }
 
 impl Loop {
-    /// Couple normalisé par axe. Le premier défaut termine définitivement cet essai.
+    /// Normalized torque per axis. The first fault ends this test permanently.
     pub fn step(&mut self, f: Frame) -> Result<[f32; 3], Fault> {
         self.step_in_band(f, RpmNotch::DEFAULT_HZ)
     }

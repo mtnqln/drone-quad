@@ -12,7 +12,7 @@ const MAX: usize = 32;
 /// Longest queue kept: one longest message. Older bytes are dropped, unread.
 const FILE: usize = 13 + MAX;
 const LIMITE: u64 = 200_000;
-/// Après ce silence (µs), la séquence peut repartir de zéro : l'IA a pu redémarrer.
+/// After this much silence (µs), the sequence may restart at zero because the AI may have restarted.
 const SILENCE: u64 = 1_000_000;
 
 fn crc(c: u16, b: u8) -> u16 {
@@ -82,14 +82,14 @@ impl Port {
         self.total = self.total.saturating_add(1);
         self.erreur = code;
     }
-    /// Rupture du flux, y compris en cas de débordement du transport.
+    /// Call when the stream breaks, including when the transport buffer overflows.
     pub fn fin(&mut self) {
         if self.n != 0 {
             self.rejet(2)
         }
     }
-    /// Une fois par top, même sans octets. `flux` est toute la file en attente, sinon l'âge est faux.
-    /// Retourne le nombre d'octets à retirer (lus, plus les anciens jetés).
+    /// Call once per tick, even with no bytes. Pass the whole queue as `flux` to get the right age.
+    /// Returns the number of bytes to remove, including both bytes read and old bytes dropped.
     pub fn pas(&mut self, t: u64, flux: &[u8]) -> usize {
         if self.n != 0 && t.wrapping_sub(self.debut) > LIMITE {
             self.fin()

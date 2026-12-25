@@ -21,7 +21,7 @@ impl GyroFilter {
             coeff: self.coeff,
         }
     }
-    // Même coupe-bande Q=2, PT1 à 90 Hz que vol/filtres.py.
+    // Same Q=2 notch and 90 Hz PT1 as in vol/filtres.py.
     pub fn new(freq: f32) -> Option<Self> {
         Self::at::<HZ>(freq)
     }

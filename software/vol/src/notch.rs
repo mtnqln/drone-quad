@@ -1,9 +1,9 @@
-//! Filtre expérimental monaxe pour la simulation de la demande 0003.
-//! Pour le grand à 1 kHz synthétique, 60–90 Hz encadrent la plage estimée de 66–80 Hz.
-//! Le régime doit être mécanique, synchronisé et renouvelé à chaque pas.
-//! La télémétrie ESC et le cadencement du matériel restent à confirmer.
+//! Experimental single-axis filter for the simulation in request 0003.
+//! At a synthetic 1 kHz on grand-drone, 60–90 Hz covers the estimated 66–80 Hz range.
+//! Use mechanical RPM, synchronized and updated at each step.
+//! ESC telemetry and hardware timing still need confirmation.
 
-/// Une instance par axe et par fréquence fondamentale suivie.
+/// One instance per axis and tracked fundamental frequency.
 #[derive(Default)]
 pub struct RpmNotch {
     inner: f32,
@@ -16,9 +16,9 @@ impl RpmNotch {
         *self = Self::default();
     }
 
-    /// Un échantillon à 1 kHz, régime en tours/minute. La sortie conserve
-    /// l'unité d'entrée. Envoyer zéro tr/min si la télémétrie manque.
-    /// Hors plage ou calcul non fini, oublie l'historique et renvoie None.
+    /// One sample at 1 kHz, speed in rpm. The output keeps the
+    /// input units. Pass zero rpm if telemetry is missing.
+    /// Out-of-range inputs or nonfinite results clear the history and return None.
     pub fn update(&mut self, sample: f32, mechanical_rpm: f32) -> Option<f32> {
         self.update_in_band(sample, mechanical_rpm, Self::DEFAULT_HZ)
     }
@@ -38,9 +38,9 @@ impl RpmNotch {
         }
         let angle = mechanical_rpm * (core::f32::consts::TAU / 60_000.0);
         let (cos, sin) = cos_sin(angle);
-        // Moyenne du signal direct et d'un passe-tout en treillis normalisé.
-        // Deux réflexions préservent l'énergie signal + état même quand le
-        // régime varie. Le couple (0,96 ; 0,28) de norme 1 fixe la largeur.
+        // Average the direct signal and the output of a normalized lattice all-pass filter.
+        // Two reflections preserve the combined signal and state energy even as
+        // RPM changes. The unit vector (0.96, 0.28) sets the bandwidth.
         self.apply(sample, (cos, sin))
     }
     pub(crate) fn apply(&mut self, sample: f32, (cos, sin): (f32, f32)) -> Option<f32> {
@@ -58,7 +58,7 @@ impl RpmNotch {
 }
 
 pub(crate) fn cos_sin(angle: f32) -> (f32, f32) {
-    // Réduction au premier quadrant pour conserver la précision du développement.
+    // Reduce to the first quadrant to keep the series accurate.
     let negative = angle > core::f32::consts::FRAC_PI_2;
     let angle = if negative {
         core::f32::consts::PI - angle
@@ -85,7 +85,7 @@ mod tests {
     use super::*;
     use core::f32::consts::TAU;
 
-    // Mesure sur deux secondes entières, après une seconde d'établissement.
+    // Measure for two full seconds after one second of settling.
     fn amplitude(tone_hz: f32, rotor_hz: f32) -> f32 {
         let mut filter = RpmNotch::default();
         let mut energy = 0.0;
@@ -100,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn petit_drone() {
+    fn small_drone() {
         let mut filter = RpmNotch::default();
         for hz in [180., 200., 220.] {
             for i in 0..2000 {
@@ -118,7 +118,7 @@ mod tests {
     fn rejects_fundamental_across_range_but_preserves_slow_motion() {
         for hz in 60..=90 {
             let center = hz as f32;
-            assert!(amplitude(center, center) < 0.001, "centre {center}");
+            assert!(amplitude(center, center) < 0.001, "center {center}");
             for tone in [1.0, 10.0, 20.0, 200.0] {
                 assert!((amplitude(tone, center) - 1.0).abs() < 0.005);
             }

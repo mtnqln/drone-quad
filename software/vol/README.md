@@ -59,7 +59,7 @@ The time counts only while the AI flies. A gap in its messages does not restart 
 - An AI that corrects its height changes its throttle all the time and can land. In simulation, a throttle with steps
   of 0.01 sometimes repeats: the pilot then flies for 40 ms at most, and the landing takes 0.4 s longer at most.
 - 32 000 random flights per drone with gusts and weak motors, 1952 of them with a frozen AI at 0.35, 400 Hz.
-  Flights on the ground (grand / petit): no limit 311 / 69, 0.5 s 77 / 0, 0.3 s 6 / 0, 0.2 s 0 / 0.
+  Flights on the ground (large / small): no limit 311 / 69, 0.5 s 77 / 0, 0.3 s 6 / 0, 0.2 s 0 / 0.
 - A higher minimum throttle was not kept: with weak motors, even the hover throttle of the profile makes the drone fall.
 - **Not covered:** an AI that keeps changing a throttle that is too low. The kernel has no altitude.
   The pilot must move a stick or switch the help off.
@@ -88,9 +88,9 @@ Results in gusts are in the [simulator README](../simu/README.md).
 
 ## Low battery
 
-`battery.rs` refuses arming at rest under a per-drone threshold (`11.1 V` grand, `10.8 V` petit; all thresholds are assumptions).
+`battery.rs` refuses arming at rest under a per-drone threshold (`11.1 V` large, `10.8 V` small; all thresholds are assumptions).
 In flight it filters voltage (`tau = 1 s`), waits `2 s` below `warn_v` (`10.65 / 10.50 V`) for `Warning`, then `2 s` below `limit_v` (`10.20 / 9.90 V`) for `Limited`, so a short full-throttle sag never triggers the limit.
-Once `Limited`, the throttle ceiling lowers slowly (`0.04 / s`) from `1.0` to a per-drone floor (`0.75` grand, `0.65` petit) that still lets the pilot hold hover in gusts and land; it never cuts motors or forces descent.
+Once `Limited`, the throttle ceiling lowers slowly (`0.04 / s`) from `1.0` to a per-drone floor (`0.75` large, `0.65` small) that still lets the pilot hold hover in gusts and land; it never cuts motors or forces descent.
 States are one-way while armed (`Normal -> Warning -> Limited`) to prevent voltage-rebound flip-flop, and reset on disarm once voltage is healthy.
 Missing, frozen, or absurd readings (`< 5 V`, `> 14 V`, `NaN`) are reported in `BatteryStatus`, never change a flight, and do not block arming while the board ADC scale is unverified.
 

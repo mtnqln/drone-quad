@@ -37,7 +37,7 @@ fn raised() -> Request {
     }
 }
 #[test]
-fn pannes() {
+fn faults_latch_stop() {
     for k in 0..3 {
         let mut v = Vol::<8000>::initialiser(profil()).unwrap();
         assert_eq!(v.pas(m(0), Some(r()), None).mode, Mode::Pilot);
@@ -55,7 +55,7 @@ fn pannes() {
     }
 }
 #[test]
-fn temps() {
+fn descent_and_frozen_gyro_timing() {
     assert!(Vol::<0>::initialiser(profil()).is_none());
     let mut v = Vol::<8000>::initialiser(profil()).unwrap();
     for i in 0..=24002 {
@@ -81,7 +81,7 @@ fn temps() {
     }
 }
 #[test]
-fn priorite() {
+fn pilot_priority() {
     let mut v = Vol::<1000>::initialiser(profil()).unwrap();
     let a = Some(Request {
         throttle: 1.,
@@ -102,7 +102,7 @@ fn priorite() {
     );
 }
 #[test]
-fn radio_incoherente() {
+fn inconsistent_radio_frame() {
     for age in [125, 126] {
         let mut v = Vol::<8000>::initialiser(profil()).unwrap();
         v.pas(m(0), Some(r()), None);
@@ -112,13 +112,13 @@ fn radio_incoherente() {
             axes: [0.1; 3],
             ..r()
         };
-        // Descente comme pour une perte radio, puis reprise sur une trame saine.
+        // Descend as on radio loss, then resume pilot control on a valid frame.
         assert_eq!(v.pas(m(250), Some(radio), None).mode, Mode::Descent);
         assert_eq!(v.pas(m(375), Some(r()), None).mode, Mode::Pilot);
     }
 }
 #[test]
-fn regime_et_attitude() {
+fn rpm_filter_and_attitude() {
     for (b, hz) in [([60., 90.], 70.), ([180., 220.], 200.)] {
         let mut v = Vol::<8000>::initialiser(Profil {
             bande: Some(b),
@@ -146,8 +146,8 @@ fn regime_et_attitude() {
     }
 }
 #[test]
-fn regime_perdu() {
-    // Absent, hors bande, périmé ou invalide : le vol continue sans le filtre de régime.
+fn unavailable_rpm() {
+    // If RPM is missing, out of band, stale or invalid, flight continues without the RPM filter.
     for rpm in [
         None,
         Some((12_500, 5401.)),
@@ -178,8 +178,8 @@ fn regime_perdu() {
     }
 }
 #[test]
-fn capteur_lent_accepte() {
-    // Un gyro renouvelé toutes les 4 ms ne doit pas passer pour un capteur figé.
+fn slow_sensor_is_accepted() {
+    // A gyro that updates every 4 ms must not be flagged as frozen.
     let mut v = Vol::<8000>::initialiser(profil()).unwrap();
     for i in 0..2000 {
         let mut x = m(i * 125);
@@ -334,7 +334,7 @@ fn bad_imu_on_the_ground_does_not_lock() {
     assert_eq!(v.pas(m(875), Some(r()), None).mode, Mode::Pilot);
 }
 #[test]
-fn regime_perdu_sans_a_coup() {
+fn rpm_loss_causes_no_spike() {
     let mut v = Vol::<8000>::initialiser(profil()).unwrap();
     for i in 0..8000 {
         let mut x = m(i * 125);
@@ -353,7 +353,7 @@ fn regime_perdu_sans_a_coup() {
     }
 }
 #[test]
-fn retard_borne() {
+fn delay_limits() {
     for (top, date, mode) in [
         (250, 200, Mode::Pilot),
         (2625, 125, Mode::Pilot),
@@ -370,7 +370,7 @@ fn retard_borne() {
     }
 }
 #[test]
-fn maintien_sans_redater() {
+fn held_sample_keeps_its_timestamp() {
     let mut v = Vol::<8000>::initialiser(profil()).unwrap();
     for i in 0..=21 {
         let mut x = m(0);
@@ -382,7 +382,7 @@ fn maintien_sans_redater() {
     }
 }
 #[test]
-fn pas_manques() {
+fn missed_ticks() {
     let mut v = Vol::<8000>::initialiser(profil()).unwrap();
     for i in 0..400 {
         let mut x = m(i * 2500);
@@ -396,7 +396,7 @@ fn pas_manques() {
     }
 }
 #[test]
-fn coupure_sur_temps_ecoule() {
+fn cutoff_uses_elapsed_time() {
     let mut v = Vol::<1000>::initialiser(profil()).unwrap();
     v.pas(m(0), Some(r()), None);
     v.pas(m(1000), Some(raised()), None);
@@ -406,7 +406,7 @@ fn coupure_sur_temps_ecoule() {
     }
 }
 #[test]
-fn gaz_invalides() {
+fn invalid_descent_throttle() {
     for gaz_descente in [0., 1., -0.1, f32::NAN, f32::INFINITY] {
         assert!(Vol::<400>::initialiser(Profil {
             gaz_descente,
