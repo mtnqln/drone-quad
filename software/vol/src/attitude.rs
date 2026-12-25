@@ -52,6 +52,7 @@ fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
 // Transformation inverse des vitesses du corps en dérivées des angles ZYX.
 // La représentation devient singulière à la verticale, hors domaine de pilotage.
 // Renvoie aussi les composantes x et y de la verticale en repère corps.
+#[inline(always)]
 fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<([f32; 3], [f32; 2])> {
     let trig = |a: f32| {
         let mut a = if a.abs() > PI { a % TAU } else { a };
