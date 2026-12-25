@@ -3,14 +3,17 @@
 The few settings of our own flight firmware ([decision 0006](../../partage/decisions/0006-own-flight-firmware.md)), their storage and their text commands.
 No standard library, no allocation, no `unsafe`. **Tested on a PC only.** The [firmware](../firmware/README.md#settings) uses it, without a text port yet.
 
-## The 15 settings
+## The 16 settings
 
 `cargo run -p settings --example table` prints the names, units, limits, defaults and roles from the table in [`src/table.rs`](src/table.rs).
 
 - **Radio:** `roll`, `pitch`, `yaw` (channel and direction), `throttle`, `arm`, `assist` (channel).
+- **Receiver:** `radio`.
 - **Lost radio link:** `failsafe_channel`, `failsafe_low`, `failsafe_high`.
 - **Feel:** `feel` (`calm`, `normal` or `lively`), `max_tilt`, `max_yaw_rate`.
 - **Assembly:** `sensor`, `motor_outputs`, `motor_directions`.
+
+`radio` is what the receiver sends: `ibus` (default) or `sbus`. The [wiring differs](../drivers/RADIO.md#6-radiolink-at9-and-s-bus).
 
 `feel` changes only the stick response between the centre and full stick: `calm` is gentle near the centre,
 `normal` is linear and `lively` is quicker near the centre. The default is `calm`. All three use the same
@@ -48,6 +51,8 @@ Two flash slots, each with version, length, counter, values, zero padding and CR
 | One good, one damaged or unfinished | the good one, maybe older | confirm and save first |
 | Both blank, both damaged, or an older version | defaults | confirm and save first |
 
+Version 2 settings, saved before `radio` existed, still load, with `ibus`. They stay confirmed.
+An older firmware refuses version 3 settings and uses its defaults, without arming.
 Older version 1 settings are not converted: the defaults load and the board refuses arming until the user checks and saves them.
 
 ## For the board code

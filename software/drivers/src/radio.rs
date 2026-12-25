@@ -306,6 +306,7 @@ impl Radio {
     }
 
     /// The channels of a correct frame, and the time of its last byte.
+    #[inline(always)]
     fn accept(&mut self, channels: [u16; CHANNELS], now_us: u64) {
         let m = &self.mapping;
         // Open human choice: a failsafe throttle with the switch off counts as a lost link.

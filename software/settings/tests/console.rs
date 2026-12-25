@@ -127,6 +127,9 @@ fn wrong_lines_get_a_clear_error() {
         ),
         ("write failsafe_high 1000", "A lost link would look like"),
         ("write arm 7, arm 8", "arm is twice in this line."),
+        ("write radio crsf", "radio accepts ibus or sbus."),
+        ("write radio 1", "radio accepts ibus or sbus."),
+        ("write radio ibus sbus", "radio accepts ibus or sbus."),
         ("write feel fast", "feel accepts calm, normal or lively."),
         ("write feel 1", "feel accepts calm, normal or lively."),
         (
@@ -151,6 +154,7 @@ fn nothing_changes_while_armed() {
     for line in [
         "write max_tilt 30",
         "write feel lively",
+        "write radio sbus",
         "reset",
         "confirm",
         "save",
@@ -169,7 +173,7 @@ fn nothing_changes_while_armed() {
 /// no change while armed, and arming only with settings that a restart would give back.
 #[test]
 fn random_lines_never_break_the_rules() {
-    let words = "read write write write list save save confirm confirm reset , , 0 1 2 3 4 5 9 14 20 65 66 940 2051 normal reversed calm lively +x -y +z";
+    let words = "read write write write list save save confirm confirm reset , , 0 1 2 3 4 5 9 14 20 65 66 940 2051 normal reversed calm lively +x -y +z ibus sbus";
     let words: Vec<&str> = words
         .split(' ')
         .chain(TABLE.iter().map(|s| s.name))

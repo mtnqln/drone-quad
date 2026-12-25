@@ -1,6 +1,6 @@
 # Drone setup tool
 
-A step-by-step guide to check and save the 15 flight-controller settings over USB, in plain English, without needing a forum.
+A step-by-step guide to check and save the 16 flight-controller settings over USB, in plain English, without needing a forum.
 
 **Safety first:** remove all propellers and unplug the battery before connecting USB. This tool never arms the drone, never spins a motor, and never types `confirm` for you.
 
@@ -26,6 +26,10 @@ The simulated board runs the real `firmware::console::Console` and `firmware::se
 
 At the radio step, choose `feel` to set the stick feel to `calm`, `normal` or `lively`.
 `calm` is the default; all three use the same tilt, yaw rate, throttle, arming and failsafe limits.
+
+At the same step, choose `radio` to select `ibus` (FlySky) or `sbus` (RadioLink). Read [the S-BUS wiring](../drivers/RADIO.md#6-radiolink-at9-and-s-bus) first.
+After save and restart, run the failsafe check again with the transmitter off: the live check always shows the saved settings.
+
 Like any other setting, a changed feel needs `confirm` and `save`.
 
 ## Live checks

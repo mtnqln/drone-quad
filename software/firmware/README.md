@@ -147,7 +147,7 @@ No hardware timing or flash behavior has been verified.
 
 The [settings crate](../settings/README.md) gives the radio channels, tilt and yaw limits, sensor position and motor outputs,
 read once at power up. All images, motor test included, refuse arming until the settings are confirmed and saved.
-Empty or damaged memory gives the defaults, and no arming. Each saved slot stores the drone tag (`grand-drone` or `petit-drone`), so settings saved by the other drone also refuse arming until checked and saved again. After a refusal, turn the switch off then on.
+The `radio` setting also selects the serial port format, at power up only. Empty or damaged memory gives the defaults, and no arming. Each saved slot stores the drone tag (`grand-drone` or `petit-drone`), so settings saved by the other drone also refuse arming until checked and saved again. After a refusal, turn the switch off then on.
 
 - `motor_directions` accepts only `normal`: the ESC commands to reverse a motor do not exist here. Swap two motor wires instead.
 - **Place:** sectors 10 and 11, 128 KiB each, the end of the 1 MiB flash. [memory.x](memory.x) gives the image the first 768 KiB
@@ -192,7 +192,7 @@ The board shows no prompt, does not echo what you type, sends LF-only lines, and
    - macOS: run `screen /dev/cu.usbmodem*` (quit: `Ctrl-A` then `K`, then `Y`).
    - Windows: find the `COM` port in Device Manager, open PuTTY in **Serial** mode, and in *Terminal* turn on **Implicit CR in every LF** and **Local echo: Force on**.
 2. Type one command per line and press Enter (a blank Enter prints nothing; CR, LF and CR LF all work):
-   - `list` — print all 15 settings and whether arming is allowed.
+   - `list` — print all 16 settings and whether arming is allowed.
    - `battery` — show filtered battery voltage (assumed ADC scale), raw count, state, fault, and arming refusal.
    - `read max_tilt` — show one setting, its **unit** and its allowed range. Always run `read NAME` before changing a value.
    - `write max_tilt 40` — set `max_tilt` to `40` in units of `0.01 rad` (**0.40 rad ≈ 23 deg**, not 40 degrees). Use a comma to swap two channels in one line, e.g. `write roll 2 normal, pitch 1 normal`.
@@ -220,7 +220,7 @@ Missing (`65535`), frozen, or absurd (`< 5 V` or `> 14 V`, including `0 V` on US
 1. Confirm board revision, MCU, supply for five flash wait states, 8 MHz crystal and reset pulls. Disconnect ESCs.
 2. Human flashes the default image. Scope all four pads through reset and faults. Check 168 MHz, tick timing, DWT and watchdog (nominal 4.25 ms after startup).
 3. Confirm SPI3 identity, CW180 axis signs, rest rejection and raw ADC channels. Input impedance, sample time and scales are unknown.
-4. Check assumed non-inverted PA3 RX, 115200 baud, channel order, switch and [radio loss behavior](../drivers/README.md).
+4. Check assumed non-inverted PA3 RX, 115200 baud (S-BUS: 100000 baud 8E2, [inverted before PA3](../drivers/RADIO.md#6-radiolink-at9-and-s-bus)), channel order, switch and [radio loss behavior](../drivers/README.md).
 5. With ESCs still isolated, scope TIM1/TIM8 DShot300 and DMA2 routes, order, idle and shutdown. Check worst-case load and the assumed 65 µs frame budget.
 
 

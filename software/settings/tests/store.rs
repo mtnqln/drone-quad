@@ -1,6 +1,7 @@
 mod common;
 use common::*;
-use settings::{Error, Settings, Start, Values, COUNT, RECORD, VERSION};
+use drivers::radio::Protocol;
+use settings::{Error, Settings, Start, Values, COUNT, RECORD, TABLE, VERSION};
 
 const LENGTH: u16 = (2 * COUNT) as u16;
 
@@ -30,18 +31,68 @@ fn a_save_is_found_after_a_restart() {
 /// If this fails, the table or the record changed: give it a new `VERSION`.
 /// The CRC was computed with Python zlib.
 #[test]
-fn the_format_of_version_2_is_frozen() {
+fn the_format_of_version_3_is_frozen() {
     let mut flash = SimFlash::default();
     let mut s = Settings::load(&mut flash);
     send(&mut s, &mut flash, "confirm").unwrap();
     send(&mut s, &mut flash, "save").unwrap();
-    assert_eq!((VERSION, LENGTH, RECORD), (2, 30, 44));
+    assert_eq!((VERSION, LENGTH, RECORD), (3, 32, 44));
     assert!(RECORD.is_multiple_of(4));
-    assert_eq!(flash.slots[0][..RECORD], record(2, 30, 0, &defaults()));
+    assert_eq!(flash.slots[0][..RECORD], record(3, 32, 0, &defaults()));
     assert_eq!(
         flash.slots[0][RECORD - 4..RECORD],
-        0xbdb6_106du32.to_le_bytes()
+        0x3be5_6b84u32.to_le_bytes()
     );
+}
+
+/// Same bytes as the version 2 firmware wrote, with the CRC of its own frozen test.
+#[test]
+fn version_2_settings_load_with_ibus() {
+    let mut old = defaults();
+    let radio = COUNT - 1;
+    assert_eq!(TABLE[radio].name, "radio");
+    let two = record(2, 30, 0, &defaults()[..radio]);
+    assert_eq!(two[RECORD - 4..], 0xbdb6_106du32.to_le_bytes());
+    (old[0], old[9], old[14]) = (7, 33, 2);
+    let mut flash = SimFlash::default();
+    put(&mut flash, 0, record(2, 30, 8, &old[..radio]));
+    put(&mut flash, 1, two);
+    // Counter 0 does not follow 8: not trusted, as before.
+    assert_eq!(Settings::load(&mut flash).start(), Start::Damaged);
+    put(&mut flash, 1, record(2, 30, 7, &defaults()[..radio]));
+    let mut s = Settings::load(&mut flash);
+    assert_eq!((s.start(), s.values().raw()), (Start::Saved, old));
+    assert_eq!(s.values().mapping().protocol, Protocol::Ibus);
+    assert_eq!(s.arming_allowed(), Ok(()));
+
+    // S-BUS asks for a new check, then both versions live side by side.
+    send(&mut s, &mut flash, "write radio sbus").unwrap();
+    assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
+    send(&mut s, &mut flash, "confirm").unwrap();
+    send(&mut s, &mut flash, "save").unwrap();
+    let s = Settings::load(&mut flash);
+    assert_eq!(s.start(), Start::Saved);
+    assert_eq!(s.values().mapping().protocol, Protocol::Sbus);
+    assert_eq!(tilt(&s), 33);
+
+    // Not what version 2 wrote.
+    let mut sbus = defaults();
+    sbus[radio] = 1;
+    for bytes in [
+        record(2, 30, 0, &sbus),
+        record(2, 32, 0, &defaults()),
+        record(3, 30, 0, &defaults()[..radio]),
+        record(1, 30, 0, &defaults()[..radio]),
+    ] {
+        let mut flash = SimFlash::default();
+        put(&mut flash, 0, bytes);
+        let s = Settings::load(&mut flash);
+        assert_eq!(
+            (s.start(), *s.values()),
+            (Start::Damaged, Values::default())
+        );
+        assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
+    }
 }
 
 #[test]

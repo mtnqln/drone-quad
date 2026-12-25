@@ -730,3 +730,53 @@ fn quitting_a_saved_board_never_says_that_arming_is_blocked() {
     assert!(session.board().arming_allowed());
     assert!(text.contains("can still arm"), "{text}");
 }
+
+#[test]
+fn choosing_sbus_is_one_word_and_asks_to_switch_the_radio_off() {
+    let mut session = Session::new(SimBoard::with_saved_defaults());
+    for answer in ["yes", "next", "keep"] {
+        session.submit(answer);
+    }
+    let body = session.view().body.join("\n");
+    assert!(body.contains("radio = ibus") && body.contains("FS-iA6B"));
+    session.submit("change");
+    session.submit("radio");
+    let screen = session.view();
+    assert!(screen.question.unwrap().contains("ibus (FlySky) or sbus"));
+    assert_eq!(screen.choices, ["ibus", "sbus", "cancel", "quit"]);
+    session.submit("crsf");
+    let warning = session.view().warning.unwrap();
+    assert!(warning.contains("radio accepts ibus or sbus"), "{warning}");
+    session.submit("sbus");
+    let body = session.view().body.join("\n");
+    assert!(body.contains("radio = sbus") && body.contains("must be inverted"));
+    assert!(!body.contains("FS-iA6B"));
+    assert!(!session.board().arming_allowed());
+
+    // The failsafe step says what to do, and the check needs the transmitter off.
+    session.submit("keep");
+    assert_eq!(session.view().step, Step::Failsafe);
+    assert!(session
+        .view()
+        .body
+        .join("\n")
+        .contains("hold the last stick"));
+    session.submit("check");
+    assert!(session
+        .view()
+        .question
+        .unwrap()
+        .contains("Turn the transmitter off"));
+    session.submit("sample");
+    assert_eq!(session.view().warning, None);
+
+    for answer in ["keep", "keep", "confirm", "save"] {
+        session.submit(answer);
+    }
+    assert!(session.is_ok() && session.board().arming_allowed());
+    let body = session.view().body.join("\n");
+    assert!(body.contains("turn the transmitter off"), "{body}");
+    let list = session.board_mut().send("list").unwrap();
+    assert!(list.contains("radio = sbus"), "{list}");
+    assert_only_real_commands(session.board());
+}

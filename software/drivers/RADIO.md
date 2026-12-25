@@ -1,5 +1,7 @@
 # FlySky Radio & i-BUS Setup (Issue 74)
 
+With a RadioLink AT9, read [section 6](#6-radiolink-at9-and-s-bus) first.
+
 **Safety first:** remove all propellers and disconnect the ESC/battery power before testing. Nothing in this guide has been tested on the real transmitter, receiver, or flight controller yet.
 
 ## Hardware model
@@ -70,7 +72,44 @@ Run with **no propellers** and no motors powered (logic reader / FC over USB onl
    - **If CH3 stays near `1000 µs` or holds last stick values:** **fail — do not fly.** Fix failsafe before any motor test.
    - **If frames stop completely:** `request(now_us)` keeps aging until the flight kernel times out (software simulation uses `0.5 s` in `partage/interfaces/software.yaml`).
 
+## 6. RadioLink AT9 and S-BUS
+
+For a RadioLink AT9 with an S-BUS receiver, for example R9DS (the exact receiver is not known yet).
+Choose `radio = sbus` in the setup tool (`change`, `radio`, `sbus`), then confirm and save. **PC tests only: nothing below was tried on a real receiver.**
+
+**Wiring: the line must be inverted.** S-BUS is upside down compared with a normal serial port, and the STM32F405 cannot turn it back by itself.
+
+- The [public pin list](https://raw.githubusercontent.com/betaflight/config/master/configs/GEPR/GEPRCF405/config.h) names no inverter pin. This does not prove that the board has none: a fixed inverter needs no pin.
+- The [manual of a close board, the TAKER F405 65A](https://www.rotorama.com/assets/docs/993781fce555d9c260685b3ea9b042ae/50627-1/geprc-taker-f405-65a-bls-v2-manual-en.pdf), shows a receiver pad `R2` and a separate `SBUS` pad, both on UART2. The `SBUS` pad may have an inverter. *Not verified*, and not read for our 50A board.
+- Check with an oscilloscope, USB power only: between frames, `PA3` must be **high** (about 3.3 V). If it is low, add a small inverter (one transistor and two resistors, or a ready-made S-BUS inverter cable) between the receiver and `R2`.
+- Connect only one receiver to UART2. Measure the signal voltage before connecting it. The RadioLink manual gives 4.8 to 10 V as the R9DS supply.
+- Without the inversion no frame is read: the link stays `waiting` and the board does not arm.
+
+**Receiver output.** On the R9DS, a blue or purple light means S-BUS, on the `CH9` pins. Red means PWM only: press `ID SET` twice within one second to change ([manual](https://www.radiolink.com/r9ds_manual)).
+
+**What the board reads.** 100000 baud, 8 data bits, even parity, 2 stop bits, 25 bytes: `0x0F`, 16 channels of 11 bits, flags, `0x00`. Values 192, 992 and 1792 become 1000, 1500 and 2000 µs, so everything in section 3 stays the same.
+Channels 1 to 14 can be used. A [public R9DS reader](https://github.com/xrobot-org/R9DS) uses 1024 as the centre: our board would then show 1520 µs. If the sticks do not read 1500 at rest, correct the trim on the transmitter.
+
+**Damaged frames.** S-BUS has no checksum. A frame counts only with exactly 25 bytes between two silences of 1 ms, and no parity, stop bit, noise or overrun error. Parity misses two wrong bits in one byte, so a change of more than 300 µs on a used channel, like a switch, also needs a second frame that agrees. It costs one more frame, 7 to 14 ms, also for switch off.
+What stays possible: a smaller false change during one frame.
+
+**Lost radio.** Three signs, the same reaction as i-BUS:
+
+| Sign | Reaction |
+|---|---|
+| Failsafe flag, or the failsafe values of section 4 | radio lost at once |
+| Lost-frame flag | the frame is ignored: 0.5 s of them is a radio loss |
+| No frames | radio lost after 0.5 s |
+
+> **Critical:** by default RadioLink can **hold the last stick values**. The [AT9S manual](https://img.banggood.com/file/products/20170724070315AT9S%20introduction2017.7.14.pdf) (2.3.10, `F/S` menu) says that `NOR` keeps the last position. Nobody documents if the S-BUS failsafe flag is set in that case. If it is not, the board cannot see the loss.
+> In the `F/S` menu, give the throttle a failsafe value under `940 µs`. The `15 %` of the manual example is probably inside the normal range, so it would look like a low throttle.
+> If the menu cannot go that low, use a free channel: one fixed position in flight, another one in `F/S`, and set `failsafe_channel`, `failsafe_low` and `failsafe_high` around the second one.
+> The manual says to wait two minutes after a change before the test.
+
+**Check, without propellers:** save, let the board restart, open the failsafe step of the setup tool, type `check`, turn the AT9 off and type `sample`. It must see the failsafe. Then do all of section 5 again. **If the sticks stay alive with the AT9 off, do not fly.**
+
 ## Sources
 
 - Repo: [src/radio.rs](src/radio.rs), [src/ibus.rs](src/ibus.rs), [tests/radio.rs](tests/radio.rs), [README.md](README.md), [grand-drone/ACHATS.md](../../electronique/grand-drone/ACHATS.md), [petit-drone/ACHATS.md](../../electronique/petit-drone/ACHATS.md).
 - Fetched 2026-12-24: [FlySky FS-i6X page](https://www.flysky-cn.com/fsi6x) (notes `Channels: 6`; manual PDF not read directly).
+- Read 2026-12-25: links of section 6, [sigrok S-BUS](https://sigrok.org/wiki/Protocol_decoder:Sbus_futaba) (frame, range), [Bolder Flight](https://github.com/bolderflight/sbus/blob/main/README.md) (flags).
