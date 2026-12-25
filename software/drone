@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR="$PWD/target"
 usage() {
     echo "Usage : ./software/drone [demo|backtest|test|firmware|setup] [grand-drone|petit-drone]"
     echo "  setup      set up a board step by step: --sim without hardware, --port /dev/ttyACM0 with a board"
-    echo "  firmware   run PC tests and build the F405 images, for one drone or both"
+    echo "  firmware   run PC tests and build the images: F405 for one drone or both, and Crossfire"
     echo "  demo       sept essais Rust rapides (par défaut)"
     echo "  backtest   rejouer les scénarios Rust des deux drones"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
@@ -65,6 +65,21 @@ if [ "$mode" = firmware ] || [ "$mode" = test ]; then
                 cp "$content" "$images/$name"
             done
         done
+    )
+    (
+        cd boards/ares-crossfire
+        target=thumbv7m-none-eabi
+        images="$CARGO_TARGET_DIR/$target/release"
+        rm -f "$images/ares-crossfire" "$images/ares-crossfire-motors"
+        cargo test --offline --locked
+        if [ -d "$(rustc --print sysroot)/lib/rustlib/$target" ]; then
+            for kind in "" motors; do
+                cargo build --offline --locked --release --target "$target" --features "$kind"
+                cp "$images/board-f103" "$images/ares-crossfire${kind:+-$kind}"
+            done
+        else
+            echo "SKIPPED: Crossfire images, the Rust target $target is not installed" >&2
+        fi
     )
     if [ "$mode" = firmware ]; then exit 0; fi
 fi
