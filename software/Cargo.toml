@@ -1,6 +1,6 @@
 [workspace]
 members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "fixed", "backup"]
-exclude = ["firmware"]
+exclude = ["firmware", "boards/ares-crossfire"]
 resolver = "2"
 
 [profile.release]

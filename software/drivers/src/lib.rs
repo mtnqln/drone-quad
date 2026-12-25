@@ -8,5 +8,7 @@ pub mod dshot;
 pub mod flight;
 pub mod ibus;
 pub mod icm42688;
+pub mod mpu6xxx;
+pub mod oneshot125;
 pub mod radio;
 pub mod sbus;
