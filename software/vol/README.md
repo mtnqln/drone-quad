@@ -119,12 +119,48 @@ python3 -B -m unittest discover software/vol/tools
 
 Use a different output directory for each revision. The probe keeps all
 outputs of a radio-only tick with no RPM. Firmware LTO can inline it and
-discard unused outputs. The tool lists the whole probe, then estimates
-longest paths through a fresh sample with an observer update, including
-the case with 20 missed slots. It assumes angles below one turn in
-magnitude. Large angles can reach software division via fmodf. Check
-the printed branch exclusions against the assembly after compiler changes.
-Only hardware can establish actual timing.
+discard unused outputs. The estimates below cover fresh IMU samples with motors
+running. They exclude idle restart, held samples, interrupts and memory
+wait states. Check the printed branch exclusions and libm offsets after
+compiler changes. Only board measurements (#28) can establish timing.
+
+### Issue 182 — estimated Cortex-M4F cycles per tick
+
+The historical **2455** reproduces at `c396ea3` for one on-time observer
+update below one turn. Rebuild that revision with its own tools. The same
+probe at the start of this work (`301d48f`) gives **2879**. Use the current
+`tick.py` on both linked probes for the wider comparison.
+
+| Cumulative step | Between updates | Full update | Mean | Worst on time | Worst with 20 missed slots |
+|---|---:|---:|---:|---:|---:|
+| Before, 301d48f | 1240 | 2879 | 1321.95 | 6249 | 8555 |
+| Exact turn remainder in attitude.rs | 1240 | 2543 | 1305.15 | 3620 | 5926 |
+| Stop at first invalid gyro state in gyro.rs | 1235 | 2538 | 1300.15 | 3615 | 5876 |
+
+The mean uses 19 ticks between updates and one 400 Hz observer update
+per 20 on-time ticks at 8 kHz. Both costs are longest paths below one
+turn. This is a static estimate of the mean for that schedule. Flight
+input frequencies and the actual mean remain unverified.
+
+Both worst columns allow five large reductions (roll and pitch twice,
+yaw once). At a 2625 µs gap the kernel also advances the gyro filter
+20 times. The old probe reaches `fmodf` and software 64-bit division.
+The model allows eight groups of four quotient bits and one 124-bit
+loop in modular reduction. Branch choices can be mutually incompatible,
+including the five angle extremes. These are stress estimates, with no
+guarantee of a reachable maximum or a timing bound.
+
+For finite magnitudes below TAU the remainder is the input. Otherwise
+the f32 significand needs at most 125 left shifts in units of 2^-21 rad.
+Reducing modulo the 24-bit significand of TAU after each group of at most
+eight shifts fits u32. The result fits exactly in f32, including signed
+zero after restoring the sign. The linked probe has no software division.
+The gyro check still commits all three axes only after all checks pass.
+
+On the PC, `cmp` found all 88,076,728 bytes identical before and after
+for both recorded traces and seeds 1 through 128 per drone. The unit test
+also compares signed remainders against `% TAU` across every relevant
+finite exponent, including values adjacent to the divisor.
 
 For a host comparison run `cargo run --offline --release -p controle
 --example bits` from software/ with separate CARGO_TARGET_DIR values.

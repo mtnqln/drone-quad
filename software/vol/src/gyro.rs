@@ -51,17 +51,15 @@ impl GyroFilter {
         let alpha = dt / (dt + 1. / (TAU * 90.));
         // Drop the sign. Infinity and every NaN sort above all finite magnitudes.
         let finite = |x: f32| (x.to_bits() << 1) < (f32::INFINITY.to_bits() << 1);
-        let mut valid = true;
         for (sample, state) in gyro.iter_mut().zip(&mut axes) {
             let y = b * *sample + state.z1;
             state.z1 = c * *sample - c * y + state.z2;
             state.z2 = b * *sample - d * y;
             state.low += alpha * (y - state.low);
             *sample = state.low;
-            valid &= finite(state.low) & finite(state.z1) & finite(state.z2);
-        }
-        if !valid {
-            return None;
+            if !(finite(state.low) && finite(state.z1) && finite(state.z2)) {
+                return None;
+            }
         }
         self.axes = axes;
         Some(gyro)
