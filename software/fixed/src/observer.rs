@@ -1,0 +1,334 @@
+//! Midpoint ZYX integration and drag observer, equations from vol/observer.
+//! Q24 [-128,128). Products fit 2^62, division numerators fit 2^55.
+//! All narrowing saturates. Covariance uses 32 × tilt and 128 × bias to
+//! retain the small drift terms. Drag fit sums are normalized by 50.
+use core::ops::{Add, Mul, Neg, Sub};
+
+#[derive(Default, Copy, Clone, PartialOrd, Ord, PartialEq, Eq)]
+struct Q(i32);
+const ONE: Q = Q(1 << 24);
+const ZERO: Q = Q(0);
+const PI: Q = Q(52707179);
+const HALF_PI: Q = Q(26353589);
+const G: Q = q(9_810_000);
+
+fn narrow(x: i64) -> Q {
+    Q(x.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+}
+// Constants and inputs in millionths, |x| <= 128e6.
+const fn q(x: i32) -> Q {
+    Q(((((x as i64) << 24) + 500000 * x.signum() as i64) / 1_000_000) as i32)
+}
+impl Add for Q {
+    type Output = Self;
+    fn add(self, b: Self) -> Self {
+        Q(self.0.saturating_add(b.0))
+    }
+}
+impl Sub for Q {
+    type Output = Self;
+    fn sub(self, b: Self) -> Self {
+        Q(self.0.saturating_sub(b.0))
+    }
+}
+impl Neg for Q {
+    type Output = Self;
+    fn neg(self) -> Self {
+        Q(self.0.saturating_neg())
+    }
+}
+impl Mul for Q {
+    type Output = Self;
+    fn mul(self, b: Self) -> Self {
+        narrow((i64::from(self.0) * i64::from(b.0) + (1 << 23)) >> 24)
+    }
+}
+impl Q {
+    fn micro(self) -> i32 {
+        ((i64::from(self.0) * 1_000_000 + (1 << 23)) >> 24) as i32
+    }
+    fn abs(self) -> Self {
+        Q(self.0.saturating_abs())
+    }
+    fn ratio(self, den: Self) -> Self {
+        if den == ZERO {
+            return ZERO;
+        }
+        narrow((i64::from(self.0) << 24) / i64::from(den.0))
+    }
+    fn wrap(self) -> Self {
+        let tau = PI + PI;
+        let mut a = Q(self.0 % tau.0);
+        if a >= PI {
+            a = a - tau;
+        }
+        if a < -PI {
+            a = a + tau;
+        }
+        a
+    }
+    fn trig(self) -> (Self, Self) {
+        let t = self.wrap();
+        let mut a = t.abs();
+        let neg = a > HALF_PI;
+        if neg {
+            a = PI - a;
+        }
+        let swap = a > q(785398);
+        if swap {
+            a = HALF_PI - a;
+        }
+        let z = a * a;
+        let c = ONE + z * (q(-500000) + z * (Q(699051) + z * (Q(-23302) + z * Q(416))));
+        let s = a * (ONE + z * (Q(-2796203) + z * (Q(139810) - z * Q(3329))));
+        let (c, s) = if swap { (s, c) } else { (c, s) };
+        (if neg { -c } else { c }, if t < ZERO { -s } else { s })
+    }
+}
+
+// Only used on the ground, when near 1 g. Inputs at most 2010 counts × 1024.
+fn atan(y: i32, x: i32) -> Q {
+    let (a, b) = (y.abs(), x.abs());
+    let mut t = Q(a.min(b)).ratio(Q(a.max(b)));
+    let mut result = ZERO;
+    if t > q(414214) {
+        result = q(785398);
+        t = (t - ONE).ratio(t + ONE);
+    }
+    let mut term = t;
+    for n in 0..9 {
+        result = result + Q(term.0 / (2 * n + 1));
+        term = term * (-t * t);
+    }
+    if a > b {
+        result = HALF_PI - result;
+    }
+    if x < 0 {
+        result = PI - result;
+    }
+    if y < 0 {
+        -result
+    } else {
+        result
+    }
+}
+
+fn advance(angles: [Q; 3], [p, q_rate, w]: [Q; 3], dt: Q) -> Option<([Q; 3], [Q; 2])> {
+    let (cr, sr) = angles[0].trig();
+    let (ct, st) = angles[1].trig();
+    if ct == ZERO || ct.abs() < q(100) {
+        return None;
+    }
+    let yaw = narrow(i64::from((sr * q_rate + cr * w).0) * i64::from(dt.0) / i64::from(ct.0));
+    let delta = [p * dt + st * yaw, (cr * q_rate - sr * w) * dt, yaw];
+    Some((
+        core::array::from_fn(|i| angles[i] + delta[i]),
+        [-st, sr * ct],
+    ))
+}
+
+const START: [Q; 8] = [
+    q(100_000_000),
+    ZERO,
+    q(1_638_400),
+    q(3_686_400),
+    ZERO,
+    ZERO,
+    ZERO,
+    ZERO,
+];
+pub(crate) struct Observer {
+    angle: [Q; 3],
+    bias: [Q; 2],
+    force: [Q; 2],
+    gap: [Q; 2],
+    noise: Q,
+    cov: [Q; 8],
+    first: Q,
+    drag: Q,
+    slow: [Q; 2],
+    push: [Q; 2],
+    sums: [Q; 2],
+    wait: u32,
+}
+
+impl Observer {
+    pub fn new(drag: u16) -> Self {
+        let k = q(i32::from(drag) * 1000);
+        Self {
+            angle: [ZERO; 3],
+            bias: [ZERO; 2],
+            force: [ZERO; 2],
+            gap: [ZERO; 2],
+            noise: q(300000),
+            cov: START,
+            first: k,
+            drag: k,
+            slow: [ZERO; 2],
+            push: [ZERO; 2],
+            sums: [ZERO; 2],
+            wait: 500000,
+        }
+    }
+    pub fn angles(&self) -> [i32; 3] {
+        self.angle.map(Q::micro)
+    }
+    pub fn unbias(&self, mut gyro: [i32; 3]) -> [i32; 3] {
+        for (g, b) in gyro.iter_mut().zip(self.bias) {
+            *g -= b.micro() / 128;
+        }
+        gyro
+    }
+
+    pub fn gravity(&mut self, acc: [i32; 3], drag: u16) -> bool {
+        let [x, y, z] = acc;
+        let yz = i64::from(y) * i64::from(y) + i64::from(z) * i64::from(z);
+        if (3640000..=4040000).contains(&(yz + i64::from(x) * i64::from(x))) {
+            let angles = [
+                atan(y, z),
+                atan(-x * 1024, ((yz as u64) << 20).isqrt() as i32),
+                self.angle[2],
+            ];
+            *self = Self::new(drag);
+            self.angle = angles;
+            return true;
+        }
+        false
+    }
+
+    pub fn update(
+        &mut self,
+        raw: [i32; 3],
+        acc: Option<[i32; 3]>,
+        us: u32,
+        rest: bool,
+    ) -> Option<()> {
+        let dt = q(us as i32);
+        let gyro = self.unbias(raw).map(q);
+        let (mid, _) = advance(self.angle, gyro, Q(dt.0 / 2))?;
+        let (next, up) = advance(mid, gyro, dt)?;
+        // Use the midpoint slope from the original position.
+        self.angle = core::array::from_fn(|i| self.angle[i] + (next[i] - mid[i]));
+        self.angle[2] = self.angle[2].wrap();
+        let gravity = up.map(|u| u * G);
+        if rest {
+            let [_, _, mut tt, mut bb, ..] = self.cov;
+            if let Some([x, y, z]) = acc {
+                tt = START[2];
+                bb = START[3];
+                let square = [x, y, z]
+                    .map(|a| i64::from(a) * i64::from(a))
+                    .into_iter()
+                    .sum::<i64>();
+                if (3079556..4619333).contains(&square) {
+                    let part = dt + dt;
+                    let gain = part.ratio(G);
+                    self.angle[0] = self.angle[0] + gain * (q(y * 5000) - gravity[1]);
+                    self.angle[1] = self.angle[1] + gain * (gravity[0] - q(x * 5000));
+                    if raw.iter().all(|w| w.abs() < 40000) {
+                        for (b, w) in self.bias.iter_mut().zip(raw) {
+                            *b = (*b + part * (q(w * 128) - *b)).clamp(q(-2560000), q(2560000));
+                        }
+                        tt = self.cov[2] + part * (q(25600) - self.cov[2]);
+                        bb = self.cov[3] + part * (q(16384) - self.cov[3]);
+                    }
+                }
+            }
+            self.cov = START;
+            self.cov[2] = tt;
+            self.cov[3] = bb;
+            self.force = gravity;
+            self.slow = gravity;
+            self.push = [ZERO; 2];
+            self.gap = [ZERO; 2];
+            self.noise = q(300000);
+        } else {
+            self.fly(gyro[2], gravity, acc, dt, us);
+        }
+        Some(())
+    }
+
+    fn fly(&mut self, yaw: Q, g: [Q; 2], acc: Option<[i32; 3]>, dt: Q, us: u32) {
+        let [vv, vt, tt, bb, vb, vb2, tb, tb2] = self.cov;
+        let part = if acc.is_some() {
+            dt.ratio((q(100000) + self.noise + vv * dt).max(q(100000)))
+        } else {
+            ZERO
+        };
+        let [speed, tilt, bias, cross] = [vv, vt, vb, vb2].map(|v| v * part);
+        let f = self.force;
+        let change = [g[0] - f[0], g[1] - f[1]];
+        let turn = yaw * dt;
+        let kd = self.drag * dt;
+        self.force = [
+            f[0] + kd * change[0] + turn * f[1],
+            f[1] + kd * change[1] - turn * f[0],
+        ];
+        if let Some(a) = acc {
+            let smooth = dt.ratio(q(70000) + dt);
+            for i in 0..2 {
+                let residual = q(a[i].clamp(-25599, 25599) * 5000) - f[i];
+                self.force[i] = self.force[i] + (speed - kd) * residual;
+                self.gap[i] = self.gap[i] + smooth * (residual - self.gap[i]);
+            }
+        }
+        let [x, y] = self.gap.map(|v| v.ratio(self.drag));
+        for (angle, err) in self.angle.iter_mut().zip([y, -x]) {
+            *angle = *angle + Q((tilt * err).0 / 32);
+        }
+        let [r, p] = self.bias;
+        self.bias = [r - bias * y + cross * x, p + bias * x + cross * y]
+            .map(|b| b.clamp(q(-2560000), q(2560000)));
+        let square = (x * x + y * y).min(q(12_000_000));
+        let alpha = if square > self.noise {
+            q(10_000_000)
+        } else {
+            q(400000)
+        };
+        self.noise = self.noise + dt * alpha * (square - self.noise);
+        let doubt = q(160000) * (change[0] * change[0] + change[1] * change[1]);
+        let k = q(306563); // g / 32
+        let h = q(250000);
+        let drift = q(4096);
+        self.cov = [
+            vv + dt * ((k + k) * vt + doubt + q(200000) * self.noise) - speed * vv,
+            vt + dt * (k * tt + h * vb) - speed * vt,
+            tt + dt * (q(500000) * tb + drift) - tilt * vt,
+            bb + dt * drift - bias * vb - cross * vb2,
+            vb + dt * k * tb + turn * vb2 - speed * vb,
+            vb2 + dt * k * tb2 - turn * vb - speed * vb2,
+            tb + dt * h * bb + turn * tb2 - tilt * vb,
+            tb2 - turn * tb - tilt * vb2,
+        ];
+        self.learn(g, turn, dt, us);
+    }
+
+    fn learn(&mut self, g: [Q; 2], turn: Q, dt: Q, us: u32) {
+        let f = [self.force[0] + self.gap[0], self.force[1] + self.gap[1]];
+        if self.wait > 0 {
+            self.wait = self.wait.saturating_sub(us);
+            self.slow = f;
+            self.push = [ZERO; 2];
+            return;
+        }
+        let [sx, sy] = self.slow;
+        let [px, py] = self.push;
+        let [x, y] = [f[0] - sx, f[1] - sy];
+        let part = dt * q(400000);
+        let forget = ONE - dt * q(5000);
+        let weight = dt * q(20000);
+        self.sums = [
+            self.sums[0] * forget + weight * (x * px + y * py),
+            self.sums[1] * forget + weight * (px * px + py * py),
+        ];
+        self.slow = [sx + part * x + turn * sy, sy + part * y - turn * sx];
+        self.push = [
+            px + dt * (g[0] - f[0]) + turn * py - part * px,
+            py + dt * (g[1] - f[1]) - turn * px - part * py,
+        ];
+        self.drag = (self.first + self.sums[0])
+            .ratio(ONE + self.sums[1])
+            .max(self.first * q(200000))
+            .min(self.first * q(4000000));
+    }
+}
