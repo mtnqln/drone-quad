@@ -15,14 +15,13 @@ pub enum CutReason {
     Blocked,
     /// Sustained inverted gravity reading while armed.
     UpsideDown,
-    /// Hard lateral impact, impact followed by loss of control, or violent mid-air tumble.
+    /// Violent tumble that the motors do not slow down.
     Crash,
 }
 
 // All constants below are simulation assumptions, checked across 400 and 8000 Hz campaigns.
 /// Filter time constants (seconds) and their reciprocals to avoid division on the hot path.
 const INV_TAU_ACCEL: f32 = 1.0 / 0.030;
-const INV_TAU_IMPACT: f32 = 1.0 / 0.008;
 
 /// Minimum armed throttle to activate takeoff runaway checks.
 const TAKEOFF_THROTTLE: f32 = 0.12;
@@ -47,6 +46,11 @@ const YAW_OPP_RATE: f32 = 1.2;
 const YAW_OPP_GAIN: f32 = 0.8;
 const YAW_OPP_HOLD_US: u32 = 60_000;
 
+/// Yaw spin at takeoff (rad/s) far over the 4.5 that a pilot can ask, for example without one
+/// propeller: roll and pitch come first, so the drone can stay level and spin.
+const SPIN_RATE: f32 = 7.0;
+const SPIN_HOLD_US: u32 = 100_000;
+
 /// Combined 2D roll+pitch spiral runaway (catches 90 deg board rotation cleanly).
 const SPIRAL_POWER: f32 = 0.25;
 const SPIRAL_RATE2: f32 = 2.2 * 2.2;
@@ -60,27 +64,16 @@ const BLOCKED_ERR: f32 = 1.0;
 const BLOCKED_GYRO: f32 = 0.35;
 const BLOCKED_HOLD_US: u32 = 580_000;
 
-/// Lateral wall/obstacle impact (m/s^2)^2 and persistence (us).
-const LATERAL_IMPACT2: f32 = 42.0 * 42.0;
-const LATERAL_HOLD_US: u32 = 10_000;
-
-/// Strong impact window (us) and trigger threshold (m/s^2)^2 (> 5 g total or > 30 m/s^2 lateral).
-const IMPACT_WINDOW_US: u32 = 500_000;
-const IMPACT_NORM2: f32 = 50.0 * 50.0;
-const IMPACT_LAT2: f32 = 30.0 * 30.0;
-const IMPACT_TILT_RAD: f32 = 1.05;
-const IMPACT_OPP_RATE: f32 = 3.5;
-const IMPACT_OPP_HOLD_US: u32 = 30_000;
-
-/// Uncontrolled violent in-flight tumble without impact (mid-air prop loss or yaw spin).
+/// Violent tumble in flight that the motors do not slow down (lost propeller, yaw spin).
+/// A shock alone never cuts: the drone recovers from most knocks, and a cut makes it fall.
 const FLIGHT_DRIVE_MIN: f32 = 0.20;
 const FLIGHT_OPP_RATE: f32 = 5.0;
 const FLIGHT_OPP_GAIN: f32 = 1.5;
-const FLIGHT_OPP_HOLD_US: u32 = 50_000;
+const FLIGHT_OPP_HOLD_US: u32 = 100_000;
 const FLIGHT_FLIP_RAD: f32 = 1.25;
 const FLIGHT_FLIP_RATE: f32 = 2.5;
 const FLIGHT_FLIP_GAIN: f32 = 1.0;
-const FLIGHT_FLIP_HOLD_US: u32 = 40_000;
+const FLIGHT_FLIP_HOLD_US: u32 = 100_000;
 const FLIGHT_YAW_DRIVE: f32 = 0.25;
 const FLIGHT_YAW_RATE: f32 = 6.0;
 const FLIGHT_YAW_GAIN: f32 = 1.5;
@@ -99,10 +92,7 @@ pub(crate) struct Safety {
     inverted_us: u32,
     spiral_us: u32,
     blocked_us: u32,
-    accel_imp: [f32; 3],
-    lateral_us: u32,
-    impact_us: u32,
-    impact_opp_us: u32,
+    spin_us: u32,
     flip_us: u32,
     opp_min: [f32; 3],
     runaway_us: [u32; 3],
@@ -117,7 +107,6 @@ impl Default for Safety {
             takeoff_confirmed: false,
             accel_ready: false,
             accel_filt: [0.; 3],
-            accel_imp: [0.; 3],
             opp_sign: [0; 3],
             opp_min: [0.; 3],
             spiral_active: false,
@@ -127,9 +116,7 @@ impl Default for Safety {
             runaway_us: [0; 3],
             spiral_us: 0,
             blocked_us: 0,
-            lateral_us: 0,
-            impact_us: 0,
-            impact_opp_us: 0,
+            spin_us: 0,
             tumble_us: [0; 3],
             flip_us: 0,
             reason: None,
@@ -173,11 +160,12 @@ impl Safety {
         self.reason
     }
 
+    #[cold]
+    #[inline(never)]
     pub(crate) fn on_arm(&mut self, accel: [f32; 3], imu_valid: bool) {
         self.reason = None;
         if imu_valid && !self.accel_ready {
             self.accel_filt = accel;
-            self.accel_imp = accel;
             self.accel_ready = true;
         }
     }
@@ -194,6 +182,8 @@ impl Safety {
     }
 
     /// Update while disarmed or stopped. Keeps the last `CutReason` until the next arming.
+    #[cold]
+    #[inline(never)]
     pub(crate) fn idle(&mut self, accel: [f32; 3], imu_valid: bool, dt: f32) {
         self.armed = false;
         self.takeoff_confirmed = false;
@@ -203,9 +193,7 @@ impl Safety {
         self.inverted_us = 0;
         self.spiral_us = 0;
         self.blocked_us = 0;
-        self.lateral_us = 0;
-        self.impact_us = 0;
-        self.impact_opp_us = 0;
+        self.spin_us = 0;
         self.flip_us = 0;
         self.runaway_us = [0; 3];
         self.tumble_us = [0; 3];
@@ -218,18 +206,13 @@ impl Safety {
     fn filter_accel(&mut self, [ax, ay, az]: [f32; 3], dt: f32) {
         if !self.accel_ready {
             self.accel_filt = [ax, ay, az];
-            self.accel_imp = [ax, ay, az];
             self.accel_ready = true;
             return;
         }
         let a_slow = (dt * INV_TAU_ACCEL).min(1.0);
-        let a_fast = (dt * INV_TAU_IMPACT).min(1.0);
         self.accel_filt[0] += a_slow * (ax - self.accel_filt[0]);
         self.accel_filt[1] += a_slow * (ay - self.accel_filt[1]);
         self.accel_filt[2] += a_slow * (az - self.accel_filt[2]);
-        self.accel_imp[0] += a_fast * (ax - self.accel_imp[0]);
-        self.accel_imp[1] += a_fast * (ay - self.accel_imp[1]);
-        self.accel_imp[2] += a_fast * (az - self.accel_imp[2]);
     }
 
     /// Check one armed tick. Returns `Some(CutReason)` when motors must be cut immediately.
@@ -269,11 +252,9 @@ impl Safety {
             self.runaway_us = [0; 3];
             self.spiral_us = 0;
             self.blocked_us = 0;
-            self.lateral_us = 0;
-            self.impact_opp_us = 0;
+            self.spin_us = 0;
             self.tumble_us = [0; 3];
             self.flip_us = 0;
-            self.impact_us = self.impact_us.saturating_sub(dt_us);
             return None;
         }
 
@@ -312,51 +293,18 @@ impl Safety {
             &mut self.tumble_us[2],
         );
 
-        // 2. Impact detection (lateral wall/side crash, and recent strong shock window).
-        let [ix, iy, iz] = self.accel_imp;
-        let xy2 = ix * ix + iy * iy;
-        let z2 = iz * iz;
-        if xy2 > LATERAL_IMPACT2 && (iz <= 0.0 || xy2 > z2) {
-            self.lateral_us = self.lateral_us.saturating_add(dt_us);
-            if self.lateral_us >= LATERAL_HOLD_US {
-                return self.trip(CutReason::Crash);
-            }
-        } else {
-            self.lateral_us = self.lateral_us.saturating_sub(dt_us);
-        }
-
-        if xy2 + z2 > IMPACT_NORM2 || xy2 > IMPACT_LAT2 {
-            self.impact_us = IMPACT_WINDOW_US;
-        } else {
-            self.impact_us = self.impact_us.saturating_sub(dt_us);
-        }
-
         let max_tilt = angles[0].abs().max(angles[1].abs());
-        if self.impact_us > 0 {
-            if max_tilt > IMPACT_TILT_RAD || self.accel_filt[2] < ARM_MIN_ACCEL_Z {
-                return self.trip(CutReason::Crash);
-            }
-            if (dx.abs() >= 0.15 && or0 >= IMPACT_OPP_RATE)
-                || (dy.abs() >= 0.15 && or1 >= IMPACT_OPP_RATE)
-            {
-                self.impact_opp_us = self.impact_opp_us.saturating_add(dt_us);
-                if self.impact_opp_us >= IMPACT_OPP_HOLD_US {
-                    return self.trip(CutReason::Crash);
-                }
-            } else {
-                self.impact_opp_us = self.impact_opp_us.saturating_sub(dt_us);
-            }
-        } else {
-            self.impact_opp_us = 0;
-        }
 
         // 3. Takeoff window: sensitive runaway checks while wiring/orientation are not yet proven.
         if !self.takeoff_confirmed {
-            let yaw_ok = or2 < 0.35
-                && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.35 && dz.abs() < 0.10));
-            let no_timers =
-                (self.runaway_us[0] | self.runaway_us[1] | self.runaway_us[2] | self.spiral_us | self.blocked_us)
-                    == 0;
+            let yaw_ok =
+                or2 < 0.35 && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.35 && dz.abs() < 0.10));
+            let no_timers = (self.runaway_us[0]
+                | self.runaway_us[1]
+                | self.runaway_us[2]
+                | self.spiral_us
+                | self.blocked_us)
+                == 0;
             let healthy = throttle > 0.15
                 && self.accel_filt[2] > 4.0
                 && max_tilt < 0.75
@@ -374,6 +322,14 @@ impl Safety {
             }
 
             if throttle > TAKEOFF_THROTTLE {
+                if gyro[2].abs() >= SPIN_RATE {
+                    self.spin_us = self.spin_us.saturating_add(dt_us);
+                    if self.spin_us >= SPIN_HOLD_US {
+                        return self.trip(CutReason::WildTakeoff);
+                    }
+                } else {
+                    self.spin_us = 0;
+                }
                 let tilted = max_tilt >= RP_TILT_MIN;
                 let e0 = angles[0] - target[0];
                 let e1 = angles[1] - target[1];
@@ -499,7 +455,9 @@ impl Safety {
             (BLOCKED_THROTTLE, BLOCKED_DRIVE, BLOCKED_ERR)
         };
         let stuck = throttle > b_thr
-            && ((dx.abs() >= b_drv && (rc0 - gyro[0]).abs() >= b_err && gyro[0].abs() <= BLOCKED_GYRO)
+            && ((dx.abs() >= b_drv
+                && (rc0 - gyro[0]).abs() >= b_err
+                && gyro[0].abs() <= BLOCKED_GYRO)
                 || (dy.abs() >= b_drv
                     && (rc1 - gyro[1]).abs() >= b_err
                     && gyro[1].abs() <= BLOCKED_GYRO));

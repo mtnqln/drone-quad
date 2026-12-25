@@ -48,7 +48,11 @@ fn verify_switch_cycle_restart<const F: u32>(v: &mut Vol<F>, mut t: u64, expecte
     // Switch still ON at zero throttle, upright: must STAY Mode::Stop with zero motors.
     for _ in 0..40 {
         t += dt;
-        let s = v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.0, [0.; 3]), None);
+        let s = v.pas(
+            sample(t, [0.; 3], [0., 0., 9.81]),
+            radio(true, 0.0, [0.; 3]),
+            None,
+        );
         assert_eq!(s.mode, Mode::Stop);
         assert_eq!(s.moteurs, [0.; 4]);
     }
@@ -61,7 +65,11 @@ fn verify_switch_cycle_restart<const F: u32>(v: &mut Vol<F>, mut t: u64, expecte
     // Switch OFF with upright still IMU: enters Mode::Idle and lets attitude settle if tilted.
     for _ in 0..(F as u64 / 2) {
         t += dt;
-        let s = v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(false, 0.0, [0.; 3]), None);
+        let s = v.pas(
+            sample(t, [0.; 3], [0., 0., 9.81]),
+            radio(false, 0.0, [0.; 3]),
+            None,
+        );
         assert_eq!(s.mode, Mode::Idle);
         assert_eq!(s.moteurs, [0.; 4]);
     }
@@ -70,13 +78,21 @@ fn verify_switch_cycle_restart<const F: u32>(v: &mut Vol<F>, mut t: u64, expecte
 
     // Switch ON with high throttle (> 0.05): refused.
     t += dt;
-    let s = v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.2, [0.; 3]), None);
+    let s = v.pas(
+        sample(t, [0.; 3], [0., 0., 9.81]),
+        radio(true, 0.2, [0.; 3]),
+        None,
+    );
     assert_eq!(s.mode, Mode::Idle);
     assert_eq!(s.moteurs, [0.; 4]);
 
     // Switch ON with low throttle (<= 0.05): restarts cleanly and clears cut_reason.
     t += dt;
-    let s = v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.02, [0.; 3]), None);
+    let s = v.pas(
+        sample(t, [0.; 3], [0., 0., 9.81]),
+        radio(true, 0.02, [0.; 3]),
+        None,
+    );
     assert_eq!(s.mode, Mode::Pilot);
     assert_eq!(v.cut_reason(), None);
 }
@@ -88,8 +104,12 @@ fn wild_takeoff_opposing_roll_pitch_yaw_cut_and_need_restart_cycle() {
         let mut v = Vol::<F>::initialiser(profil()).unwrap();
         let mut t = 0u64;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.02, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 0., 9.81]),
+                radio(true, 0.02, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Pilot
         );
 
@@ -100,7 +120,11 @@ fn wild_takeoff_opposing_roll_pitch_yaw_cut_and_need_restart_cycle() {
             // Accelerating against zero command (positive feedback ramp).
             let mut gyro = [0.; 3];
             gyro[axis] = (s_sec * 35.0).min(15.0);
-            let out = v.pas(sample(t, gyro, [0., 0., 9.81]), radio(true, 0.45, [0.; 3]), None);
+            let out = v.pas(
+                sample(t, gyro, [0., 0., 9.81]),
+                radio(true, 0.45, [0.; 3]),
+                None,
+            );
             if out.mode == Mode::Stop {
                 assert_eq!(out.moteurs, [0.; 4]);
                 cut_at = Some(t);
@@ -108,7 +132,10 @@ fn wild_takeoff_opposing_roll_pitch_yaw_cut_and_need_restart_cycle() {
             }
         }
         let cut_us = cut_at.unwrap_or_else(|| panic!("axis {axis} F={F} did not cut"));
-        assert!(cut_us < 250_000, "axis {axis} F={F} cut too late: {cut_us} us");
+        assert!(
+            cut_us < 250_000,
+            "axis {axis} F={F} cut too late: {cut_us} us"
+        );
         verify_switch_cycle_restart(&mut v, t, CutReason::WildTakeoff);
     }
 
@@ -139,8 +166,12 @@ fn upside_down_refuses_arming_and_cuts_if_flipped_while_armed() {
         let mut v = Vol::<F>::initialiser(profil()).unwrap();
         let mut t = 0u64;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.02, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 0., 9.81]),
+                radio(true, 0.02, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Pilot
         );
         let mut cut_us = None;
@@ -162,25 +193,41 @@ fn upside_down_refuses_arming_and_cuts_if_flipped_while_armed() {
         // Still upside down: cycling OFF then ON refuses to arm.
         t += dt;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 0., -9.81]), radio(false, 0.0, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 0., -9.81]),
+                radio(false, 0.0, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Idle
         );
         t += dt;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 0., -9.81]), radio(true, 0.02, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 0., -9.81]),
+                radio(true, 0.02, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Idle
         );
         // Placed upright again and cycled OFF -> ON: restarts cleanly.
         for _ in 0..(u64::from(F) / 2) {
             t += dt;
-            v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(false, 0.0, [0.; 3]), None);
+            v.pas(
+                sample(t, [0.; 3], [0., 0., 9.81]),
+                radio(false, 0.0, [0.; 3]),
+                None,
+            );
         }
         t += dt;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.02, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 0., 9.81]),
+                radio(true, 0.02, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Pilot
         );
     }
@@ -200,8 +247,12 @@ fn blocked_on_ground_cuts_at_takeoff_throttle_but_not_at_low_idle() {
         let mut v = Vol::<F>::initialiser(p).unwrap();
         let mut t = 0u64;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 2.9, 9.37]), radio(true, 0.02, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 2.9, 9.37]),
+                radio(true, 0.02, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Pilot
         );
         // Sitting at low throttle (0.25 <= 0.35) on a 17 deg slope for 1 s must NOT cut.
@@ -240,7 +291,7 @@ fn blocked_on_ground_cuts_at_takeoff_throttle_but_not_at_low_idle() {
 }
 
 #[test]
-fn in_flight_crash_cuts_while_hard_upright_landing_and_stick_reversal_do_not() {
+fn a_tumble_cuts_but_a_hard_landing_or_a_side_shock_does_not() {
     fn fly_calm<const F: u32>(v: &mut Vol<F>, t: &mut u64, secs: u64) {
         let dt = 1_000_000 / u64::from(F);
         for _ in 0..(secs * u64::from(F)) {
@@ -259,8 +310,12 @@ fn in_flight_crash_cuts_while_hard_upright_landing_and_stick_reversal_do_not() {
         let mut v = Vol::<F>::initialiser(profil()).unwrap();
         let mut t = 0u64;
         assert_eq!(
-            v.pas(sample(t, [0.; 3], [0., 0., 9.81]), radio(true, 0.02, [0.; 3]), None)
-                .mode,
+            v.pas(
+                sample(t, [0.; 3], [0., 0., 9.81]),
+                radio(true, 0.02, [0.; 3]),
+                None
+            )
+            .mode,
             Mode::Pilot
         );
         // 2 s of calm flight confirms takeoff.
@@ -278,8 +333,7 @@ fn in_flight_crash_cuts_while_hard_upright_landing_and_stick_reversal_do_not() {
         }
         fly_calm::<F>(&mut v, &mut t, 1);
 
-        // Lateral wall crash: -85 m/s^2 forward, +9.81 m/s^2 vertical for 30 ms -> MUST cut.
-        let mut cut = false;
+        // A strong side shock alone: the drone can recover, so it is not cut.
         for _ in 0..(30 * u64::from(F) / 1000) {
             t += dt;
             let out = v.pas(
@@ -287,13 +341,23 @@ fn in_flight_crash_cuts_while_hard_upright_landing_and_stick_reversal_do_not() {
                 radio(true, 0.45, [0., 0.3, 0.]),
                 None,
             );
-            if out.mode == Mode::Stop {
-                assert_eq!(out.moteurs, [0.; 4]);
-                cut = true;
-                break;
-            }
+            assert_eq!(out.mode, Mode::Pilot, "side shock false cut at F={F}");
         }
-        assert!(cut, "lateral wall crash not cut at F={F}");
+        fly_calm::<F>(&mut v, &mut t, 1);
+
+        // A tumble that gets faster against the motors must cut.
+        let start = t;
+        while v.cut_reason().is_none() {
+            t += dt;
+            let s = (t - start) as f32 * 1e-6;
+            assert!(s < 0.6, "tumble not cut at F={F}");
+            let out = v.pas(
+                sample(t, [(s * 40.).min(15.), 0., 0.], [0., 0., 9.81]),
+                radio(true, 0.45, [0.; 3]),
+                None,
+            );
+            assert_eq!(out.mode == Mode::Stop, out.moteurs == [0.; 4]);
+        }
         verify_switch_cycle_restart(&mut v, t, CutReason::Crash);
     }
 
@@ -318,7 +382,7 @@ fn safety_interacts_cleanly_with_low_battery_and_32bit_wrap() {
         .mode,
         Mode::Pilot
     );
-    // Cross u32::MAX cleanly in calm flight, then trigger lateral crash.
+    // Cross u32::MAX cleanly in calm flight, then tumble.
     for _ in 0..200 {
         t += dt;
         assert_eq!(
@@ -333,10 +397,10 @@ fn safety_interacts_cleanly_with_low_battery_and_32bit_wrap() {
         );
     }
     let mut cut = false;
-    for _ in 0..20 {
+    for i in 0..200 {
         t += dt;
         let out = v.pas_battery(
-            sample(t, [0.; 3], [-80., 0., 9.81]),
+            sample(t, [(i as f32 * 0.1).min(15.), 0., 0.], [0., 0., 9.81]),
             radio(true, 0.4, [0.; 3]),
             None,
             Some(11.8),
@@ -347,5 +411,6 @@ fn safety_interacts_cleanly_with_low_battery_and_32bit_wrap() {
         }
     }
     assert!(cut);
-    assert_eq!(v.cut_reason(), Some(CutReason::Crash));
+    // Only 0.5 s after the start: still a takeoff.
+    assert_eq!(v.cut_reason(), Some(CutReason::WildTakeoff));
 }

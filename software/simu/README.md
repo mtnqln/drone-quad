@@ -89,14 +89,17 @@ With per-drone warning and gradual throttle limiting (`vol/src/battery.rs`), bot
 
 | Simulated fault | Grand: cut time / tilt at cut | Petit: cut time / tilt at cut |
 |---|---|---|
-| Swapped motor (all 6 pairs) | 237–530 ms / 14.5–25.7° | 132–303 ms / 16.8–38.1° |
-| Wrong prop / reversed or missing motor | 187–195 ms / 18.2–20.9° | 92–127 ms / 13.3–16.1° |
-| All 4 yaw reversed (3 % imbalance) | 1595–1735 ms / 0.4° | 473–487 ms / 0.5° |
-| Board turned ±90° / 180° | 215–552 ms / 12.6–24.0° | 125–222 ms / 18.6–37.1° |
-| Blocked arm / pinned tilted (`14.3°`) | 163–645 ms / 13.5–14.1° | 113–662 ms / 13.7–14.3° |
-| Upside down on ground (known / unaware) | refused / 120–122 ms | refused / 123–125 ms |
-| Wall / ground / mid-air impact crash | 12–23 ms after impact / 2–35° | 10–23 ms after impact / 2–36° |
-| Mid-air prop loss (at 2 s) | 582–583 ms / 79° | 500–507 ms / 80° |
+| Swapped motor (all 6 pairs) | 237–532 ms / 12.7–25.5° | 130–303 ms / 12.2–38.7° |
+| Wrong, reversed or missing propeller | 762–1310 ms / 20.1–40.3° | 215–443 ms / 26.2–33.5° |
+| All 4 yaw reversed (3 % imbalance) | 1607–1735 ms / 0.4° | 473–490 ms / 0.4° |
+| Board turned ±90° / 180° | 215–557 ms / 12.7–24.2° | 125–222 ms / 20.1–35.9° |
+| Blocked arm / pinned tilted (`14.3°`) | 632–985 ms / up to 67.7° | 120–662 ms / 13.3–14.1° |
+| Upside down on ground (known / unaware) | refused / 120 ms | refused / 122 ms |
+| Wall | 67 ms / 47° | 65 ms / 53° |
+
+A tilted fall to the ground, a mid-air knock and a lost propeller in flight are not always cut: the drone may end upright and under control. The test then checks that it does.
+
+**Knocks in flight:** 400 random knocks per drone at 400 Hz and 100 at 8000 Hz, up to 4 m/s and 22 rad/s per axis: never cut. A first version cut about 60 % of the flights that the kernel saves alone.
 
 False-cut campaigns (both drones, 400 and 8000 Hz, simulation only): **0 false cuts** across `campagne 2000` (8 000 flights), `gusts 2000` (8 000 flights), and `stress_campaign_zero_false_cuts` (2 000 random hard-landing and fast-manoeuvre flights in gusts with battery sag and motor curve).
 

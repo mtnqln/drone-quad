@@ -34,13 +34,22 @@ pub enum PlantFault {
     /// Board rotated around Z (yaw) relative to frame: `+90`, `-90`, or `180` degrees.
     BoardYawDeg(i16),
     /// Drone starts upside down (`roll = pi`) on the ground; board may be unaware (`unaware = true`).
-    UpsideDown { unaware: bool },
+    UpsideDown {
+        unaware: bool,
+    },
     /// Drone blocked on the ground: one arm snagged (`arm = Some(i)`) or pinned flat (`arm = None`).
-    BlockedGround { arm: Option<usize> },
+    BlockedGround {
+        arm: Option<usize>,
+    },
     /// Mid-flight loss of one motor/prop at `at_us`.
-    MidAirPropLoss { motor: usize, at_us: u64 },
+    MidAirPropLoss {
+        motor: usize,
+        at_us: u64,
+    },
     /// Rigid vertical wall at `x = wall_x` (m); drone flies into it.
-    WallAt { x_m: f64 },
+    WallAt {
+        x_m: f64,
+    },
     /// Sudden mid-flight collision impulse (branch/obstacle strike) at `at_us`:
     /// body-frame velocity change `dv` (m/s) and angular velocity change `domega` (rad/s)
     /// applied over `duration_us` (producing realistic impact acceleration and tumble).
@@ -305,7 +314,16 @@ impl ContactBody {
             impact,
             midair_loss,
         };
-        body.force = body.compute_forces(start.position, start.vitesse, start.q, start.omega, start.poussees, 0).0;
+        body.force = body
+            .compute_forces(
+                start.position,
+                start.vitesse,
+                start.q,
+                start.omega,
+                start.poussees,
+                0,
+            )
+            .0;
         body
     }
 
@@ -424,7 +442,11 @@ impl ContactBody {
             let c_p = 2.0 * 0.9 * (k_p * p.masse).sqrt();
             let f_w = std::array::from_fn(|i| -k_p * (pos[i] - pos0[i]) - c_p * vel[i]);
             contact_world = add3(contact_world, f_w);
-            let angles = Etat { q, ..Etat::default() }.angles();
+            let angles = Etat {
+                q,
+                ..Etat::default()
+            }
+            .angles();
             for axis in 0..3 {
                 let k_r = p.inertie[axis] * 140.0 * 140.0;
                 let c_r = 2.0 * 0.9 * (k_r * p.inertie[axis]).sqrt();
@@ -537,8 +559,9 @@ impl ContactBody {
                 self.etat.vitesse[i] += s * (k1.1[i] + 2.0 * k2.1[i] + 2.0 * k3.1[i] + k4.1[i]);
                 self.etat.omega[i] += s * (k1.3[i] + 2.0 * k2.3[i] + 2.0 * k3.3[i] + k4.3[i]);
             }
-            let q_raw: V4 =
-                std::array::from_fn(|i| q[i] + s * (k1.2[i] + 2.0 * k2.2[i] + 2.0 * k3.2[i] + k4.2[i]));
+            let q_raw: V4 = std::array::from_fn(|i| {
+                q[i] + s * (k1.2[i] + 2.0 * k2.2[i] + 2.0 * k3.2[i] + k4.2[i])
+            });
             if !self.etat.est_fini() || !q_raw.iter().all(|x| x.is_finite()) {
                 return Err(Erreur::Divergence);
             }
@@ -621,10 +644,10 @@ fn pilot_frame(
             let slot = t_us / 180_000;
             if slot != rng_axes.0 || slot == 0 {
                 let mut a = Alea::new(seed ^ slot.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-                let flip = if slot % 2 == 0 { 1.0 } else { -1.0 };
+                let flip = if slot.is_multiple_of(2) { 1.0 } else { -1.0 };
                 let roll = flip * a.entre(0.35, 0.65);
                 let pitch = -flip * a.entre(0.35, 0.65);
-                let yaw = if slot % 3 == 0 {
+                let yaw = if slot.is_multiple_of(3) {
                     flip * a.entre(2.5, 4.5)
                 } else {
                     a.entre(-2.0, 2.0)
@@ -677,10 +700,7 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
         let mut alea = Alea::new(trial.seed);
         let phases = Capteurs::phases(&mut alea);
         let sensors = Capteurs::new(trial.drone, trial.capteurs, phases);
-        let mut wind = trial
-            .gusts
-            .map(|g| Wind::new(g, trial.seed))
-            .transpose()?;
+        let mut wind = trial.gusts.map(|g| Wind::new(g, trial.seed)).transpose()?;
         let mut battery = trial.power.map(Battery::new).transpose()?;
         let full_thrust = 4.0
             * trial
@@ -762,13 +782,8 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
                 gaz: radio.gaz,
             });
 
-            let mut imu = sensors.mesurer(
-                t_us as f64 * 1e-6,
-                &state,
-                body.force,
-                rotor,
-                &alea.bruit(),
-            );
+            let mut imu =
+                sensors.mesurer(t_us as f64 * 1e-6, &state, body.force, rotor, &alea.bruit());
             if board_deg != 0 {
                 imu.gyro = rotate_board(imu.gyro, board_deg);
                 imu.accel = rotate_board(imu.accel, board_deg);
@@ -799,17 +814,15 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
             report.max_tilt_total_deg = report.max_tilt_total_deg.max(tilt_deg);
             report.max_altitude_m = report.max_altitude_m.max(state.position[2]);
 
-            if matches!(sortie.mode, Mode::Arret | Mode::Coupure) {
-                if report.cut_us.is_none() {
-                    report.cut_us = Some(t_us);
-                    report.cut_reason = kernel.cut_reason();
-                    report.tilt_at_cut_deg = Some(tilt_deg);
-                    let start_ref = fault_ref_us
-                        .or(report.first_impact_us)
-                        .or(report.raised_us)
-                        .unwrap_or(0);
-                    report.time_to_cut_ms = Some(t_us.saturating_sub(start_ref) as f64 * 1e-3);
-                }
+            if matches!(sortie.mode, Mode::Arret | Mode::Coupure) && report.cut_us.is_none() {
+                report.cut_us = Some(t_us);
+                report.cut_reason = kernel.cut_reason();
+                report.tilt_at_cut_deg = Some(tilt_deg);
+                let start_ref = fault_ref_us
+                    .or(report.first_impact_us)
+                    .or(report.raised_us)
+                    .unwrap_or(0);
+                report.time_to_cut_ms = Some(t_us.saturating_sub(start_ref) as f64 * 1e-3);
             }
             if report.cut_us.is_none() {
                 report.max_tilt_before_cut_deg = report.max_tilt_before_cut_deg.max(tilt_deg);
@@ -875,8 +888,10 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
 
 /// Helper to make a rotated initial-tilt state for tests (e.g. slope or ground crash).
 pub fn tilted_ground(roll: f64, pitch: f64) -> Etat {
-    let mut e = Etat::default();
-    e.q = quaternion([roll, pitch, 0.0]);
+    let mut e = Etat {
+        q: quaternion([roll, pitch, 0.0]),
+        ..Etat::default()
+    };
     e.position[2] = 0.03 + 0.16 * (roll.abs().sin() + pitch.abs().sin());
     e
 }

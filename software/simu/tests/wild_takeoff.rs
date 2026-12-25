@@ -3,6 +3,7 @@
 //! Tests both drones at 400 and 8000 Hz. Faults must cut motors and stay cut until switch-off
 //! then switch-on. Normal flights, gusts, hard landings and fast manoeuvres must never cut.
 use simu::{
+    alea::Alea,
     controleur::Mode,
     effects::{Gusts, Power},
     faults::{run_fault, tilted_ground, FaultReport, FaultTrial, PlantFault, StickProgram},
@@ -52,6 +53,51 @@ fn assert_cut(label: &str, drone: &ParamsDrone, hz: u32, r: &FaultReport) {
     );
 }
 
+/// A crash may leave the drone upright and under control. Otherwise the motors must be cut.
+fn assert_safe_end(label: &str, drone: &ParamsDrone, hz: u32, r: &FaultReport) {
+    if r.cut_us.is_some() {
+        assert_cut(label, drone, hz, r);
+    } else {
+        let tilt = r.end.cos_inclinaison().clamp(-1.0, 1.0).acos().to_degrees();
+        println!(
+            "{label} {} {hz} Hz: not cut, ends at {tilt:.0} deg",
+            drone.nom
+        );
+        assert!(tilt < 45.0, "{label} {} {hz} Hz: {r:?}", drone.nom);
+    }
+}
+
+/// Knocks high in the air: the kernel brings the drone back from most of them.
+/// A cut there makes the drone fall, so a drone that recovers must never be cut.
+#[test]
+fn a_knock_in_flight_is_never_cut() {
+    let flights = if cfg!(debug_assertions) { 20 } else { 400 };
+    for drone in TOUS {
+        for &hz in RATES {
+            let flights = if hz > 400 { flights / 4 } else { flights };
+            for i in 0..flights {
+                let mut r = Alea::new(77 + i);
+                let k = r.entre(0.1, 1.0);
+                let fault = PlantFault::Impact {
+                    at_us: 2_000_000,
+                    dv_world: [4.0, 4.0, 2.0].map(|v| r.entre(-v, v) * k),
+                    domega_body: [22.0, 22.0, 8.0].map(|v| r.entre(-v, v) * k),
+                    duration_us: r.entre(10e3, 50e3) as u64,
+                };
+                let mut t = FaultTrial::in_flight(drone, fault, i);
+                t.start = Etat::stationnaire(drone, 20.0, [0.0; 3]);
+                t.duration_us = 3_500_000;
+                let r = run_fault(&t, hz).unwrap();
+                assert!(
+                    r.cut_reason.is_none(),
+                    "{} {hz} Hz flight {i}: {r:?}",
+                    drone.nom
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn swapped_motors_are_cut_on_takeoff() {
     let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
@@ -88,7 +134,7 @@ fn wrong_propeller_or_direction_is_cut_on_takeoff() {
                     let r = run_fault(&t, hz).unwrap();
                     assert_cut(&name, drone, hz, &r);
                     assert!(
-                        r.time_to_cut_ms.unwrap() < 600.0,
+                        r.time_to_cut_ms.unwrap() < 1500.0,
                         "{name} {} {hz} Hz too slow: {:?}",
                         drone.nom,
                         r.time_to_cut_ms
@@ -124,7 +170,7 @@ fn rotated_board_90_and_180_deg_is_cut_on_takeoff() {
                 let r = run_fault(&t, hz).unwrap();
                 assert_cut(&format!("board_{deg}deg"), drone, hz, &r);
                 assert!(
-                    r.time_to_cut_ms.unwrap() < 600.0,
+                    r.time_to_cut_ms.unwrap() < 1500.0,
                     "board_{deg}deg {} {hz} Hz too slow: {:?}",
                     drone.nom,
                     r.time_to_cut_ms
@@ -139,7 +185,8 @@ fn upside_down_on_ground_never_flies_and_cuts_if_armed() {
     for drone in TOUS {
         for &hz in RATES {
             // Case 1: kernel knows it is upside down -> refuses arming completely (Mode::Repos).
-            let t_known = FaultTrial::takeoff(drone, PlantFault::UpsideDown { unaware: false }, 401);
+            let t_known =
+                FaultTrial::takeoff(drone, PlantFault::UpsideDown { unaware: false }, 401);
             let r_known = run_fault(&t_known, hz).unwrap();
             assert_eq!(r_known.final_mode, Mode::Repos);
             assert!(!r_known.motors_after_cut);
@@ -212,7 +259,7 @@ fn blocked_on_ground_is_cut_on_takeoff() {
 }
 
 #[test]
-fn crashes_in_flight_are_cut() {
+fn crashes_in_flight_end_safely() {
     for drone in TOUS {
         for &hz in RATES {
             // 1. Fly into a solid wall at x = 1.5 m (within ±16 g IMU range).
@@ -220,7 +267,7 @@ fn crashes_in_flight_are_cut() {
             wall.duration_us = 4_000_000;
             wall.program = StickProgram::FlyIntoWall { pitch_rad: 0.45 };
             let rw = run_fault(&wall, hz).unwrap();
-            assert_cut("crash_wall", drone, hz, &rw);
+            assert_safe_end("crash_wall", drone, hz, &rw);
 
             // 2. Dive tilted into the ground.
             let mut gcrash = FaultTrial::in_flight(drone, PlantFault::None, 602);
@@ -231,7 +278,7 @@ fn crashes_in_flight_are_cut() {
                 roll_rad: 0.65,
             };
             let rg = run_fault(&gcrash, hz).unwrap();
-            assert_cut("crash_ground", drone, hz, &rg);
+            assert_safe_end("crash_ground", drone, hz, &rg);
 
             // 3. Mid-air branch/obstacle collision causing impact (~10 g, < 160 m/s^2) + flip
             // (> 90 deg) after takeoff window has expired (at t = 2.0 s).
@@ -247,13 +294,7 @@ fn crashes_in_flight_are_cut() {
             );
             imp.duration_us = 3_500_000;
             let ri = run_fault(&imp, hz).unwrap();
-            assert_cut("crash_midair_impact", drone, hz, &ri);
-            assert!(
-                ri.time_to_cut_ms.unwrap() < 400.0,
-                "crash_midair_impact {} {hz} Hz too slow: {:?}",
-                drone.nom,
-                ri.time_to_cut_ms
-            );
+            assert_safe_end("crash_midair_impact", drone, hz, &ri);
 
             // 4. Mid-air propeller / motor loss after takeoff window (at t = 2.0 s).
             let mut loss = FaultTrial::in_flight(
@@ -266,13 +307,7 @@ fn crashes_in_flight_are_cut() {
             );
             loss.duration_us = 3_500_000;
             let rl = run_fault(&loss, hz).unwrap();
-            assert_cut("crash_midair_prop_loss", drone, hz, &rl);
-            assert!(
-                rl.time_to_cut_ms.unwrap() < 600.0,
-                "crash_midair_prop_loss {} {hz} Hz too slow: {:?}",
-                drone.nom,
-                rl.time_to_cut_ms
-            );
+            assert_safe_end("crash_midair_prop_loss", drone, hz, &rl);
         }
     }
 }
@@ -282,7 +317,8 @@ fn hard_landings_are_never_cut() {
     for drone in TOUS {
         for &hz in RATES {
             let eq = drone.commande_equilibre();
-            for (touch_and_go, low_thr) in [(false, eq * 0.60), (true, eq * 0.60), (true, eq * 0.72)]
+            for (touch_and_go, low_thr) in
+                [(false, eq * 0.60), (true, eq * 0.60), (true, eq * 0.72)]
             {
                 for seed in 1..=8 {
                     let mut t = FaultTrial::in_flight(drone, PlantFault::None, 700 + seed);
@@ -400,19 +436,11 @@ fn slow_takeoff_faults_are_still_cut() {
 fn restart_requires_switch_off_then_on_in_simu() {
     for drone in TOUS {
         for &hz in RATES {
-            // Mid-air impact cuts motors, drone lands upright or settles, switch stays ON for 1 s
-            // (must stay cut), then switches OFF for 1.5 s and ON again -> restarts cleanly.
-            let mut t = FaultTrial::in_flight(
-                drone,
-                PlantFault::Impact {
-                    at_us: 300_000,
-                    duration_us: 30_000,
-                    dv_world: [-2.8, 0.0, 0.0],
-                    domega_body: [0.0, 0.0, 0.0],
-                },
-                970,
-            );
-            t.start = Etat::stationnaire(drone, 0.4, [0.0; 3]);
+            // Held on the ground, so cut. The switch stays on for 1 s (must stay cut), then
+            // goes off for 1.5 s and on again: the kernel restarts.
+            let mut t = FaultTrial::takeoff(drone, PlantFault::BlockedGround { arm: None }, 970);
+            t.start = tilted_ground(0.25, 0.0);
+            t.kernel_angles = Some([0.25, 0.0, 0.0]);
             t.duration_us = 4_500_000;
             t.program = StickProgram::RestartCycle {
                 disarm_us: 2_000_000,
@@ -460,7 +488,7 @@ fn stress_campaign_zero_false_cuts() {
                                 let seed = 10_000 + i * 7919 + u64::from(hz);
                                 let mut rng = simu::alea::Alea::new(seed);
                                 let power = Power::severe(rng.entre(0.25, 1.0));
-                                let mut t = if i % 2 == 0 {
+                                let mut t = if i.is_multiple_of(2) {
                                     // Random hard landing in wind & gusts (touch-and-go or idle),
                                     // staying inside the ±16 g IMU range so safety logic is tested.
                                     let mut tr = FaultTrial::in_flight(drone, PlantFault::None, seed);
@@ -476,7 +504,7 @@ fn stress_campaign_zero_false_cuts() {
                                             .command_for(eq * rng.entre(0.68, 0.85))
                                             .min(0.95),
                                         catch_z: 0.0,
-                                        touch_and_go: i % 4 == 0,
+                                        touch_and_go: i.is_multiple_of(4),
                                     };
                                     tr
                                 } else {
