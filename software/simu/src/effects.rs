@@ -116,6 +116,9 @@ impl Wind {
     }
 }
 
+/// Full 3S LiPo voltage assumed by `Power::severe` and `Power::weak`, in V. Assumption.
+pub const FULL_VOLTAGE_V: f64 = 12.6;
+
 /// Weaker motors. `Essai::power` is `None` by default: thrust = command x maximum thrust.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Power {
@@ -144,6 +147,18 @@ impl Power {
             full_thrust_s: 180.0,
         }
     }
+    /// Assumptions: weak end-of-pack 3S battery dropping from 12.6 V toward 6.0 V as its
+    /// remaining reserve runs out (25 s at full thrust, 12 % sag at full load). Used to test
+    /// weak-battery warning and throttle limiting before thrust collapses.
+    pub fn weak(charge: f64) -> Self {
+        Self {
+            curve: 0.5,
+            charge,
+            empty_drop: 6.6 / FULL_VOLTAGE_V,
+            load_drop: 0.12,
+            full_thrust_s: 25.0,
+        }
+    }
     fn valid(&self) -> bool {
         let part = |x: f64| (0.0..=1.0).contains(&x);
         part(self.curve)
@@ -169,6 +184,7 @@ impl Power {
 pub struct Battery {
     power: Power,
     charge: f64,
+    voltage_v: f64,
 }
 
 impl Battery {
@@ -176,13 +192,19 @@ impl Battery {
         if !power.valid() {
             return Err(Erreur::Parametre);
         }
+        let voltage_v = FULL_VOLTAGE_V * (1.0 - power.empty_drop * (1.0 - power.charge));
         Ok(Self {
             power,
             charge: power.charge,
+            voltage_v,
         })
     }
     pub fn charge(&self) -> f64 {
         self.charge
+    }
+    /// Terminal voltage in V (under the last step's load, or open-circuit before step 0).
+    pub fn voltage_v(&self) -> f64 {
+        self.voltage_v
     }
     /// Part of the maximum thrust asked by each command, for a load from 0 to 1 (present
     /// thrust / maximum). Uses the charge of `dt` seconds. Thrust follows the voltage squared.
@@ -190,6 +212,7 @@ impl Battery {
         let p = self.power;
         let current = load.clamp(0.0, 1.0).powf(1.5);
         let voltage = 1.0 - p.empty_drop * (1.0 - self.charge) - p.load_drop * current;
+        self.voltage_v = FULL_VOLTAGE_V * voltage;
         self.charge = (self.charge - current * dt / p.full_thrust_s).max(0.0);
         commands.map(|u| ((1.0 - p.curve) * u + p.curve * u * u) * voltage * voltage)
     }

@@ -22,6 +22,17 @@ pub const PINS: [Pin; 11] = [
     (2, 0),  // current
 ];
 pub const ADC: [(Pin, u32); 2] = [(PINS[9], 11), (PINS[10], 10)];
+/// Assumed 12-bit ADC reference (3.3 V) and VBAT voltage divider (11:1).
+/// **Not verified on the board** (`adc_tension` range is unknown in `electronique.yaml`).
+pub const ADC_VREF_V: f32 = 3.3;
+pub const VBAT_DIVIDER: f32 = 11.0;
+pub const ADC_MAX: u16 = 4095;
+
+/// Converts raw 12-bit VBAT ADC counts to volts using the unverified assumed scale.
+/// Returns `None` when the reading is missing (`u16::MAX` or above 12-bit range).
+pub fn vbat_volts(raw: u16) -> Option<f32> {
+    (raw <= ADC_MAX).then(|| f32::from(raw) * (ADC_VREF_V * VBAT_DIVIDER / f32::from(ADC_MAX)))
+}
 pub const SPI_AF: u32 = 6;
 pub const RX_AF: u32 = 7;
 /// USB OTG FS DM (PA11) and DP (PA12), AF10. PA8 (SOF), PA9 (VBUS) and PA10 (ID) are motor pads.

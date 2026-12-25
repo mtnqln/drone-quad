@@ -172,7 +172,12 @@ fn switch_high_at_boot_cannot_arm() {
                 fc.radio.push(b, now)
             }
         }
-        let output = fc.step(now, sample(i - 1)).unwrap();
+        // A real gyro always moves a little. A frozen one blocks the start.
+        let sample = Sample {
+            gyro: [(i % 7) as f32 * 0.001; 3],
+            ..sample(i - 1)
+        };
+        let output = fc.step(now, sample).unwrap();
         assert_eq!(output.is_some(), i == 8301);
     }
 }

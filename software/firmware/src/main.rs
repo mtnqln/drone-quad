@@ -79,16 +79,18 @@ mod flight {
             controller.read_radio(now, hw::receive);
             bus.failed = false;
             let sample = imu.poll(&mut bus, now).ok();
+            let raw = battery(adc.read());
             #[cfg(all(feature = "motors", not(feature = "motor-test")))]
             let rpm = motors.rpm(now);
             #[cfg(not(feature = "motors"))]
             let rpm = None;
             #[cfg(not(feature = "motor-test"))]
-            let out = controller.tick_with_speed(
+            let out = controller.tick_with_sensors(
                 now,
                 if frames.expired(now) { None } else { sample },
                 bus.failed,
                 rpm,
+                raw[0],
             );
             #[cfg(feature = "motor-test")]
             let out = controller.tick(
@@ -106,7 +108,6 @@ mod flight {
             if sent {
                 frames.sent(now);
             }
-            let raw = battery(adc.read());
             #[cfg(not(feature = "motor-test"))]
             if let Some(spi) = &mut spi2 {
                 let age = hw::micros().wrapping_sub(now as u32);
@@ -137,10 +138,14 @@ mod flight {
             #[cfg(not(feature = "motors"))]
             let fifo = 0;
             #[cfg(not(feature = "motor-test"))]
-            let (dropped, log_state) = (recorder.dropped(), log_state);
+            let (dropped, log_state, batt_state) = (
+                recorder.dropped(),
+                log_state,
+                battery_code(controller.battery()),
+            );
             #[cfg(feature = "motor-test")]
-            let (dropped, log_state) = (0, 0);
-            hw::publish(&load, raw, fifo, dropped, log_state);
+            let (dropped, log_state, batt_state) = (0, 0, 0);
+            hw::publish(&load, raw, fifo, dropped, log_state, batt_state);
             let end = clock.read(hw::micros());
             let timely = on_schedule && healthy(now, end, elapsed);
             if !timely {
@@ -156,6 +161,10 @@ mod flight {
             let armed = controller.armed();
             #[cfg(feature = "motor-test")]
             let armed = controller.running();
+            #[cfg(not(feature = "motor-test"))]
+            if !armed {
+                console.set_battery(raw[0], controller.battery());
+            }
             let time_left =
                 serial::can_serve_slot(timely, missed, hw::micros().wrapping_sub(now as u32));
             if text.step(armed, time_left, &mut usb, &mut console, &mut store) {

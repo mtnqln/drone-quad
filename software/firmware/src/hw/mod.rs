@@ -130,22 +130,29 @@ pub fn feed() {
     WD.write(0, 0xaaaa)
 }
 // Debugger snapshots. Only main writes, no Rust readers.
-static mut STATS: [u32; 10] = [0; 10];
-pub fn publish(load: &Load, raw: [u16; 2], fifo: u32, dropped: u32, log_state: u32) {
+static mut STATS: [u32; 11] = [0; 11];
+pub fn publish(
+    load: &Load,
+    raw: [u16; 2],
+    fifo: u32,
+    dropped: u32,
+    log_state: u32,
+    battery_state: u32,
+) {
     unsafe {
-        core::ptr::addr_of_mut!(STATS)
-            .cast::<[u32; 9]>()
-            .write_volatile([
-                load.max,
-                load.mean,
-                raw[0].into(),
-                raw[1].into(),
-                0,
-                lost(),
-                fifo,
-                dropped,
-                log_state,
-            ])
+        let base = core::ptr::addr_of_mut!(STATS).cast::<u32>();
+        base.cast::<[u32; 9]>().write_volatile([
+            load.max,
+            load.mean,
+            raw[0].into(),
+            raw[1].into(),
+            0,
+            lost(),
+            fifo,
+            dropped,
+            log_state,
+        ]);
+        base.add(10).write_volatile(battery_state);
     }
 }
 /// Written only when it changes, never in flight.

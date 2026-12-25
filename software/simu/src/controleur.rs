@@ -1,6 +1,7 @@
 //! What the simulator expects from an autopilot, and the flight kernel behind that trait.
 use crate::{modele::Etat, params::ParamsDrone, V3, V4};
 use controle::{
+    battery::{BatteryLimits, BatteryStatus},
     guard::{self, Request},
     Profil, Vol,
 };
@@ -48,6 +49,8 @@ pub struct Sortie {
 pub trait Controleur {
     /// Called before `pas` with the measured state, once per loop.
     fn etat(&mut self, _t_us: u64, _e: &Etat) {}
+    /// Called before `pas` with the simulated battery terminal voltage in V, if simulated.
+    fn tension(&mut self, _v: Option<f64>) {}
     fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie;
 }
 
@@ -67,7 +70,10 @@ impl Controleur for Fixe {
 }
 
 /// The embedded kernel (`software/vol`), in f32, at `F` iterations per second.
-pub struct Noyau<const F: u32>(Vol<F>);
+pub struct Noyau<const F: u32> {
+    vol: Vol<F>,
+    tension_v: Option<f32>,
+}
 
 /// Motor speed varies like the square root of the thrust. Throttle range of the helper.
 /// Tracking is disabled if the range crosses Nyquist.
@@ -89,6 +95,14 @@ impl<const F: u32> Noyau<F> {
             if p.nom == "grand-drone" { 0.746 } else { 0.744 },
         )
     }
+    pub fn with_battery(p: &ParamsDrone, angles: V3, limits: BatteryLimits) -> Option<Self> {
+        let mut n = Self::new(p, angles)?;
+        n.vol.set_battery(limits)?;
+        Some(n)
+    }
+    pub fn battery(&self) -> BatteryStatus {
+        self.vol.battery()
+    }
     pub fn avec_descente(p: &ParamsDrone, angles: V3, fraction: f64) -> Option<Self> {
         Vol::initialiser(Profil {
             gaz_descente: (p.commande_equilibre() * fraction) as f32,
@@ -97,11 +111,17 @@ impl<const F: u32> Noyau<F> {
             frequence: p.filtre_coupe_bande_hz as f32,
             bande: bande_regime(p, F),
         })
-        .map(Self)
+        .map(|vol| Self {
+            vol,
+            tension_v: None,
+        })
     }
 }
 
 impl<const F: u32> Controleur for Noyau<F> {
+    fn tension(&mut self, v: Option<f64>) {
+        self.tension_v = v.map(|x| x as f32);
+    }
     fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie {
         let requete = |c: Consigne| Request {
             age_us: c.age_us,
@@ -109,7 +129,7 @@ impl<const F: u32> Controleur for Noyau<F> {
             axes: c.axes.map(|x| x as f32),
             throttle: c.gaz as f32,
         };
-        let s = self.0.pas(
+        let s = self.vol.pas_battery(
             controle::Mesures {
                 temps_us: m.temps_us,
                 imu_us: m.imu_us,
@@ -120,6 +140,7 @@ impl<const F: u32> Controleur for Noyau<F> {
             },
             radio.map(requete),
             aide.map(requete),
+            self.tension_v,
         );
         Sortie {
             moteurs: s.moteurs.map(f64::from),

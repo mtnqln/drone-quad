@@ -8,6 +8,17 @@
 use crate::board::SETTINGS_SECTORS;
 use settings::{Flash, RECORD};
 
+/// One tag per drone, written right after the settings record so a board moved between
+/// drones refuses to arm until settings are checked and saved again.
+pub const GRAND_TAG: u32 = u32::from_le_bytes(*b"GRND");
+pub const PETIT_TAG: u32 = u32::from_le_bytes(*b"PETT");
+#[cfg(feature = "grand-drone")]
+pub const DRONE_TAG: u32 = GRAND_TAG;
+#[cfg(not(feature = "grand-drone"))]
+pub const DRONE_TAG: u32 = PETIT_TAG;
+
+const _: () = assert!(RECORD.is_multiple_of(4));
+
 pub const ACR: usize = 0;
 pub const KEYR: usize = 4;
 pub const SR: usize = 12;
@@ -96,6 +107,11 @@ impl<C: Chip> Flash for Sectors<C> {
         for (address, part) in (start..).step_by(4).zip(out.chunks_mut(4)) {
             part.copy_from_slice(&self.chip.word(address).to_le_bytes()[..part.len()]);
         }
+        let tag = self.chip.word(start + RECORD as u32);
+        let blank = out.iter().all(|&b| b == 0xff);
+        if !(blank && tag == u32::MAX || !blank && tag == DRONE_TAG) {
+            out.fill(0);
+        }
         Some(())
     }
 
@@ -124,7 +140,8 @@ impl<C: Chip> Flash for Sectors<C> {
                 s.chip.set_word(address, u32::from_le_bytes(*word));
                 s.wait()?;
             }
-            Some(())
+            s.chip.set_word(start + RECORD as u32, DRONE_TAG);
+            s.wait()
         })
     }
 }
