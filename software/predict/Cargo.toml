@@ -1,0 +1,25 @@
+[package]
+name = "predict"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Crossfire STM32F103 tiny integer predictor experiment (issue 212)."
+
+[features]
+default = ["std"]
+std = ["dep:controle", "dep:simu"]
+# Pure no_std integer inference only, for thumbv7m-none-eabi size checks.
+embedded = []
+
+[dependencies]
+controle = { path = "../vol", optional = true }
+simu = { path = "../simu", optional = true }
+
+[lib]
+name = "predict"
+path = "src/lib.rs"
+
+[[bin]]
+name = "predict"
+path = "src/main.rs"
+required-features = ["std"]

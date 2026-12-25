@@ -1,5 +1,5 @@
 [workspace]
-members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic"]
+members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "predict"]
 exclude = ["firmware"]
 resolver = "2"
 

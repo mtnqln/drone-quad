@@ -33,6 +33,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "predict"
+version = "0.1.0"
+dependencies = [
+ "controle",
+ "simu",
+]
+
+[[package]]
 name = "settings"
 version = "0.1.0"
 dependencies = [
