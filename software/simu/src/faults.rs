@@ -162,6 +162,8 @@ pub struct FaultReport {
     pub cut_us: Option<u64>,
     /// Reason reported by `Vol::cut_reason()`, if any.
     pub cut_reason: Option<controle::safety::CutReason>,
+    /// Peak absolute accelerometer axis at first stop, for checking the IMU limit.
+    pub accel_axis_at_cut: Option<f64>,
     /// Time from `raised_us` (or fault/impact trigger) to `cut_us`, in ms.
     pub time_to_cut_ms: Option<f64>,
     /// Maximum true tilt angle (from vertical, deg) up to the cut (or full flight if uncut).
@@ -256,10 +258,25 @@ struct ContactBody {
     midair_loss: Option<(usize, u64)>,
 }
 
+// Dynamique tracks skid height. The fault rig tracks the centre of mass.
+const HALF_HEIGHT: f64 = 0.03;
+
+pub(crate) fn landing_step(
+    p: ParamsPhysique,
+    mut e: Etat,
+    cmd: V4,
+    dt: f64,
+) -> Result<(Etat, V3), Erreur> {
+    e.position[2] += HALF_HEIGHT;
+    let mut body = ContactBody::new(p, e, PlantFault::None);
+    body.step(cmd, dt, 0)?;
+    body.etat.position[2] -= HALF_HEIGHT;
+    Ok((body.etat, body.force))
+}
+
 impl ContactBody {
-    fn new(p: ParamsPhysique, mut start: Etat, fault: PlantFault) -> Self {
-        let half_h = 0.03;
-        start.position[2] = start.position[2].max(half_h);
+    fn new(p: ParamsPhysique, start: Etat, fault: PlantFault) -> Self {
+        let half_h = HALF_HEIGHT;
         let mut motor_map = [0, 1, 2, 3];
         let mut thrust_sign = [1.0; 4];
         let mut yaw_sign = [1.0; 4];
@@ -300,7 +317,7 @@ impl ContactBody {
             } => impact = Some((at_us, duration_us.max(1), dv_world, domega_body)),
         }
 
-        let mut body = Self {
+        Self {
             p,
             etat: start,
             force: [0.0, 0.0, G],
@@ -313,18 +330,7 @@ impl ContactBody {
             pin_flat,
             impact,
             midair_loss,
-        };
-        body.force = body
-            .compute_forces(
-                start.position,
-                start.vitesse,
-                start.q,
-                start.omega,
-                start.poussees,
-                0,
-            )
-            .0;
-        body
+        }
     }
 
     fn arm_point(bras: f64, half_h: f64, motor: usize, top: bool) -> V3 {
@@ -349,10 +355,15 @@ impl ContactBody {
         let q = unit(q);
 
         // 1. Motor thrust & torque (in body frame).
+        let gain = p.effects.lift(
+            [pos[0], pos[1], pos[2] - self.half_h],
+            p.vent[2] - vel[2],
+            p.bras,
+        );
         let mut total_thrust = 0.0;
         let mut torque_body = p.couple_parasite;
         for i in 0..4 {
-            let f_i = thrusts[i] * self.thrust_sign[i];
+            let f_i = gain * thrusts[i] * self.thrust_sign[i];
             total_thrust += f_i;
             torque_body[0] += p.bras * SIGNES_ROULIS[i] * f_i;
             torque_body[1] += p.bras * SIGNES_TANGAGE[i] * f_i;
@@ -380,10 +391,19 @@ impl ContactBody {
                 let pt_world = add3(pos, r_world);
                 let v_pt = add3(vel, body_to_world(q, cross(omega, r_body)));
 
-                // Ground plane z <= 0.
-                if pt_world[2] < 0.0 {
+                let (height, slope) = p.effects.terrain(pt_world[0]);
+                if pt_world[2] < height {
+                    // Work in the local tangent/normal frame. Less damping allows a rebound.
+                    let c = (1. + slope * slope).sqrt().recip();
+                    let s = slope * c;
+                    let v_pt = [
+                        c * v_pt[0] + s * v_pt[2],
+                        v_pt[1],
+                        c * v_pt[2] - s * v_pt[0],
+                    ];
+                    let c_n = if p.effects.landing { 0.4 * c_n } else { c_n };
                     touching_ground = true;
-                    let pen = -pt_world[2];
+                    let pen = (height - pt_world[2]) * c;
                     let damp = (pen / 0.025).min(1.0);
                     let fn_z = (k_n * pen - c_n * damp * v_pt[2]).max(0.0);
                     // Viscous-coulomb horizontal friction.
@@ -395,7 +415,7 @@ impl ContactBody {
                     } else {
                         (0.0, 0.0)
                     };
-                    let f_w = [fx, fy, fn_z];
+                    let f_w = [c * fx - s * fn_z, fy, s * fx + c * fn_z];
                     contact_world = add3(contact_world, f_w);
                     let f_b = world_to_body(q, f_w);
                     torque_body = add3(torque_body, cross(r_body, f_b));
@@ -493,17 +513,21 @@ impl ContactBody {
         // Substep so contact integration stays rock-solid even at 400 Hz (dt_sub <= 0.5 ms).
         let substeps = ((dt / 0.0005).ceil() as usize).max(1);
         let h = dt / substeps as f64;
-        let alpha = if p.tau_moteur > 0.0 {
-            1.0 - (-h / p.tau_moteur).exp()
-        } else {
-            1.0
-        };
+        let up = p.response(h, false);
+        let down = p.response(h, true);
 
         let mut last_force = self.force;
         let mut touching = false;
         for _ in 0..substeps {
-            let f0 = self.etat.poussees;
-            let f1: V4 = std::array::from_fn(|i| f0[i] + alpha * (target[i] - f0[i]));
+            let f0 = if p.tau_moteur == 0. {
+                target
+            } else {
+                self.etat.poussees
+            };
+            let f1: V4 = std::array::from_fn(|i| {
+                let alpha = if target[i] < f0[i] { down } else { up };
+                f0[i] + alpha * (target[i] - f0[i])
+            });
             let f_mid: V4 = std::array::from_fn(|i| 0.5 * (f0[i] + f1[i]));
 
             let deriv = |pos: V3, vel: V3, q: V4, o: V3, th: V4| -> (V3, V3, V4, V3, V3, bool) {
@@ -696,7 +720,19 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
     fn run_const<const F: u32>(trial: &FaultTrial) -> Result<FaultReport, Erreur> {
         let period = u64::from(1_000_000 / F);
         let dt = 1.0 / f64::from(F);
-        let mut body = ContactBody::new(trial.physique, trial.start, trial.fault);
+        let mut start = trial.start;
+        start.position[2] = start.position[2].max(HALF_HEIGHT);
+        let mut body = ContactBody::new(trial.physique, start, trial.fault);
+        body.force = body
+            .compute_forces(
+                start.position,
+                start.vitesse,
+                start.q,
+                start.omega,
+                start.poussees,
+                0,
+            )
+            .0;
         let mut alea = Alea::new(trial.seed);
         let phases = Capteurs::phases(&mut alea);
         let sensors = Capteurs::new(trial.drone, trial.capteurs, phases);
@@ -735,6 +771,7 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
             first_impact_us: None,
             cut_us: None,
             cut_reason: None,
+            accel_axis_at_cut: None,
             time_to_cut_ms: None,
             max_tilt_before_cut_deg: 0.0,
             tilt_at_cut_deg: None,
@@ -817,6 +854,8 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
             if matches!(sortie.mode, Mode::Arret | Mode::Coupure) && report.cut_us.is_none() {
                 report.cut_us = Some(t_us);
                 report.cut_reason = kernel.cut_reason();
+                report.accel_axis_at_cut =
+                    Some(imu.accel.map(f64::abs).into_iter().fold(0., f64::max));
                 report.tilt_at_cut_deg = Some(tilt_deg);
                 let start_ref = fault_ref_us
                     .or(report.first_impact_us)

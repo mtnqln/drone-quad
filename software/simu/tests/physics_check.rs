@@ -315,9 +315,7 @@ fn check_turn_rate_from_torque_instant_motor() {
             ),
         ];
         for (label, axis, signs, torque) in cases {
-            // Verify exact hand formula for constant torque (no step discontinuity at k1)
-            // using `couple_parasite`, because both Python `modele.py` and Rust `modele.rs`
-            // evaluate RK4 k1 at the previous step's thrust even when `tau_moteur == 0`.
+            // Compare an external torque and an instantaneous motor step to the same formula.
             let mut phys_c = ParamsPhysique::nominal(p);
             phys_c.tau_moteur = 0.0;
             let mut cp = [0.0; 3];
@@ -358,9 +356,6 @@ fn check_turn_rate_from_torque_instant_motor() {
                 p.nom
             );
 
-            // Document known shared Python/Rust bug on a thrust step with `tau_moteur == 0`:
-            // k1 uses the previous thrust `f0` instead of `cible`, losing (dt/6) * (torque/I)
-            // on the first step, decayed by exp(-t_rot / tau_w).
             let mut phys = ParamsPhysique::nominal(p);
             phys.tau_moteur = 0.0;
             let f_base = m * G / 4.0;
@@ -369,13 +364,17 @@ fn check_turn_rate_from_torque_instant_motor() {
             for _ in 0..(t_rot / DT).round() as usize {
                 d.pas(u).unwrap();
             }
-            let expected_loss = (DT / 6.0) * (torque / inertia) * (-t_rot / tau_w).exp();
-            let actual_loss = w_hand - d.etat().omega[axis];
             assert!(
-                (actual_loss - expected_loss).abs() < 1e-5,
-                "{label} {}: actual_loss={actual_loss:.3e} expected={expected_loss:.3e}",
+                (w_hand - d.etat().omega[axis]).abs() < 1e-9,
+                "{label} {}",
                 p.nom
             );
+            assert!(d
+                .etat()
+                .q
+                .iter()
+                .zip(q_hand)
+                .all(|(a, b)| (a - b).abs() < 1e-9));
 
             // Undamped constant torque: omega = (torque / I) * t.
             let mut phys_u = phys_c;
@@ -562,20 +561,14 @@ fn check_step_halving_convergence() {
     phys.inertie = [0.0011, 0.0016, 0.0028];
     phys.tau_moteur = 0.0;
     phys.vent = [2.0, -1.0, 0.5];
-    let f_max = PETIT_DRONE
-        .poussee_max_moteur_n
-        .min(PETIT_DRONE.poussee_max_chassis_n);
     let u_eq = PETIT_DRONE.commande_equilibre();
     let u_conv = [u_eq + 0.08, u_eq - 0.05, u_eq + 0.03, u_eq - 0.06];
-    // Pre-spin thrusts to the commanded target so the test measures RK4 integration order
-    // without triggering the known shared Python/Rust k1=f0 step bug when tau_moteur == 0.
-    let f_conv = u_conv.map(|u| u * f_max);
     let start = Etat {
         position: [0.0, 0.0, 100.0],
         vitesse: [1.0, 0.5, -0.5],
         q: hand_quat(0.4, -0.3, 0.7),
         omega: [2.0, -1.5, 3.0],
-        poussees: f_conv,
+        poussees: [0.; 4],
         au_sol: false,
     };
     let run = |dt: f64| {
@@ -611,7 +604,6 @@ fn check_step_halving_convergence() {
         }
         prev = Some((ep, eq, eo));
     }
-    let _ = f_max;
 }
 
 /// Negative linear drag or angular damping creates energy instead of dissipating it.
