@@ -16,6 +16,21 @@ pub enum Mode {
     Msp,
 }
 
+/// Checks the answer of `stty -a`.
+fn applied(settings: &str, mode: Mode) -> bool {
+    let words: Vec<&str> = settings
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .collect();
+    let parity = match mode {
+        Mode::Rom => ["parenb", "-parodd"].iter().all(|w| words.contains(w)),
+        Mode::Msp => words.contains(&"-parenb"),
+    };
+    parity
+        && ["115200", "cs8", "-cstopb"]
+            .iter()
+            .all(|w| words.contains(w))
+}
+
 pub struct SerialPort {
     port: File,
     seen: VecDeque<u8>,
@@ -48,10 +63,20 @@ impl SerialPort {
             .args(parity)
             .output();
         match out {
-            Ok(out) if out.status.success() => Ok(Self {
-                port,
-                seen: VecDeque::new(),
-            }),
+            Ok(out) if out.status.success() => {
+                // Some versions of stty accept a setting that the port refuses: read it back.
+                let now = Command::new("stty").args([flag, path, "-a"]).output();
+                let now = now.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into());
+                if !applied(&now, mode) {
+                    return stop(format!(
+                        "Cannot set up {path}: the port refused the speed or the parity."
+                    ));
+                }
+                Ok(Self {
+                    port,
+                    seen: VecDeque::new(),
+                })
+            }
             Ok(out) => stop(format!(
                 "Cannot set up {path}: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
@@ -94,5 +119,28 @@ impl Link for SerialPort {
                 return Err(Error::Silent);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_setting_refused_in_silence_is_seen() {
+        let good = "speed 115200 baud; rows 0;\nparenb -parodd cs8 -hupcl -cstopb cread";
+        assert!(applied(good, Mode::Rom));
+        assert!(applied(&good.replace("parenb", "-parenb"), Mode::Msp));
+        assert!(!applied(good, Mode::Msp));
+        for (from, to) in [
+            ("parenb", "-parenb"),
+            ("-parodd", "parodd"),
+            ("115200", "9600"),
+            ("cs8", "cs7"),
+            ("-cstopb", "cstopb"),
+        ] {
+            assert!(!applied(&good.replacen(from, to, 1), Mode::Rom), "{to}");
+        }
+        assert!(!applied("", Mode::Rom) && !applied("", Mode::Msp));
     }
 }
