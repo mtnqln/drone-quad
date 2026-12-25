@@ -16,6 +16,7 @@ pub(super) fn init() {
     USART2.write(0x08, USART2_SBUS_BRR);
     USART2.write(0x10, USART2_SBUS_CR2);
     USART2.write(0x0c, USART2_SBUS_CR1);
+    set_irq_priority(Irq::Usart2, prio::USART2);
     // SAFETY: RX ring is initialized and shared only inside critical sections.
     unsafe { cortex_m::peripheral::NVIC::unmask(Irq::Usart2) };
 }

@@ -89,6 +89,8 @@ static STATE: Mutex<RefCell<State>> = Mutex::new(RefCell::new(State::new()));
 pub(super) fn init() {
     configure_pins_af();
     configure_peripheral();
+    set_irq_priority(Irq::I2c2Ev, prio::I2C2);
+    set_irq_priority(Irq::I2c2Er, prio::I2C2);
     // SAFETY: STATE is initialized and only accessed under critical sections.
     unsafe {
         cortex_m::peripheral::NVIC::unmask(Irq::I2c2Ev);

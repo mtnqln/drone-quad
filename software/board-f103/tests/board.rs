@@ -1,5 +1,5 @@
 use board_f103::{
-    budget_for, combine_timer, decide_emit, healthy,
+    advance_slot, budget_for, combine_timer, decide_emit, healthy,
     kernel::{
         Command, FakeKernel, FakeSlowKernel, Kernel, Output, Sample, Settings, SlowKernel,
         SlowOutput, FLAG_ACCEL_OK, FLAG_FAULT, FLAG_FRESH, FLAG_GYRO_OK, FLAG_IMU_FAULT,
@@ -392,6 +392,12 @@ fn timer_wrap_combination_load_and_healthy_checks() {
     assert!(healthy(1000, 1999));
     assert!(!healthy(1000, 2000));
     assert!(!healthy(1000, 999));
+
+    // TIM3 IRQ entry jitter (+/- 20 us) keeps exact nominal PERIOD_US steps; real missed ticks advance cleanly.
+    assert_eq!(advance_slot(10_000, 11_018, 10_000), 10_000 + PERIOD_US);
+    assert_eq!(advance_slot(10_000, 10_985, 10_000), 10_000 + PERIOD_US);
+    assert_eq!(advance_slot(10_000, 12_005, 10_000), 10_000 + 2 * PERIOD_US);
+    assert_eq!(advance_slot(10_000, 9_999, 10_000), 10_000);
 
     let mut load = Load::default();
     load.record(400);
@@ -1091,13 +1097,15 @@ fn dwt_phase_cycles_tracks_worst_case_across_u32_wrap() {
 
 #[test]
 fn interrupt_priorities_and_fast_slow_mailbox_are_preemption_safe() {
-    assert!(prio::priorities_ok());
-    // Lower numeric value = higher urgency on ARM Cortex-M NVIC.
-    assert!(prio::TIM2 < prio::I2C2);
-    assert!(prio::I2C2 < prio::USART2);
-    assert!(prio::USART2 < prio::FAST_LOOP);
-    assert!(prio::FAST_LOOP < prio::SLOW_LOOP);
-    assert!(prio::SLOW_LOOP <= 15);
+    const {
+        assert!(prio::priorities_ok());
+        // Lower numeric value = higher urgency on ARM Cortex-M NVIC.
+        assert!(prio::TIM2 < prio::I2C2);
+        assert!(prio::I2C2 < prio::USART2);
+        assert!(prio::USART2 < prio::FAST_LOOP);
+        assert!(prio::FAST_LOOP < prio::SLOW_LOOP);
+        assert!(prio::SLOW_LOOP <= 15);
+    }
     assert_eq!(prio::encode(prio::TIM2), prio::TIM2 << 4);
     assert_eq!(prio::encode(prio::SLOW_LOOP), prio::SLOW_LOOP << 4);
 
@@ -1107,7 +1115,13 @@ fn interrupt_priorities_and_fast_slow_mailbox_are_preemption_safe() {
     let mut mbox = SlowMailbox::new();
 
     // Fast loop posts seq 1.
-    let seq1 = mbox.post_from_fast([0, 0, 2048], [1, 2, 3], 2000, FLAG_GYRO_OK | FLAG_ACCEL_OK, None);
+    let seq1 = mbox.post_from_fast(
+        [0, 0, 2048],
+        [1, 2, 3],
+        2000,
+        FLAG_GYRO_OK | FLAG_ACCEL_OK,
+        None,
+    );
     assert_eq!(seq1, 1);
     assert_eq!(mbox.overruns(), 0);
 
@@ -1116,16 +1130,34 @@ fn interrupt_priorities_and_fast_slow_mailbox_are_preemption_safe() {
     assert_eq!(local_input.seq, 1);
 
     // While PendSV is mid-calculation, fast loop preempts it and posts seq 2 AND seq 3 (1 overrun!).
-    let seq2 = mbox.post_from_fast([10, 0, 2048], [4, 5, 6], 4000, FLAG_GYRO_OK | FLAG_ACCEL_OK, None);
+    let seq2 = mbox.post_from_fast(
+        [10, 0, 2048],
+        [4, 5, 6],
+        4000,
+        FLAG_GYRO_OK | FLAG_ACCEL_OK,
+        None,
+    );
     assert_eq!(seq2, 2);
     assert_eq!(mbox.overruns(), 0);
-    let seq3 = mbox.post_from_fast([20, 0, 2048], [7, 8, 9], 6000, FLAG_GYRO_OK | FLAG_ACCEL_OK, None);
+    let seq3 = mbox.post_from_fast(
+        [20, 0, 2048],
+        [7, 8, 9],
+        6000,
+        FLAG_GYRO_OK | FLAG_ACCEL_OK,
+        None,
+    );
     assert_eq!(seq3, 3);
     assert_eq!(mbox.overruns(), 1);
 
     // PendSV resumes with its untouched local_input (seq 1) and publishes SlowOutput(seq 1).
     let out1 = slow_kernel.step_slow(&local_input);
-    assert_eq!(out1, SlowOutput { seq: 1, ..SlowOutput::ZERO });
+    assert_eq!(
+        out1,
+        SlowOutput {
+            seq: 1,
+            ..SlowOutput::ZERO
+        }
+    );
     mbox.publish_from_slow(out1);
     assert_eq!(mbox.latest_for_fast().seq, 1);
     assert_eq!(mbox.slow_steps(), 1);
@@ -1149,8 +1181,12 @@ fn motor_output_selection_supports_standard_servo_tilt_and_rejects_invalid() {
     assert!(pins::motor_selection_ok(pins::ACTIVE_MOTORS));
     let t1_std = pins::timer_masks([0, 1, 2, 3], 1);
     let t4_std = pins::timer_masks([0, 1, 2, 3], 4);
-    assert!(t1_std.used && t1_std.ccmr1 == 0x0078 && t1_std.ccmr2 == 0x7800 && t1_std.ccer == 0x1001);
-    assert!(t4_std.used && t4_std.ccmr1 == 0x7878 && t4_std.ccmr2 == 0x0000 && t4_std.ccer == 0x0011);
+    assert!(
+        t1_std.used && t1_std.ccmr1 == 0x0078 && t1_std.ccmr2 == 0x7800 && t1_std.ccer == 0x1001
+    );
+    assert!(
+        t4_std.used && t4_std.ccmr1 == 0x7878 && t4_std.ccmr2 == 0x0000 && t4_std.ccer == 0x0011
+    );
 
     // SERVO_TILT selection: PWM3..PWM6 = PB6, PB7, PB8, PB9 (TIM1 unused, all 4 on TIM4 CH1..4).
     let servo_tilt = [2, 3, 4, 5];

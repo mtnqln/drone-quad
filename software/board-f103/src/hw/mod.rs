@@ -1,12 +1,12 @@
-//! Minimal STM32F103C8/CB register access written from ST RM0008 (medium-density) and DS5319.
-//! No GPL code, no external PAC crate. Every possible motor pin is held LOW from the first
-//! instructions and in every fault/panic handler.
+//! Minimal STM32F103C8/CB register access written from ST RM0008 (medium-density), DS5319,
+//! and PM0056 (Cortex-M3 NVIC, SCB, DWT). No GPL code, no external PAC crate.
+//! Every possible motor pin is held LOW from the first instructions and in every fault/panic handler.
 
 use board_f103::{
     combine_timer,
     pins::{Pin, Port, LED, POSSIBLE_MOTOR_PINS},
-    select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
-    TIM2_PSC,
+    prio, select_hse, HseClock, FLASH_ACR, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR,
+    TIM2_PSC, TIM3_ARR, TIM3_PSC,
 };
 use core::cell::Cell;
 use cortex_m::interrupt::{free, InterruptNumber, Mutex};
@@ -25,7 +25,7 @@ impl Block {
     #[inline]
     pub(super) fn read(self, offset: usize) -> u32 {
         // SAFETY: callers only pass valid, word-aligned STM32F103 peripheral register offsets
-        // from ST RM0008 after enabling the peripheral's RCC clock.
+        // from ST RM0008 / PM0056 after enabling the peripheral's RCC clock.
         unsafe { ((self.0 + offset) as *const u32).read_volatile() }
     }
 
@@ -47,8 +47,9 @@ impl Block {
     }
 }
 
-// Peripheral base addresses (ST RM0008 §3.3 Table 3 & Cortex-M3 SysTick).
+// Peripheral base addresses (ST RM0008 §3.3 Table 3 & Cortex-M3 SCS/DWT/NVIC).
 pub(super) const TIM2: Block = Block(0x4000_0000);
+pub(super) const TIM3: Block = Block(0x4000_0400);
 #[cfg(feature = "motors")]
 pub(super) const TIM4: Block = Block(0x4000_0800);
 const RTC: Block = Block(0x4000_2800);
@@ -62,7 +63,10 @@ const GPIO: [Block; 3] = [Block(0x4001_0800), Block(0x4001_0c00), Block(0x4001_1
 pub(super) const TIM1: Block = Block(0x4001_2c00);
 pub(super) const RCC: Block = Block(0x4002_1000);
 const FLASH: Block = Block(0x4002_2000);
+const DWT: Block = Block(0xe000_1000);
 const SYST: Block = Block(0xe000_e010);
+const NVIC_IPR: Block = Block(0xe000_e400);
+const SCB: Block = Block(0xe000_ed00);
 
 // STM32F103 GPIO 4-bit CRL/CRH mode codes (ST RM0008 §9.2.1–2).
 pub(super) const GPIO_IN_PULL: u32 = 0x8;
@@ -95,6 +99,7 @@ pub(super) fn gpio_read(pin: Pin) -> bool {
 #[repr(u16)]
 pub(super) enum Irq {
     Tim2 = 28,
+    Tim3 = 29,
     I2c2Ev = 33,
     I2c2Er = 34,
     Usart2 = 38,
@@ -105,6 +110,49 @@ unsafe impl InterruptNumber for Irq {
     fn number(self) -> u16 {
         self as u16
     }
+}
+
+/// Sets the 4-bit STM32F103 NVIC priority (`0..=15`, lower = higher urgency) for `irq`.
+pub(super) fn set_irq_priority(irq: Irq, level: u8) {
+    let n = irq as usize;
+    let word_off = (n / 4) * 4;
+    let shift = (n % 4) * 8;
+    NVIC_IPR.modify(
+        word_off,
+        0xff << shift,
+        u32::from(prio::encode(level)) << shift,
+    );
+}
+
+/// Configures 4 preemption / 0 subpriority bits (`PRIGROUP = 3`) and `PendSV` priority.
+fn init_priorities() {
+    SCB.write(0x0c, prio::AIRCR_PRIGROUP_VALUE);
+    // SCB.SHPR3 bits [23:16] = PendSV priority (ST PM0056 §4.4.8).
+    SCB.modify(
+        0x20,
+        0xff << 16,
+        u32::from(prio::encode(prio::SLOW_LOOP)) << 16,
+    );
+    cortex_m::asm::dsb();
+}
+
+/// Enables the Cortex-M3 32-bit DWT cycle counter (`CYCCNT` at 72 MHz, ARMv7-M §C1.6/C1.8).
+fn init_dwt() {
+    SCB.modify(0xfc, 0, 1 << 24); // DEMCR.TRCENA = 1
+    DWT.write(0x04, 0); // DWT.CYCCNT = 0
+    DWT.modify(0x00, 0, 1); // DWT.CTRL.CYCCNTENA = 1
+}
+
+/// Current 32-bit Cortex-M3 DWT cycle counter (`72 MHz` -> 13.89 ns/cycle, wraps every ~59.65 s).
+#[inline]
+pub fn cycles() -> u32 {
+    DWT.read(0x04)
+}
+
+/// Triggers the lower-priority `PendSV` exception for the 500 Hz slow kernel (`SCB.ICSR.PENDSVSET`).
+#[inline]
+pub fn pend_slow() {
+    SCB.write(0x04, 1 << 28);
 }
 
 /// Immediately forces EVERY possible Naze32 motor pin (PA8, PA11, PB6, PB7, PB8, PB9) LOW
@@ -220,10 +268,11 @@ fn detect_hse() -> Option<HseClock> {
     select_hse(hsi_ticks, hse_ticks)
 }
 
-/// Initializes GPIO (all possible motors LOW), IWDG, measured HSE -> 72 MHz PLL, TIM2, I2C2, USART2.
-/// Returns the detected crystal (`HseClock::Mhz8` or `Mhz12`), or `None` on failure.
+/// Initializes GPIO (all possible motors LOW), NVIC priorities, DWT, IWDG, measured HSE -> 72 MHz PLL,
+/// TIM2 (1 MHz clock), I2C2, and USART2. Returns the detected crystal or `None` on failure.
 pub fn init() -> Option<HseClock> {
     inactive_motors();
+    init_priorities();
 
     // Disable JTAG, keep SWD on PA13/PA14 (RM0008 §9.4.2) before touching PB4 LED.
     AFIO.write(0x04, 2 << 24);
@@ -250,24 +299,53 @@ pub fn init() -> Option<HseClock> {
     RCC.modify(0x04, 3, 2);
     RCC.wait(0x04, 0xc, 0x8, 10_000)?;
 
-    // Enable TIM2 (bit 0), USART2 (bit 17), I2C2 (bit 22) on APB1.
+    init_dwt();
+
+    // Enable TIM2 (bit 0), TIM3 (bit 1), USART2 (bit 17), I2C2 (bit 22) on APB1.
     // TIM1 and TIM4 are ONLY enabled under `--features motors`.
-    RCC.modify(0x1c, 0, (1 << 22) | (1 << 17) | 1);
+    RCC.modify(0x1c, 0, (1 << 22) | (1 << 17) | (1 << 1) | 1);
     let _ = RCC.read(0x1c);
 
-    // TIM2: 72 MHz / 72 = 1 MHz 16-bit free-running counter with wrap IRQ.
+    // TIM2: 72 MHz / 72 = 1 MHz 16-bit free-running counter with highest-priority wrap IRQ.
     TIM2.write(0x28, u32::from(TIM2_PSC));
     TIM2.write(0x2c, 0xffff);
     TIM2.write(0x14, 1); // UG: load PSC/ARR
     TIM2.write(0x10, 0); // clear UIF caused by UG
     TIM2.write(0x0c, 1); // UIE
     TIM2.write(0x00, 1); // CEN
-                         // SAFETY: TIM2 ISR only touches TIM2.SR and critical-section-guarded TIMER_HIGH.
+    set_irq_priority(Irq::Tim2, prio::TIM2);
+    // SAFETY: TIM2 ISR only touches TIM2.SR and critical-section-guarded TIMER_HIGH.
     unsafe { cortex_m::peripheral::NVIC::unmask(Irq::Tim2) };
 
     i2c::init();
     serial::init();
     Some(hse)
+}
+
+/// Starts the periodic `LOOP_HZ` fast-loop timer (`TIM3`, priority `prio::FAST_LOOP`).
+/// Caller must have initialized `FAST_STATE` and `SLOW_STATE` before calling this.
+pub fn start_fast_loop() {
+    TIM3.write(0x00, 0);
+    TIM3.write(0x28, u32::from(TIM3_PSC));
+    TIM3.write(0x2c, u32::from(TIM3_ARR));
+    TIM3.write(0x14, 1); // UG: load PSC/ARR
+    TIM3.write(0x10, 0); // clear UIF caused by UG
+    TIM3.write(0x0c, 1); // UIE
+    set_irq_priority(Irq::Tim3, prio::FAST_LOOP);
+    // SAFETY: fast-loop state is fully initialized and exclusively owned by TIM3_IRQ.
+    unsafe { cortex_m::peripheral::NVIC::unmask(Irq::Tim3) };
+    TIM3.write(0x00, 1); // CEN
+}
+
+/// Checks and clears the `TIM3` update interrupt flag.
+#[inline]
+pub fn clear_fast_loop_irq() -> bool {
+    if TIM3.read(0x10) & 1 != 0 {
+        TIM3.write(0x10, 0);
+        true
+    } else {
+        false
+    }
 }
 
 /// Monotonic 64-bit microsecond timestamp derived from 16-bit TIM2 + wrap IRQ.
@@ -290,7 +368,7 @@ fn start_watchdog(pr: u32, rlr: u32) -> Option<()> {
     Some(())
 }
 
-/// Shortens IWDG to ~10.1 ms nominal once IMU startup has finished.
+/// Shortens IWDG to the `LOOP_HZ` run budget once IMU startup has finished.
 pub fn shorten_watchdog() -> Option<()> {
     start_watchdog(IWDG_RUN_PR, IWDG_RUN_RLR)
 }
@@ -303,6 +381,7 @@ pub fn feed_watchdog() {
 
 extern "C" {
     fn DefaultHandler();
+    fn TIM3_IRQ();
 }
 
 #[no_mangle]
@@ -330,6 +409,7 @@ pub static __INTERRUPTS: [Vector; 43] = {
         handler: DefaultHandler,
     }; 43];
     table[Irq::Tim2 as usize] = Vector { handler: TIM2_IRQ };
+    table[Irq::Tim3 as usize] = Vector { handler: TIM3_IRQ };
     table[Irq::I2c2Ev as usize] = Vector {
         handler: i2c::I2C2_EV_IRQ,
     };

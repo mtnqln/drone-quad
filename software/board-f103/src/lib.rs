@@ -112,7 +112,7 @@ pub const I2C_BUSY_WAIT_US: u64 = 30;
 /// `ADDR_W` + `REG` + `ADDR_R` + `len` bytes = `(3 + len) * 9` SCL clocks.
 pub const fn i2c_read_wire_us(len: usize) -> u64 {
     let clocks = 9 * (3 + len as u64);
-    (clocks * 1_000_000 + I2C_CLOCK_HZ as u64 - 1) / I2C_CLOCK_HZ as u64
+    (clocks * 1_000_000).div_ceil(I2C_CLOCK_HZ as u64)
 }
 
 /// 6-byte gyro-only wire time (`GYRO_XOUT_H`, `0x43..=0x48`): 81 SCL clocks = 202.5 µs (203 ceil).
@@ -174,10 +174,11 @@ pub const fn budget_for(loop_hz: u32) -> Option<LoopBudget> {
     let tim3_arr = (period_us - 1) as u16;
 
     let gyro_slot_headroom_us = period_us.saturating_sub(I2C_GYRO_EST_US);
-    let accel_slot_headroom_us = period_us.saturating_sub(I2C_GYRO_EST_US + I2C_ACCEL_STATUS_EST_US);
+    let accel_slot_headroom_us =
+        period_us.saturating_sub(I2C_GYRO_EST_US + I2C_ACCEL_STATUS_EST_US);
     let gyro_fits_i2c_400khz = gyro_slot_headroom_us >= MIN_FAST_CPU_US;
-    let full_loop_fits_i2c_400khz = accel_slot_headroom_us >= MIN_FAST_CPU_US
-        && period_us > ONESHOT_MAX_US as u64;
+    let full_loop_fits_i2c_400khz =
+        accel_slot_headroom_us >= MIN_FAST_CPU_US && period_us > ONESHOT_MAX_US as u64;
 
     // Per-slot I2C transfer ceiling: leave at least MIN_FAST_CPU_US for fast loop, capped at 600 µs.
     let max_i2c = period_us.saturating_sub(MIN_FAST_CPU_US);
@@ -192,7 +193,7 @@ pub const fn budget_for(loop_hz: u32) -> Option<LoopBudget> {
     // even at worst-case 60 kHz LSI.
     let iwdg_run_pr = 0;
     let min_needed_us = max_gap_us + period_us + 2_000;
-    let iwdg_run_rlr = ((min_needed_us * 60 + 3999) / 4000) as u32;
+    let iwdg_run_rlr = (min_needed_us * 60).div_ceil(4000) as u32;
 
     Some(LoopBudget {
         loop_hz,
@@ -334,6 +335,18 @@ pub const fn combine_timer(high: u32, cnt: u16, uif: bool) -> u64 {
 /// Aligns a timestamp down to the current loop slot boundary.
 pub const fn slot(now_us: u64) -> u64 {
     now_us - now_us % PERIOD_US
+}
+
+/// Advances the logical `PERIOD_US` slot timestamp from a periodic `TIM3` IRQ without letting
+/// small IRQ entry jitter (±`PERIOD_US/4`) cross a modulo boundary and fake a missed slot.
+pub const fn advance_slot(last_slot_us: u64, raw_now_us: u64, last_raw_us: u64) -> u64 {
+    if raw_now_us < last_raw_us {
+        return last_slot_us;
+    }
+    let dt = raw_now_us - last_raw_us;
+    let steps = (dt + PERIOD_US / 2) / PERIOD_US;
+    let steps = if steps == 0 { 1 } else { steps };
+    last_slot_us + steps * PERIOD_US
 }
 
 /// True if work finished within the current loop slot.
@@ -1037,14 +1050,18 @@ impl<K: Kernel> Supervisor<K> {
             (Ok(_), Some(fault)) if self.flying => AccelStep::Held(fault),
             (_, Some(fault)) => {
                 if self.ready {
-                    let _ = self.kernel.step(&Sample::invalid(now_us, FLAG_IMU_FAULT), None);
+                    let _ = self
+                        .kernel
+                        .step(&Sample::invalid(now_us, FLAG_IMU_FAULT), None);
                 }
                 self.stop_flight();
                 AccelStep::Stopped(fault)
             }
             (Err(fault), None) => {
                 if self.ready {
-                    let _ = self.kernel.step(&Sample::invalid(now_us, FLAG_IMU_FAULT), None);
+                    let _ = self
+                        .kernel
+                        .step(&Sample::invalid(now_us, FLAG_IMU_FAULT), None);
                 }
                 self.stop_flight();
                 AccelStep::Stopped(fault)
