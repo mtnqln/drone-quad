@@ -13,6 +13,8 @@ use simu::{
 struct Board {
     kernel: Kernel,
     transfer_us: u64,
+    split: Option<(fixed::Fast, fixed::Slow)>,
+    accel: Option<Sample>,
 }
 
 impl Controleur for Board {
@@ -33,7 +35,26 @@ impl Controleur for Board {
             axes: p.axes.map(|x| (x * 1000.).round() as i16),
             throttle: (p.gaz * 2000.).round() as u16,
         });
-        let out = self.kernel.step(&imu, radio);
+        let out = if let Some((fast, slow)) = &mut self.split {
+            let mut raw = Sample {
+                gyro: m.gyro.map(|x| (x * 939.7).round() as i16),
+                accel: m.accel.map(|x| (x * 208.8).round() as i16),
+                ..imu
+            };
+            if m.temps_us.is_multiple_of(2000) {
+                self.accel = Some(raw);
+            }
+            let held = self.accel.unwrap();
+            raw.accel = held.accel;
+            raw.accel_valid = held.accel_valid;
+            let (motors, job) = fast.fast(&raw.scale_raw(), held.imu_us, radio);
+            let d = slow.slow(job).unwrap();
+            let mut out = *d.output();
+            out.motors = if fast.publish(d) { [0; 4] } else { motors };
+            out
+        } else {
+            self.kernel.step(&imu, radio)
+        };
         assert!(out.motors.iter().all(|&x| x <= 2000));
         assert_eq!(out.armed, matches!(out.mode, Mode::Pilot | Mode::Descent));
         if !out.armed {
@@ -69,6 +90,8 @@ fn timing_from_capture_can_make_a_held_sample_stale() {
             hz: 1000,
             ..Settings::default()
         }),
+        split: None,
+        accel: None,
         transfer_us: (14 + 3) * 9 * 10, // 100 kHz I²C, 1530 µs before any hold.
     };
     let pilot = Pilote::new(drone, None);
@@ -83,9 +106,18 @@ fn timing_from_capture_can_make_a_held_sample_stale() {
 
 #[test]
 fn slow_bus_flights() {
+    flights(&[500, 1000, 2000, 4000, 8000], false);
+}
+
+#[test]
+fn split_gyro_every_tick_accel_every_fourth() {
+    flights(&[2000], true);
+}
+
+fn flights(rates: &[u32], split: bool) {
     const FAULT: u64 = 3_000_000;
     let drone = &PETIT_DRONE;
-    for hz in [500, 1000, 2000, 4000, 8000] {
+    for &hz in rates {
         let mut peak_deg = 0_f64;
         let mut impact = 0_f64;
         let mut last_cut = 0;
@@ -98,9 +130,9 @@ fn slow_bus_flights() {
                 (false, Some(AccelInvalide), 4),
             ] {
                 let mut run = Essai::new(drone, Etat::default(), seconds * 1_000_000, 210);
-                // 100 kHz I²C, 3 address/register bytes + 14 data, 9 bits each.
-                // Timestamp completion every 2 ms. Model lag on the command side.
-                run.imu_hz = 500;
+                // 100 kHz full burst every 2 ms, or 400 kHz gyro every 500 µs.
+                // Round transfer plus computation up to a whole tick of delay.
+                run.imu_hz = if split { hz } else { 500 };
                 run.retard = (hz / run.imu_hz) as usize;
                 run.regime_perdu = Some((0, u64::MAX));
                 run.gusts = gust.then_some(Gusts::STRONG);
@@ -115,15 +147,17 @@ fn slow_bus_flights() {
                 run.physique.poussee_max_moteur = f64::from(grams) * 0.001 * GRAVITE_M_S2;
                 let mut pilot = Pilote::new(drone, Some(2.));
                 pilot.equilibre = drone.poids_n() / (4. * run.physique.poussee_max_moteur);
+                let cfg = Settings {
+                    hz,
+                    descent: (2000. * 0.744 * pilot.equilibre).round() as u16,
+                    drag_milli: (1000. * run.physique.trainee / run.physique.masse).round() as u16,
+                    ..Settings::default()
+                };
                 let mut board = Board {
-                    kernel: Kernel::new(&Settings {
-                        hz,
-                        descent: (2000. * 0.744 * pilot.equilibre).round() as u16,
-                        drag_milli: (1000. * run.physique.trainee / run.physique.masse).round()
-                            as u16,
-                        ..Settings::default()
-                    }),
-                    transfer_us: 0,
+                    kernel: Kernel::new(&cfg),
+                    split: split.then(|| Kernel::split(&cfg)),
+                    accel: None,
+                    transfer_us: if split { 203 } else { 0 },
                 };
                 let mut off = None;
                 let end = simuler(&run, hz, &mut board, &pilot, None, |t| {
@@ -158,6 +192,9 @@ fn slow_bus_flights() {
                     }
                 })
                 .unwrap();
+                if split {
+                    assert_eq!(board.accel.unwrap().imu_us, run.duree_us - 2000);
+                }
                 match fault {
                     None => assert!((end.position[2] - 2.).abs() < 0.15),
                     Some(PerteRadio) => {
@@ -170,6 +207,6 @@ fn slow_bus_flights() {
             }
         }
         assert!(impact > 0. && impact < 4.);
-        println!("{hz} Hz: peak {peak_deg:.2} deg, impact {impact:.2} m/s, cut {last_cut} us");
+        println!("split={split} {hz} Hz: peak {peak_deg:.2} deg, impact {impact:.2} m/s, cut {last_cut} us");
     }
 }

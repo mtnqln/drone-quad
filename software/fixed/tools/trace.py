@@ -6,6 +6,14 @@ import sys
 elf = sys.argv[1]
 symbols = sp.check_output(["llvm-nm", "-C", elf], text=True)
 marker = int(re.search(r"([0-9a-f]+) t probe::mark", symbols)[1], 16)
+split = elf.split("/")[-1] in ("two", "four")
+end = 24 if split else 20
+wide = {
+    int(pc, 16)
+    for pc in re.findall(
+        r"([0-9a-f]+) [tT] (?:__aeabi_u?ldivmod|__u?divmoddi4|.*::u64_div_rem)", symbols
+    )
+}
 listing = sp.check_output(["llvm-objdump", "-d", elf], text=True)
 cost = {}
 for line in listing.splitlines():
@@ -37,11 +45,13 @@ with sp.Popen(args, stderr=sp.PIPE) as proc:
                 if marks % 2 == 0:
                     print(marks // 2, count, cycles)
                 count = cycles = 0
-                if marks == 20:
+                if marks == end:
                     break
             if marks % 2:
+                if split and marks % 4 == 1 and pc in wide:
+                    raise RuntimeError("64-bit division on fast path")
                 count += 1
                 cycles += cost[pc]
     finally:
         proc.kill()
-assert marks == 20
+assert marks == end
