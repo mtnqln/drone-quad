@@ -343,10 +343,10 @@ impl Kernel {
             if gap < u64::from(p)
                 || s.imu_us < prev.imu_us
                 || (s.imu_us == prev.imu_us
-                    && (prev.gyro != s.gyro
-                        || prev.gyro_valid != s.gyro_valid))
+                    && (prev.gyro != s.gyro || prev.gyro_valid != s.gyro_valid))
                 || accel_us < old_accel
-                || (accel_us == old_accel && (prev.accel != s.accel || prev.accel_valid != s.accel_valid))
+                || (accel_us == old_accel
+                    && (prev.accel != s.accel || prev.accel_valid != s.accel_valid))
             {
                 return None;
             }

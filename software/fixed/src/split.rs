@@ -11,6 +11,7 @@ pub(super) struct Setpoint {
     bias: [i32; 3],
     mode: Mode,
     flown: bool,
+    failed: bool,
 }
 
 /// Immutable input to the lower priority. Never contains a correction.
@@ -61,6 +62,7 @@ impl Slow {
             .run(&job.sample, job.accel_us, job.radio, &mut plan);
         plan.mode = output.mode;
         plan.flown = self.kernel.guard.flown;
+        plan.failed = self.kernel.failed;
         plan.bias = self.kernel.observer.unbias([0; 3]);
         Some(Decision {
             seq: job.seq,
@@ -109,17 +111,24 @@ impl Kernel {
 }
 
 impl Fast {
-    /// Board may hold a failed read only during established flight.
+    /// True once the throttle was raised, until the motors stop. The board
+    /// may then hold the last reading for a lost one.
     pub fn flying(&self) -> bool {
         !self.stopped() && self.plan.flown
     }
 
-    /// A valid idle loop is healthy too. A stalled worker cannot feed forever.
+    /// The board feeds its watchdog only after a tick where this is true.
+    /// A stop by the safety rules or by the pilot is healthy. A dead sensor,
+    /// a dead slow part or a latched timing failure is not.
     pub fn healthy(&self) -> bool {
-        !self.failed && self.plan.mode != Mode::Stop && self.previous.is_some_and(|s| {
-            s.gyro_valid && s.accel_valid && s.time_us.saturating_sub(self.accel_us) <= MAX_AGE
-                && self.published != 0 && s.time_us.saturating_sub(self.stamp) <= MAX_AGE
-        })
+        !self.failed
+            && self.published != 0
+            && self.previous.is_some_and(|s| {
+                s.gyro_valid
+                    && s.accel_valid
+                    && s.time_us.saturating_sub(self.accel_us) <= MAX_AGE
+                    && s.time_us.saturating_sub(self.stamp) <= MAX_AGE
+            })
     }
 
     fn stopped(&self) -> bool {
@@ -136,7 +145,8 @@ impl Fast {
         self.failed |= d.seq != self.published.saturating_add(1)
             || d.seq > self.seq
             || d.time > now
-            || now.saturating_sub(d.time) > MAX_AGE;
+            || now.saturating_sub(d.time) > MAX_AGE
+            || d.plan.failed;
         self.published = d.seq;
         self.stamp = d.time;
         self.plan = d.plan;

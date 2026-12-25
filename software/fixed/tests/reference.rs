@@ -666,7 +666,10 @@ fn preempted_setpoint_is_either_old_or_complete() {
 
 #[test]
 fn split_accepts_new_acceleration_during_a_gyro_retry() {
-    let (mut fast, mut slow) = Kernel::split(&Settings { hz: 2000, ..Settings::default() });
+    let (mut fast, mut slow) = Kernel::split(&Settings {
+        hz: 2000,
+        ..Settings::default()
+    });
     let mut s = sample(1000);
     for tick in 0..4 {
         s.time_us = 1000 + tick * 500;
@@ -676,4 +679,76 @@ fn split_accepts_new_acceleration_during_a_gyro_retry() {
         assert_eq!(decision.output().mode, Mode::Pilot);
         assert!(!fast.publish(decision));
     }
+}
+
+#[test]
+fn healthy_follows_the_sensors_and_the_slow_part_but_not_the_pilot() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Case {
+        Good,
+        Disarm,
+        Gyro,
+        Accel,
+        Slow,
+    }
+    use Case::*;
+    for armed in [false, true] {
+        for case in [Good, Disarm, Gyro, Accel, Slow] {
+            let (mut fast, mut slow) = Kernel::split(&Settings {
+                hz: 2000,
+                ..Settings::default()
+            });
+            assert!(!fast.healthy() && !fast.flying());
+            let mut accel_us = 0;
+            let mut stopped = None;
+            for tick in 1..=60 {
+                let t = tick * 500;
+                let mut s = sample(t);
+                let bad = tick > 40;
+                if case != Accel || !bad {
+                    accel_us = t;
+                }
+                s.gyro_valid = case != Gyro || !bad;
+                let throttle = if tick < 10 { 0 } else { 800 };
+                let mut c = pilot(throttle);
+                c.enabled = armed && (case != Disarm || !bad);
+                let (_, job) = fast.fast(&s, accel_us, Some(c));
+                if tick > 1 && !fast.healthy() {
+                    stopped.get_or_insert(tick);
+                }
+                if case != Slow || !bad {
+                    let _ = fast.publish(slow.slow(job).unwrap());
+                }
+                if tick == 40 {
+                    assert_eq!(fast.flying(), armed);
+                }
+            }
+            // 2500 us is allowed. The last good date is tick 40.
+            let wanted = match case {
+                Good | Disarm => None,
+                Gyro => Some(41),
+                Accel | Slow => Some(46),
+            };
+            assert_eq!(stopped, wanted, "{case:?} armed {armed}");
+            assert_eq!(fast.flying(), armed && case == Good);
+        }
+    }
+}
+
+#[test]
+fn a_failure_latched_by_the_slow_part_reaches_the_fast_part() {
+    let (mut fast, mut slow) = Kernel::split(&Settings {
+        hz: 2000,
+        ..Settings::default()
+    });
+    let mut stop = true;
+    // The last tick is 4000 us late, nothing is pending: only the slow part judges it.
+    for t in (500..=10_000).step_by(500).chain([14_000]) {
+        assert!(t < 1500 || (!stop && fast.healthy()));
+        let (_, job) = fast.fast(&sample(t), t, Some(pilot(100)));
+        stop = fast.publish(slow.slow(job).unwrap());
+    }
+    assert!(stop && !fast.healthy());
+    let (motors, _) = fast.fast(&sample(14_500), 14_500, Some(pilot(100)));
+    assert_eq!(motors, [0; 4]);
 }
