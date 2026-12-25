@@ -1,7 +1,8 @@
 use crate::board::{
     parse_list, parse_read, ArmingStatus, Board, LinkError, ParsedList, ParsedRead,
 };
-use crate::live::{Movement, Reading};
+use crate::live::{format_reasons, Movement, Reading};
+use drivers::arming::Reason;
 
 const TOTAL_STEPS: usize = 7;
 
@@ -89,6 +90,7 @@ enum Mode {
 pub struct Session<B: Board> {
     board: B,
     pending: Option<(Movement, Reading)>,
+    live_reasons: Option<Vec<Reason>>,
     mode: Mode,
     list: Option<ParsedList>,
     sensor_read: Option<ParsedRead>,
@@ -103,6 +105,7 @@ impl<B: Board> Session<B> {
         Self {
             board,
             pending: None,
+            live_reasons: None,
             mode: Mode::Propellers,
             list: None,
             sensor_read: None,
@@ -142,6 +145,7 @@ impl<B: Board> Session<B> {
                 _ => (Step::Failsafe, 5),
             };
             body.push("Propellers and arm switch off. USB power only. Return to the starting position before each movement.".into());
+            self.push_live_reasons(&mut body);
             return Screen {
                 step,
                 step_number,
@@ -193,6 +197,7 @@ impl<B: Board> Session<B> {
                         }
                         body.push(format!("Arming status: {}", describe_arming(&list.arming)));
                     }
+                    self.push_live_reasons(&mut body);
                     Screen {
                         step: Step::Connect,
                         step_number: 2,
@@ -201,7 +206,7 @@ impl<B: Board> Session<B> {
                         body,
                         warning: self.warning.clone(),
                         question: Some("Continue to sensor direction?".to_string()),
-                        choices: vec!["next".into(), "retry".into(), "quit".into()],
+                        choices: vec!["next".into(), "check".into(), "retry".into(), "quit".into()],
                         finished: false,
                         ok: false,
                     }
@@ -249,6 +254,7 @@ impl<B: Board> Session<B> {
                     "Check by hand: confirm how the board sits on the frame (default -x -y +z is an assumption) and verify tilt signs on the bench before arming (software/firmware/BENCH.md, section 2)."
                         .to_string(),
                 );
+                self.push_live_reasons(&mut body);
                 let (question, choices) = if *editing {
                     (
                         "Enter 3 chip axes for forward, left, up (example: +x +y +z or -x -y +z), or cancel:",
@@ -302,6 +308,7 @@ impl<B: Board> Session<B> {
                     "Check by hand: bind FlySky FS-i6X + FS-iA6B on i-BUS (PA3, 115200 baud) and verify stick order and directions on the bench (software/drivers/RADIO.md and BENCH.md, section 3)."
                         .to_string(),
                 );
+                self.push_live_reasons(&mut body);
                 let (question, choices) = match sub {
                     RadioMode::Overview => (
                         "Keep these radio settings, change one, or swap two channels?".to_string(),
@@ -371,6 +378,7 @@ impl<B: Board> Session<B> {
                     "Start with the transmitter on, arm off, throttle low and sticks centered. Type check for live failsafe. Edits apply after restart. For manual checks see BENCH.md section 4."
                         .to_string(),
                 );
+                self.push_live_reasons(&mut body);
                 let (question, choices) = match sub {
                     FailsafeMode::Overview => (
                         "Keep these failsafe settings, or change them?".to_string(),
@@ -473,6 +481,7 @@ impl<B: Board> Session<B> {
 
             Mode::Summary => {
                 self.push_summary_lines(&mut body);
+                self.push_live_reasons(&mut body);
                 body.push("The board already has these settings confirmed and saved.".to_string());
                 Screen {
                     step: Step::Summary,
@@ -482,7 +491,13 @@ impl<B: Board> Session<B> {
                     body,
                     warning: self.warning.clone(),
                     question: Some("Finish setup now, reset to defaults, or go back?".to_string()),
-                    choices: vec!["done".into(), "reset".into(), "back".into(), "quit".into()],
+                    choices: vec![
+                        "done".into(),
+                        "check".into(),
+                        "reset".into(),
+                        "back".into(),
+                        "quit".into(),
+                    ],
                     finished: false,
                     ok: false,
                 }
@@ -490,6 +505,7 @@ impl<B: Board> Session<B> {
 
             Mode::Confirm => {
                 self.push_summary_lines(&mut body);
+                self.push_live_reasons(&mut body);
                 if self
                     .list
                     .as_ref()
@@ -512,11 +528,12 @@ impl<B: Board> Session<B> {
                     body,
                     warning: self.warning.clone(),
                     question: Some(
-                        "Type confirm to accept every setting above (or back / reset / quit):"
+                        "Type confirm to accept every setting above (or check / back / reset / quit):"
                             .to_string(),
                     ),
                     choices: vec![
                         "confirm".into(),
+                        "check".into(),
                         "back".into(),
                         "reset".into(),
                         "quit".into(),
@@ -661,10 +678,14 @@ impl<B: Board> Session<B> {
 
             Mode::Connect { connected } => match (connected, trimmed) {
                 (true, "next") => self.enter_sensor(),
+                (true, "check") => {
+                    self.mode = Mode::Connect { connected: true };
+                    self.refresh_live_reasons(ResumeStep::Sensor);
+                }
                 (_, "retry") => self.enter_connect(),
                 (_, "quit") => self.mode = Mode::Done { ok: false },
                 (true, _) => {
-                    self.warning = Some("Type next, retry, or quit.".to_string());
+                    self.warning = Some("Type next, check, retry, or quit.".to_string());
                     self.mode = Mode::Connect { connected: true };
                 }
                 (false, _) => {
@@ -1011,11 +1032,15 @@ impl<B: Board> Session<B> {
 
             Mode::Summary => match trimmed {
                 "done" => self.mode = Mode::Done { ok: true },
+                "check" => {
+                    self.mode = Mode::Summary;
+                    self.refresh_live_reasons(ResumeStep::Review);
+                }
                 "reset" => self.run_reset(),
                 "back" => self.enter_motors(),
                 "quit" => self.mode = Mode::Done { ok: false },
                 _ => {
-                    self.warning = Some("Type done, reset, back, or quit.".to_string());
+                    self.warning = Some("Type done, check, reset, back, or quit.".to_string());
                     self.mode = Mode::Summary;
                 }
             },
@@ -1037,6 +1062,10 @@ impl<B: Board> Session<B> {
                     }
                     Err(e) => self.handle_link_error(e, ResumeStep::Review, Mode::Confirm),
                 },
+                "check" => {
+                    self.mode = Mode::Confirm;
+                    self.refresh_live_reasons(ResumeStep::Review);
+                }
                 "reset" => self.run_reset(),
                 "back" => self.enter_motors(),
                 "quit" => self.mode = Mode::Done { ok: false },
@@ -1103,6 +1132,7 @@ impl<B: Board> Session<B> {
     }
 
     fn enter_connect(&mut self) {
+        self.live_reasons = None;
         match self.reconnect_and_list() {
             Ok(()) => {
                 self.info = Some("Check passed: board answered with all 14 settings.".to_string());
@@ -1150,6 +1180,7 @@ impl<B: Board> Session<B> {
                 Some("Live data unsupported or invalid. Use the manual bench checks.".into());
             return;
         };
+        self.live_reasons = Some(now.reasons().to_vec());
         self.info = Some(reply.trim().into());
         if let Some(start) = baseline {
             if let Err(reason) = start.check(movement, now) {
@@ -1167,6 +1198,32 @@ impl<B: Board> Session<B> {
             self.warning = Some(reason);
         } else {
             self.pending = Some((movement, now));
+        }
+    }
+
+    fn refresh_live_reasons(&mut self, resume: ResumeStep) {
+        let reply = match self.board.live(None) {
+            Ok(reply) => reply,
+            Err(LinkError::Protocol(_) | LinkError::Timeout) => {
+                self.warning = Some("No live reply. Use the manual bench checks.".into());
+                return;
+            }
+            Err(error) => {
+                self.handle_link_error(error, resume, Mode::Connect { connected: false });
+                return;
+            }
+        };
+        let Some(now) = Reading::parse(&reply) else {
+            self.warning =
+                Some("Live data unsupported or invalid. Use the manual bench checks.".into());
+            return;
+        };
+        self.live_reasons = Some(now.reasons().to_vec());
+    }
+
+    fn push_live_reasons(&self, body: &mut Vec<String>) {
+        if let Some(reasons) = &self.live_reasons {
+            body.extend(format_reasons(reasons));
         }
     }
 
@@ -1319,6 +1376,7 @@ impl<B: Board> Session<B> {
     }
 
     fn handle_link_error(&mut self, err: LinkError, resume_to: ResumeStep, stay: Mode) {
+        self.live_reasons = None;
         match err {
             LinkError::Protocol(msg) => {
                 self.warning = Some(format!("Protocol error: {msg}"));

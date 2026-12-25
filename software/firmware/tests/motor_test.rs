@@ -247,3 +247,33 @@ fn watchdog_rules_are_those_of_the_ground() {
     let out = b.at(PERIOD, 2 * PERIOD, false, Some(GOOD));
     assert!(out.motors.is_some() && !out.watchdog(true, false, 100));
 }
+
+#[test]
+fn motor_test_checks_tilt_on_every_arming() {
+    use drivers::arming::{Reason, State};
+
+    // First arming level succeeds, then disarm.
+    let mut b = Bench::turning();
+    assert_eq!(b.tick(Some(OFF)), None);
+    assert!(!b.test.running());
+
+    // Tilt 0.7 rad and try to arm a second time: refused with Reason::Tilt.
+    let (s, c) = 0.7f32.sin_cos();
+    b.now += PERIOD;
+    let mut bytes = frame(GOOD).into_iter();
+    b.test.read_radio(b.now, || bytes.next());
+    let tilted = Sample {
+        date_us: b.now - PERIOD,
+        gyro: [0.; 3],
+        accel: [0., 9.81 * s, 9.81 * c],
+    };
+    assert_eq!(b.test.tick(b.now, Some(tilted), false).motors, None);
+    assert!(!b.test.running());
+    assert_eq!(b.test.state(), State::Blocked(Reason::Tilt));
+    assert!(b.test.reasons(b.now, Some(tilted), false).contains(Reason::Tilt));
+
+    // Return to level, cycle switch OFF then ON: arms cleanly again.
+    assert_eq!(b.tick(Some(OFF)), None);
+    assert_eq!(b.tick(Some(GOOD)), None);
+    assert!(b.test.running());
+}

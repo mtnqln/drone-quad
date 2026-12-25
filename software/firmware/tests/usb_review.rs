@@ -493,7 +493,7 @@ fn live_fits_one_command_slot_and_drains_in_packets() {
     let s = std::str::from_utf8(&b.usb.seen).unwrap();
     assert!(s.contains("tilt_deg=-32768,-32768 gyro_dps=-32768,-32768,-32768 sticks_pct=-100,-100,-100,100 arm=0 assist=1 link=good failsafe=0"));
     assert!(s.contains("battery_mv=12100 "));
-    assert!(s.ends_with("block=unconfirmed\n") && s.len() <= console::ANSWER);
+    assert!(s.ends_with("block=unconfirmed,calibrating\n") && s.len() <= console::ANSWER);
     b.usb.seen.clear();
     b.usb.push_packet(b"live\n");
     assert!(!b.text.step_with_live(

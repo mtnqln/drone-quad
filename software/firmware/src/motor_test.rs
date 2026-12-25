@@ -6,7 +6,7 @@ use crate::{
 };
 use controle::guard::{Mode, LOW_THROTTLE};
 use drivers::{
-    arming::{Gate, State, RADIO_AGE_US},
+    arming::{accel_level, Gate, Reason, ReasonSet, State, RADIO_AGE_US},
     icm42688::{Sample, MAX_AGE_US},
     radio::{Link, Radio},
 };
@@ -60,6 +60,34 @@ impl MotorTest {
         self.gate.state() == State::Armed
     }
 
+    pub fn state(&self) -> State {
+        self.gate.state()
+    }
+
+    pub fn reasons(&self, now: u64, sample: Option<Sample>, failed: bool) -> ReasonSet {
+        let mut set = ReasonSet::EMPTY;
+        if let Err(refusal) = self.setup.arming {
+            set.add(match refusal {
+                Refusal::Settings(settings::Error::NotConfirmed) => Reason::SettingsNotConfirmed,
+                Refusal::Settings(_) => Reason::SettingsNotSaved,
+                Refusal::Directions => Reason::MotorDirections,
+            });
+        }
+        let age = sample.and_then(|s| now.checked_sub(s.date_us));
+        let imu_ok = !failed && age.is_some_and(|a| a <= MAX_AGE_US);
+        let tilt_ok = sample.is_some_and(|s| accel_level(s.accel));
+        for r in self.gate.reasons(
+            now,
+            self.radio.request(now),
+            imu_ok,
+            tilt_ok,
+            self.radio.assist_requested(),
+        ).iter() {
+            set.add(r);
+        }
+        set
+    }
+
     /// Reads at most one full queue.
     pub fn read_radio(&mut self, now: u64, mut next: impl FnMut() -> Option<u8>) {
         for _ in 0..64 {
@@ -83,9 +111,15 @@ impl MotorTest {
         let age = sample.and_then(|s| now.checked_sub(s.date_us));
         let healthy = on_time && !failed && age.is_some_and(|a| a <= MAX_AGE_US);
         let radio = self.radio.request(now);
+        let tilt_ok = sample.is_some_and(|s| accel_level(s.accel));
         self.setup.hold(&mut self.gate);
-        self.gate
-            .update(now, radio, healthy, self.radio.assist_requested());
+        self.gate.update(
+            now,
+            radio,
+            healthy,
+            tilt_ok,
+            self.radio.assist_requested(),
+        );
         Output {
             motors: self.motors(now),
             feed: healthy && age == Some(PERIOD),
