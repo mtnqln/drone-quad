@@ -198,7 +198,7 @@ Per-drone 3S thresholds in `profile::BATTERY` (`vol/src/battery.rs`) are simulat
 Missing (`65535`), frozen, or absurd (`< 5 V` or `> 14 V`, including `0 V` on USB power) readings are reported and never change flight or block bench arming while the ADC scale is unverified.
 
 **How the pilot sees the warning today** (no buzzer, LED, OSD, or radio downlink exists on the board yet):
-- **In flight:** no audio or visual alert yet; once `Limited` starts after the warning delay, the pilot feels the slowly growing throttle ceiling (`0.75` grand, `0.65` petit) while keeping hover and landing control.
+- **In flight:** no audio or visual alert yet; once `Limited` starts after the warning delay, the pilot feels the slowly growing throttle ceiling (`0.85` for both drones) while keeping hover and landing control.
 - **Debugger `STATS[10]`:** live battery state/fault code (`0..=6`), alongside raw voltage/current in `STATS[2]`/`STATS[3]`.
 - **Flight log (200 Hz):** raw ADC voltage (`battery`) and pilot throttle vs motor commands.
 - **USB while disarmed:** type `battery` to inspect voltage, raw ADC, state, fault, and arming refusal.

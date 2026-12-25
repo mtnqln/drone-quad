@@ -40,24 +40,24 @@ pub struct BatteryLimits {
 }
 
 impl BatteryLimits {
-    /// 3S 2200 mAh assumption for `grand-drone` (thrust/weight ~2.87). Not verified on hardware.
+    /// 3S 2200 mAh assumption for `grand-drone` (thrust/weight ~2.87, 1322 g max battery). Not verified on hardware.
     pub const GRAND_DRONE: Self = Self {
         valid_min_v: 5.0,
         valid_max_v: 14.0,
         arm_min_v: 11.1,
         warn_v: 10.65,
         limit_v: 10.20,
-        throttle_floor: 0.75,
+        throttle_floor: 0.85,
     };
 
-    /// 3S 1300 mAh assumption for `petit-drone` (thrust/weight ~3.80). Not verified on hardware.
+    /// 3S 1300 mAh assumption for `petit-drone` (thrust/weight ~3.80 bare, ~2.47 at 810 g max load). Not verified on hardware.
     pub const PETIT_DRONE: Self = Self {
         valid_min_v: 5.0,
         valid_max_v: 14.0,
         arm_min_v: 10.8,
         warn_v: 10.50,
         limit_v: 9.90,
-        throttle_floor: 0.65,
+        throttle_floor: 0.85,
     };
 
     pub fn valid(&self) -> bool {
@@ -133,6 +133,7 @@ pub(crate) struct Battery {
     warn_us: u32,
     limit_us: u32,
     missing_us: u32,
+    bad_us: u32,
     last_bits: Option<u32>,
     same_us: u32,
     min_thr: f32,
@@ -151,6 +152,7 @@ impl Battery {
             warn_us: 0,
             limit_us: 0,
             missing_us: 0,
+            bad_us: 0,
             last_bits: None,
             same_us: 0,
             min_thr: 0.0,
@@ -218,6 +220,20 @@ impl Battery {
         }
     }
 
+    fn idle_fault(&mut self) {
+        self.warn_us = 0;
+        self.limit_us = 0;
+        self.throttle_cap = 1.0;
+        if self.level == BatteryLevel::Limited {
+            self.level = BatteryLevel::Warning;
+        }
+        if self.bad_us >= MISSING_US {
+            self.filtered_v = None;
+            self.level = BatteryLevel::Unknown;
+            self.arm_refused = false;
+        }
+    }
+
     fn update(
         &mut self,
         limits: &BatteryLimits,
@@ -229,16 +245,25 @@ impl Battery {
     ) {
         let Some(v) = voltage_v else {
             self.missing_us = self.missing_us.saturating_add(dt_us);
+            self.bad_us = self.bad_us.saturating_add(dt_us);
             if self.missing_us >= MISSING_US {
                 self.fault = BatteryFault::Missing;
+            }
+            if idle {
+                self.idle_fault();
             }
             return;
         };
         self.missing_us = 0;
         if !(v >= limits.valid_min_v && v <= limits.valid_max_v) {
+            self.bad_us = self.bad_us.saturating_add(dt_us);
             self.fault = BatteryFault::Absurd;
+            if idle {
+                self.idle_fault();
+            }
             return;
         }
+        self.bad_us = 0;
         let bits = v.to_bits();
         let flying = !idle && throttle > LOW_THROTTLE;
         if flying && self.last_bits == Some(bits) {
@@ -256,6 +281,7 @@ impl Battery {
                 self.fault = BatteryFault::Frozen;
                 return;
             }
+            self.fault = BatteryFault::None;
         } else {
             self.last_bits = Some(bits);
             self.same_us = 0;

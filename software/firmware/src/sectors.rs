@@ -52,7 +52,7 @@ pub trait Chip {
 pub struct Sectors<C> {
     chip: C,
     used: bool,
-    ready: bool,
+    ready: Option<usize>,
 }
 
 impl<C: Chip> Sectors<C> {
@@ -60,7 +60,7 @@ impl<C: Chip> Sectors<C> {
         Self {
             chip,
             used: false,
-            ready: false,
+            ready: None,
         }
     }
 
@@ -118,22 +118,25 @@ impl<C: Chip> Flash for Sectors<C> {
     fn erase(&mut self, slot: usize) -> Option<()> {
         let (number, _) = *SETTINGS_SECTORS.get(slot)?;
         self.used = true;
+        self.ready = None;
         self.chip.prepare()?;
-        self.ready = true;
         self.unlocked(|s| {
             let command = SER | number << 3 | WORDS;
             s.chip.set_register(CR, command);
             s.chip.set_register(CR, command | START);
             s.wait()
-        })
+        })?;
+        self.ready = Some(slot);
+        Some(())
     }
 
     fn program(&mut self, slot: usize, bytes: &[u8]) -> Option<()> {
         let (_, start) = *SETTINGS_SECTORS.get(slot)?;
         let (words, rest) = bytes.as_chunks::<4>();
-        if !self.ready || !rest.is_empty() || bytes.len() > RECORD {
+        if self.ready != Some(slot) || !rest.is_empty() || bytes.len() > RECORD {
             return None;
         }
+        self.ready = None;
         self.unlocked(|s| {
             s.chip.set_register(CR, PG | WORDS);
             for (address, word) in (start..).step_by(4).zip(words) {

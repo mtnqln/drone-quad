@@ -99,17 +99,31 @@ pub(crate) fn load(flash: &mut impl Flash) -> Loaded {
 }
 
 pub(crate) fn save(flash: &mut impl Flash, values: &Values) -> Option<()> {
-    let (slot, counter) = match slots(flash) {
+    let (slot, counter, clean_other) = match slots(flash) {
         // The slot in use may be the one that did not answer: do not erase anything.
         [Slot::Unreadable, _] | [_, Slot::Unreadable] => return None,
-        [Slot::Good(a, _), Slot::Good(b, _)] if b == a.wrapping_add(1) => (0, b.wrapping_add(1)),
-        [Slot::Good(a, _), _] => (1, a.wrapping_add(1)),
-        [_, Slot::Good(b, _)] => (0, b.wrapping_add(1)),
-        _ => (0, 0),
+        [Slot::Good(a, _), Slot::Good(b, _)] if b == a.wrapping_add(1) => {
+            (0, b.wrapping_add(1), false)
+        }
+        [Slot::Good(a, _), _] => (1, a.wrapping_add(1), false),
+        [_, Slot::Good(b, _)] => (0, b.wrapping_add(1), false),
+        [Slot::Blank, Slot::Bad] => (1, 0, false),
+        [Slot::Bad, Slot::Bad] => (0, 0, true),
+        _ => (0, 0, false),
     };
     flash.erase(slot)?;
     flash.program(slot, &encode(counter, values))?;
-    (slots(flash)[slot] == Slot::Good(counter, *values)).then_some(())
+    if slots(flash)[slot] != Slot::Good(counter, *values) {
+        return None;
+    }
+    if clean_other {
+        let other = 1 - slot;
+        flash.erase(other)?;
+        if slots(flash)[other] != Slot::Blank {
+            return None;
+        }
+    }
+    Some(())
 }
 
 #[cfg(test)]
