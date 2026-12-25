@@ -96,6 +96,16 @@ impl Rotation {
         self.0
             .map(|r| f32::from(r[0]) * x + f32::from(r[1]) * y + f32::from(r[2]) * z)
     }
+
+    /// Integer rotation for raw 16-bit sensor readings.
+    pub fn apply_i16(&self, [x, y, z]: [i16; 3]) -> [i16; 3] {
+        self.0.map(|r| {
+            i16::from(r[0])
+                .saturating_mul(x)
+                .saturating_add(i16::from(r[1]).saturating_mul(y))
+                .saturating_add(i16::from(r[2]).saturating_mul(z))
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
