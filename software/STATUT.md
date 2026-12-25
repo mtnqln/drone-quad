@@ -1,5 +1,7 @@
 # Software status
 
+**Crossfire backup (issue 214)** — [`backup`](backup/README.md) saves the firmware and the settings of the old board, and can only read. Tests on a fake board only. Next, a human confirms the BOOT pads and runs it, before anyone writes to the board.
+
 **Crossfire, issue 210** — [Integer kernel](fixed/README.md) and 75 PC flights with petit-drone dynamics. Worst traced 1 kHz step estimated at 38,000 cycles on the assumed 72 MHz Cortex-M3. Hardware unverified. Next, confirm IMU scale, acquisition time and loop timing in the separate board layer.
 
 **Softer descent after a radio loss (issue 186), both drones** — [Slower at the ground](simu/descent.md) in all 340 simulated cases, for example 4.4 m/s instead of 7.0 from 5 m. Motors off on the ground at any tilt, after 10 s at most. A loss during a full throttle climb still rises over 1 m. Simulation only.
