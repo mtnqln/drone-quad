@@ -8,7 +8,7 @@ POST, HOLE = 7.0, 3.4
 POSTS = [(x, y) for x in (-35, 35) for y in (-35, 35)]
 BASE = dict(
     motor=[80, 80], arm=26, thick=5.5, bay=42, bay_h=2.0,
-    prop=127.0, stack_z=-27.5, front_x=0.0,
+    camera_z=8.1, prop=127.0, stack_z=-27.5, front_x=0.0,
     engage=3.5, components=200.0, thrust=500.0, motor_thrust=12.0,
     post_head=5.5, motor_head=5.5,
     mount_margin=None,          # front M3 pair: distance from hole edge to +X plate edge
@@ -105,6 +105,7 @@ def adapter(**change):
         if c['tower_h']:
             cols[2] = []
         return Design(
+            camera_z_min=c["camera_z"],
             parts=dict(frame=Part(f, [f])), modules=modules,
             mounts=[Mount('frame', pairs, HOLE)],
             motors=seats, motor_height=16, propeller_z=(T + 16, T + 26),

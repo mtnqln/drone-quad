@@ -19,7 +19,7 @@ GCODE=['print.bed_xy','print.bed_z','print.nozzle_diameter','print.max_flow','pr
 # Common tests. after: waits for these tests. The limits of a test must all get a result, otherwise it is a failure.
 COMMON={
  'parts':dict(cmd=[BENCH/'test_parts.py'],limits=['print.bed_xy','print.bed_z','print.max_overhang_area','print.max_overhang_angle']),
- 'fit':dict(cmd=[BENCH/'test_fit.py'],limits=['clearance.interference_volume','clearance.propeller_diameter','clearance.esc_stack_envelope','assembly.battery_envelopes',
+ 'fit':dict(cmd=[BENCH/'test_fit.py'],limits=['clearance.camera_ground','clearance.interference_volume','clearance.propeller_diameter','clearance.esc_stack_envelope','assembly.battery_envelopes',
     'assembly.motor_hole_patterns','assembly.motor_max_diameter','assembly.motor_screw_engagement_min','assembly.motor_screw_engagement_max','modules.hole_pattern','modules.front_cog_x','strength.material_around_module_holes']),
  'mass':dict(cmd=[BENCH/'test_mass.py'],limits=['mass.thrust_to_weight'],after='gcode'),
  'print':dict(cmd=[BENCH/'print/test_print.py'],limits=['print.min_wall_thickness'],after='gcode'),

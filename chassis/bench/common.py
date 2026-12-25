@@ -83,6 +83,7 @@ class Design:
     columns: dict=None          # {plate: [(x,y,R,height,hole radius)]} columns that must be solid. None: those of mods.json
     loads: dict=field(default_factory=dict)   # for strength and vibration (#98): {name: (value, unit, source)}
     structure: dict=None        # for strength: where the loads act, see README.md
+    camera_z_min: float=None    # lowest camera or cradle point over all tilts, in drone coordinates
 
 NEEDED=('DRONE','BUILD','PLATES')
 def load_adapter(path):

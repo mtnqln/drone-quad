@@ -23,7 +23,6 @@ NEVER_FAIL = {
     'strength.motor_base_temperature': 'proof=real test, no bench test checks it (always not judged)',
     'landing.min_survivable_drop_height': 'status=a_definir, proof=real test, test_strength.py hardcodes ok=None',
     'vibration.min_mode_separation': 'status=a_definir, value=null in limits.yaml (bad_vibration.py is accepted)',
-    'clearance.camera_ground': 'MISSING from COMMON in run.py despite status=calcule and proof=calculation (only grand-drone/petit-drone custom TESTS check it; any new architecture is accepted as not judged)',
     'assembly.motor_thread_depth': 'status=a_definir, value=null, proof=real test, no bench test checks it',
 }
 
@@ -53,6 +52,8 @@ FLOW_BASE = ['--perimeter-speed', '200', '--infill-speed', '200',
 # Every active limit of limits.yaml that no bad design in examples/ proves today:
 # one design just beyond the limit (rejected with want) and one just inside (accepted).
 PAIRS = [
+    Pair('clearance.camera_ground', bad=dict(camera_z=7.9), good=dict(camera_z=8.1),
+         want=frozenset({'clearance.camera_ground'})),
     Pair('strength.material_around_module_holes',
          bad=dict(mount_margin=2.8), good=dict(mount_margin=3.2),
          want=frozenset({'strength.material_around_module_holes'}),
