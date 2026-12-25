@@ -39,3 +39,8 @@ class TickTest(unittest.TestCase):
     def test_conditional_return_can_continue(self):
         code = {0: ("pophi", "{r7, pc}"), 2: ("vdiv", ""), 6: ("pop", "{r7, pc}")}
         self.assertEqual(longest(code, 0, set())[0], 1 + 14 + 5)
+
+    def test_bounded_loop_per_call(self):
+        code = {0: ("bl", "0xa"), 4: ("bl", "0xa"), 8: ("bx", "lr"),
+                10: ("nop", ""), 12: ("bne", "0xa"), 14: ("bx", "lr")}
+        self.assertEqual(longest(code, 0, set(), limits={12: 2})[0], 35)

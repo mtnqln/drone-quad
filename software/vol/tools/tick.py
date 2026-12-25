@@ -3,7 +3,7 @@
 Estimate from Arm Cortex-M4 TRM DDI 0439 instruction timing tables.
 Assume zero wait states, pipeline refill P=2, no overlap, hazards or interrupts.
 Charge all IT slots. The longest path can combine incompatible conditions.
-Use a fresh sample, no RPM, motors running (no `at_rest`), absolute angles below TAU. No WCET claim.
+Use a fresh sample, no RPM, motors running (no `at_rest`), including large angles. No WCET claim.
 """
 
 import argparse
@@ -41,18 +41,19 @@ def target(args):
     return int(args.split(",")[-1].strip(), 16)
 
 
-def longest(code, start, skip, latch=None):
+def longest(code, start, skip, latch=None, limits=None):
     """Return cycles and (address, cost) pairs, including each callee per use."""
     following = dict(zip(code, list(code)[1:]))
+    limits = limits or {}
     active = set()
 
     @cache
-    def visit(pc):
+    def visit(pc, repeats=0):
         if pc in skip:
             return -1, ()
-        if pc in active:
+        if (pc, repeats) in active:
             raise ValueError(f"unmodelled loop at {pc:#x}")
-        active.add(pc)
+        active.add((pc, repeats))
         op, args = code[pc]
         choices = []
 
@@ -62,27 +63,30 @@ def longest(code, start, skip, latch=None):
                 choices.append((cost + call[0] + tail, ((pc, cost),) + call[1] + path))
 
         if op == "bl":
-            edge(3, visit(following[pc]), visit(target(args)))
+            edge(3, visit(following[pc], repeats), visit(target(args)))
         elif pc == latch:
             # One latch in missed_ticks, 20 iterations for a 2625 us gap.
-            edge(1, visit(following[pc]))
+            edge(1, visit(following[pc], repeats))
         elif BRANCH.fullmatch(op):
-            edge(3, visit(target(args)))
+            if pc not in limits:
+                edge(3, visit(target(args), repeats))
+            elif repeats < limits[pc]:
+                edge(3, visit(target(args), repeats + 1))
             if op != "b":
-                edge(1, visit(following[pc]))
+                edge(1, visit(following[pc], repeats))
         elif op.startswith("bx") and args == "lr":
             edge(3, (0, ()))
             if op != "bx":
-                edge(1, visit(following[pc]))
+                edge(1, visit(following[pc], repeats))
         elif op.startswith(("pop", "ldm")) and "pc" in args:
             edge(weight(op, args), (0, ()))
             if op not in ("pop", "ldm", "ldmia", "ldmdb"):
-                edge(1, visit(following[pc]))
+                edge(1, visit(following[pc], repeats))
         elif op.startswith(("blx", "bx", "tbb", "tbh", "trap", "udf", "<")):
             raise ValueError(f"unsupported control flow at {pc:#x}")
         else:
-            edge(weight(op, args), visit(following[pc]))
-        active.remove(pc)
+            edge(weight(op, args), visit(following[pc], repeats))
+        active.remove((pc, repeats))
         return max(choices, default=(-1, ()))
 
     cycles, path = visit(start)
@@ -178,24 +182,44 @@ def main():
     following = dict(zip(code, list(code)[1:]))
     skip = fast_path([pc for pc in code if owners.get(pc) == start], code, following)
     skip.update(fn for fn, name in names.items() if re.search(r"::filtrer|::at_rest|panic|unwind", name))
-    # LLVM calls fmodf even when the input angle needs no reduction.
-    # Require libm's finite input and |angle| < TAU branches.
+    small = set()
+    limits = {}
     for fn, name in names.items():
+        if name.endswith("::large_turn"):
+            small.add(fn)
         if name.endswith("::fmodf"):
-            branches = [pc for pc in code if owners.get(pc) == fn and BRANCH.fullmatch(code[pc][0])]
-            if [code[pc][0] for pc in branches[:2]] != ["bne", "blo"]:
-                sys.exit("Review fmodf branch layout")
-            skip.update(following[pc] for pc in branches[:2])
+            # Rust 1.98.1 libm, finite input, normal TAU divisor.
+            if sizes[fn] != 0xee or code[fn + 0x38][0] != "blo":
+                sys.exit("Review fmodf layout")
+            skip.update([fn + 0x20, fn + 0x64, fn + 0xec])
+            small.add(fn + 0x3a)
+        if "linear_mul_reduction" in name:
+            # At most 125 + 6 bits, one group of 124 and up to three singles.
+            if sizes[fn] != 0x19a or code[fn + 0x13e][0] != "bhi":
+                sys.exit("Review modular reduction")
+            skip.add(fn + 0x3e)  # trap
+            limits[fn + 0x13e] = 0
+        if name.endswith("::u64_div_rem"):
+            # Nonzero u32 divisor, high dividend word below divisor.
+            # Up to 32 quotient bits in groups of four.
+            if sizes[fn] != 0x360 or code[fn + 0xe2][0] != "bmi":
+                sys.exit("Review software division")
+            skip.update([fn + 0xf8, fn + 0x232])
+            limits.update({fn + 0xe2: 7, fn + 0xea: 7})
     sys.setrecursionlimit(10000)
     (missed,) = [fn for fn, name in names.items() if name.endswith("::missed_ticks")]
     (latch,) = [
         pc for pc, (op, args) in code.items()
         if owners.get(pc) == missed and BRANCH.fullmatch(op) and target(args) < pc
     ]
-    cycles, path = longest(code, start, skip, latch)
+    cycles, path = longest(code, start, skip, latch, limits)
+    print("Worst estimate including large angles and 20 missed ticks", cycles)
+    on_time = skip | {missed} | {fn for fn, name in names.items() if name.endswith("::delayed_timing")}
+    print("Worst on time including large angles", longest(code, start, on_time, limits=limits)[0])
+    skip.update(small)
+    cycles, path = longest(code, start, skip, latch, limits)
     print("Longest path estimate with 20 missed ticks", cycles, counts(code, [pc for pc, _ in path]))
-    skip.add(missed)
-    skip.update(fn for fn, name in names.items() if name.endswith("::delayed_timing"))
+    skip = on_time | small
     cycles, path = longest(code, start, skip)
     if cycles < 0:
         sys.exit("No returning path under those assumptions")
@@ -207,6 +231,11 @@ def main():
     for fn, cost in costs.most_common():
         print(f"{cost:5}", counts(code, [pc for pc, _ in path if owners[pc] == fn]), names[fn])
     print(f"{cycles:5}", counts(code, [pc for pc, _ in path]), "total")
+    (observer,) = [fn for fn, name in names.items() if "Observer>::update" in name]
+    light, _ = longest(code, start, skip | {observer})
+    if light < 0 or observer not in dict(path):
+        sys.exit("Review observer cadence")
+    print("Between updates", light, "mean over 20 ticks", (19 * light + cycles) / 20)
     if args.trace:
         for pc, cost in path:
             print(f"{pc:#x} {cost:2}", *code[pc])

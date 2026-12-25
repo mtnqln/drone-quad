@@ -148,3 +148,24 @@ fn thirty_minutes_of_rotation_about_a_tilted_axis() {
     }
     assert!(pire < 1e-4, "{pire}");
 }
+
+#[test]
+fn invalid_gyro_axis_preserves_all_three_histories() {
+    use controle::gyro::GyroFilter;
+    for axis in 0..3 {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut filter = GyroFilter::new(68.).unwrap();
+            let mut reference = GyroFilter::new(68.).unwrap();
+            let sample = [1., -2., 3.];
+            filter.update(sample).unwrap();
+            reference.update(sample).unwrap();
+            let mut invalid = sample;
+            invalid[axis] = bad;
+            assert_eq!(filter.update(invalid), None);
+            assert_eq!(
+                filter.update(sample).unwrap(),
+                reference.update(sample).unwrap()
+            );
+        }
+    }
+}

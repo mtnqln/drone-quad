@@ -49,13 +49,41 @@ fn add(angle: &mut f32, residual: &mut f32, increment: f32) {
     *angle = sum;
 }
 
+fn turn(a: f32) -> f32 {
+    if a.abs() < TAU {
+        return a;
+    }
+    large_turn(a)
+}
+
+#[cold]
+#[inline(never)]
+fn large_turn(a: f32) -> f32 {
+    if !a.is_finite() {
+        return f32::NAN;
+    }
+    // In units of one ULP of TAU, |a| is a 24-bit integer shifted by 0..125.
+    const HIDDEN: u32 = 1 << 23;
+    const DIVISOR: u32 = HIDDEN | (TAU.to_bits() & (HIDDEN - 1));
+    let bits = a.abs().to_bits();
+    let shift = (bits >> 23) - (TAU.to_bits() >> 23);
+    let mut r = (HIDDEN | (bits & (HIDDEN - 1))) << (shift & 7);
+    r %= DIVISOR;
+    for i in 0..15 {
+        if i < shift / 8 {
+            r = (r << 8) % DIVISOR;
+        }
+    }
+    (r as f32 * (1. / 2097152.)).copysign(a)
+}
+
 // Convert body rates to ZYX angle derivatives using the inverse transform.
 // This representation is singular at vertical, outside the flight envelope.
 // Also return the x and y components of the vertical in body coordinates.
 #[inline(always)]
 fn derivee([r, t, _]: [f32; 3], [p, q, w]: [f32; 3]) -> Option<([f32; 3], [f32; 2])> {
     let trig = |a: f32| {
-        let mut a = if a.abs() > PI { a % TAU } else { a };
+        let mut a = turn(a);
         if a.abs() > PI {
             a -= TAU.copysign(a);
         }
@@ -144,7 +172,7 @@ impl EstimateurAttitude {
             return None;
         }
         if !(-PI..PI).contains(&next[2]) {
-            next[2] %= TAU;
+            next[2] = turn(next[2]);
             if next[2] >= PI {
                 next[2] -= TAU;
             } else if next[2] < -PI {
@@ -161,5 +189,23 @@ impl EstimateurAttitude {
         for (i, c) in corrections.into_iter().enumerate() {
             add(&mut self.angles[i], &mut self.residual[i], c);
         }
+    }
+}
+
+#[test]
+fn turn_remainder_matches_float_modulo() {
+    for exponent in 129..255 {
+        for fraction in [0, 1, 0x490fda, 0x490fdb, 0x490fdc, 0x7fffff] {
+            let a = f32::from_bits(exponent << 23 | fraction);
+            for x in [a, -a] {
+                assert_eq!(turn(x).to_bits(), (x % TAU).to_bits());
+            }
+        }
+    }
+    for a in [0., -0., PI, -PI, f32::MIN_POSITIVE, f32::from_bits(1)] {
+        assert_eq!(turn(a).to_bits(), a.to_bits());
+    }
+    for a in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+        assert!(turn(a).is_nan());
     }
 }
