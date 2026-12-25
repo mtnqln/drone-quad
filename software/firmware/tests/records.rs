@@ -8,6 +8,7 @@ struct Flight {
     fc: Supervisor,
     log: Recorder,
     now: u64,
+    roll: u16,
 }
 
 impl Flight {
@@ -17,7 +18,7 @@ impl Flight {
         frame[..2].copy_from_slice(&[32, 64]);
         for (i, pair) in frame[2..30].as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let value = match i {
-                0 => 2000,
+                0 => self.roll,
                 2 => throttle,
                 4 if armed => 2000,
                 _ => 1500,
@@ -44,6 +45,7 @@ impl Flight {
             fc: Supervisor::new(ready()),
             log: Recorder::default(),
             now: 0,
+            roll: 2000,
         };
         for _ in 0..9000 {
             f.tick(false, 1000);
@@ -163,6 +165,7 @@ fn radio_cut_survives_a_skipped_log_tick() {
 #[test]
 fn bursts_share_the_queue_without_changing_the_slow_rate() {
     let mut f = Flight::start();
+    f.roll = 1500; // full stick on a drone that does not move is a blocked drone: cut
     let mut log = Recorder::default();
     let mut pages = Vec::new();
     let mut records = 0;
