@@ -37,6 +37,15 @@ name = "flight-log"
 version = "0.1.0"
 
 [[package]]
+name = "m3"
+version = "0.1.0"
+dependencies = [
+ "controle",
+ "fixed",
+ "simu",
+]
+
+[[package]]
 name = "port"
 version = "1.0.0"
 dependencies = [
