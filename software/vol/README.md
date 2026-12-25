@@ -94,6 +94,16 @@ Once `Limited`, the throttle ceiling lowers slowly (`0.04 / s`) from `1.0` to a 
 States are one-way while armed (`Normal -> Warning -> Limited`) to prevent voltage-rebound flip-flop, and reset on disarm once voltage is healthy.
 Missing, frozen, or absurd readings (`< 5 V`, `> 14 V`, `NaN`) are reported in `BatteryStatus`, never change a flight, and do not block arming while the board ADC scale is unverified.
 
+## Wild takeoff and crash protection
+
+`safety.rs` runs at the 400 Hz attitude window (zero cost on 19 of 20 ticks at 8 kHz) with pure `f32`/`u32` and zero divisions. All thresholds are simulation assumptions, never verified on hardware. Any cut latches `Mode::Stop` in `guard.rs` and zeros the motors immediately; the pilot must switch off then on (with low throttle and upright attitude) to restart. The last reason is exposed via `Vol::cut_reason()`.
+
+- **Upside down:** refuses arming when filtered `accel_z < -2.0 m/s²` (even if initial angles are `[0, 0, 0]`), and cuts while armed after `80 ms` below `-3.5 m/s²`.
+- **Wild takeoff (`!takeoff_confirmed`):** during the start window (disarmed after `1.5 s` of upright, non-diverging flight), cuts if roll or pitch accelerates away from the target angle against motor drive (`>= 1.8 rad/s`, gain `>= 1.2 rad/s` and `>= 1.5×` start rate, tilt `>= 0.16 rad`, for `55 ms`), if 2D roll+pitch spiral opposing power grows (`90°` board), or if yaw accelerates against yaw drive (`>= 1.2 rad/s`, gain `>= 0.8 rad/s` for `60 ms`). Requiring opposing velocity gain and divergence away from target avoids cutting normal stick reversals and around-level oscillations.
+- **Blocked / wedged:** cuts after `580 ms` of high roll/pitch drive and rate error while gyro stays `<= 0.35 rad/s` (at takeoff throttle `> 0.35`, or in flight with near-saturated drive `>= 0.24` and error `>= 2.2 rad/s`).
+- **Crash in flight:** conservative to avoid false cuts in the air. Cuts on sustained lateral impact (`|accel_xy| > 42 m/s²` and `|accel_xy| > accel_z` for `10 ms`, which never triggers on upright hard landings), strong shock (`> 50 m/s²` or `> 30 m/s²` lateral) followed within `0.5 s` by `> 1.05 rad` (`60°`) tilt / inverted accel / opposing tumble, or uncontrolled mid-air flip (`>= 1.0 rad` with `>= 5.0 rad/s` opposing, `>= 1.25 rad` with `>= 2.5 rad/s` opposing, or yaw spin `>= 6.0 rad/s` against drive).
+- **Not covered:** a drone clamped flat at exact `0°` with zero stick input and all four propellers pushing down (physically indistinguishable from calm hover without an altitude or RPM check).
+
 ## Independent bench at 1 kHz
 
 Axes forward, left, up. The first step fixes the drone, the band and the

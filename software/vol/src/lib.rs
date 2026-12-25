@@ -19,6 +19,7 @@ pub mod gyro;
 pub mod notch;
 mod observer;
 pub mod rate;
+pub mod safety;
 
 use notch::RpmNotch;
 use rate::RateController;

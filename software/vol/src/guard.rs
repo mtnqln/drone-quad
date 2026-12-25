@@ -82,6 +82,11 @@ impl Guard {
         self.mode == Mode::Idle
     }
 
+    /// Cut motors immediately and latch `Mode::Stop` until switch-off then switch-on.
+    pub(crate) fn trip(&mut self) -> Decision {
+        self.keep_gyro(Mode::Stop)
+    }
+
     fn inactive(&mut self, mode: Mode) -> Decision {
         *self = Self {
             mode,

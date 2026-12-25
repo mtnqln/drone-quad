@@ -5,6 +5,7 @@ use crate::{
     guard::{Guard, Input, Mode, Request},
     gyro::GyroFilter,
     observer::Observer,
+    safety::{CutReason, Safety},
     Acquisition,
 };
 /// Largest estimated roll and pitch to start the motors, in rad. Assumption.
@@ -67,6 +68,7 @@ pub struct Vol<const F: u32> {
     panne: bool,
     late_idle: Option<Restart>,
     battery: Battery,
+    safety: Safety,
 }
 
 #[cold]
@@ -112,6 +114,7 @@ impl<const F: u32> Vol<F> {
             panne: false,
             late_idle: None,
             battery: Battery::disabled(),
+            safety: Safety::default(),
         })
     }
     pub fn set_battery(&mut self, limits: BatteryLimits) -> Option<()> {
@@ -119,6 +122,9 @@ impl<const F: u32> Vol<F> {
     }
     pub fn battery(&self) -> BatteryStatus {
         self.battery.status()
+    }
+    pub fn cut_reason(&self) -> Option<CutReason> {
+        self.safety.reason()
     }
     pub fn pas(&mut self, m: Mesures, radio: Option<Request>, aide: Option<Request>) -> Sortie {
         self.pas_battery(m, radio, aide, None)
@@ -283,12 +289,14 @@ impl<const F: u32> Vol<F> {
             self.radio_precedente = Some((r.age_us, r.axes));
         }
         let valide = input.valid_imu();
-        // Only a start looks at the tilt and resting battery: never cuts the motors in flight.
-        let level = !self.garde.idle()
+        // Only a start looks at the tilt, upright gravity and resting battery: never cuts by tilt alone in flight.
+        let was_idle = self.garde.idle();
+        let level = !was_idle
             || (!self.tilted
                 && small_tilt(self.attitude.angles())
+                && self.safety.can_arm(m.accel)
                 && self.battery.can_arm_with(voltage_v));
-        let d = self.garde.at(
+        let mut d = self.garde.at(
             input,
             radio,
             valide,
@@ -296,6 +304,9 @@ impl<const F: u32> Vol<F> {
             self.gaz_descente,
             [dt_us, periode as u32],
         );
+        if was_idle && d.request.is_some() {
+            self.safety.on_arm(m.accel, valide);
+        }
         let mut g = if valide { input.gyro } else { [0.; 3] };
         // Without usable RPM data, flight continues with only the fixed filter.
         let regime_suivi = self.bande.is_some()
@@ -303,6 +314,7 @@ impl<const F: u32> Vol<F> {
                 .capteurs
                 .filtrer::<F>(&mut g, m.temps_us, m.rpm, self.bande)
                 .is_ok();
+        let mut safety_window: Option<(u32, f32)> = None;
         if valide {
             g = self.filtre.filter::<F>(g)?;
             // After catch-up the remainder is below two periods (at most 5000 us).
@@ -333,6 +345,7 @@ impl<const F: u32> Vol<F> {
                 } else {
                     updated?;
                 }
+                safety_window = Some((self.fenetre_us, dt));
                 self.fenetre_us = 0;
                 self.somme = [0.; 3];
             }
@@ -349,8 +362,24 @@ impl<const F: u32> Vol<F> {
                 delayed_timing(dt_us, 1e6)
             };
             let throttle = self.battery.step(voltage_v, dt_us, dt, false, r.throttle);
-            self.pid
-                .control(r.axes, [angles[0], angles[1]], g, throttle, dt, hz)?
+            let out = self
+                .pid
+                .control(r.axes, [angles[0], angles[1]], g, throttle, dt, hz)?;
+            if let Some((w_us, w_dt)) = safety_window {
+                if self
+                    .safety
+                    .step(r.axes, angles, g, m.accel, out, throttle, w_us, w_dt)
+                    .is_some()
+                {
+                    d = self.garde.trip();
+                    self.pid.reset();
+                    [0.; 4]
+                } else {
+                    out
+                }
+            } else {
+                out
+            }
         } else {
             let dt = if dt_us == periode as u32 {
                 periode as f32 * 1e-6
@@ -359,6 +388,7 @@ impl<const F: u32> Vol<F> {
             };
             self.battery
                 .step(voltage_v, dt_us, dt, d.mode == Mode::Idle, 0.);
+            self.safety.idle(m.accel, valide, dt);
             self.pid.reset();
             [0.; 4]
         };

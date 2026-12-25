@@ -85,6 +85,21 @@ The kernel now gives control back to the pilot after 0.2 s, and `gusts 2000` has
 without a battery monitor, a climbing flight collapses and hits the ground at `-2.96` to `-3.15 m/s` (grand) and `-1.94` to `-2.56 m/s` (petit).
 With per-drone warning and gradual throttle limiting (`vol/src/battery.rs`), both drones warn first, land at `-0.51` to `-0.64 m/s` with `< 4.2°` tilt, can still hold hover while limited, ignore short full-throttle sag, and refuse arming when weak at rest.
 
+**Wild takeoff and crash simulation (`src/faults.rs`, `tests/wild_takeoff.rs`).** Uses an 8-corner compliant ground/wall contact model (assumption) so impacts stay within the ±16 g IMU range and test `vol/src/safety.rs` directly rather than sensor saturation. All faults cut (`Mode::Arret`) and require switch off then on to restart (400 and 8000 Hz, both drones):
+
+| Simulated fault | Grand: cut time / tilt at cut | Petit: cut time / tilt at cut |
+|---|---|---|
+| Swapped motor (all 6 pairs) | 237–530 ms / 14.5–25.7° | 132–303 ms / 16.8–38.1° |
+| Wrong prop / reversed or missing motor | 187–195 ms / 18.2–20.9° | 92–127 ms / 13.3–16.1° |
+| All 4 yaw reversed (3 % imbalance) | 1595–1735 ms / 0.4° | 473–487 ms / 0.5° |
+| Board turned ±90° / 180° | 215–552 ms / 12.6–24.0° | 125–222 ms / 18.6–37.1° |
+| Blocked arm / pinned tilted (`14.3°`) | 163–645 ms / 13.5–14.1° | 113–662 ms / 13.7–14.3° |
+| Upside down on ground (known / unaware) | refused / 120–122 ms | refused / 123–125 ms |
+| Wall / ground / mid-air impact crash | 12–23 ms after impact / 2–35° | 10–23 ms after impact / 2–36° |
+| Mid-air prop loss (at 2 s) | 582–583 ms / 79° | 500–507 ms / 80° |
+
+False-cut campaigns (both drones, 400 and 8000 Hz, simulation only): **0 false cuts** across `campagne 2000` (8 000 flights), `gusts 2000` (8 000 flights), and `stress_campaign_zero_false_cuts` (2 000 random hard-landing and fast-manoeuvre flights in gusts with battery sag and motor curve).
+
 Weak point not locked by a test: no rest, half the expected drag, gusts and long held sticks. With a bias of 0.01 rad/s
 the error reaches 15° (grand) and 12° (petit).
 
