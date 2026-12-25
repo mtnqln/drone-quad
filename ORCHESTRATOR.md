@@ -18,7 +18,7 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **agy, Claude models** | important reviews | separate quota from Gemini: `--model claude-opus-5-5-high`. One full audit took 40 % of the 5 h and 20 % of the week |
 | **Claude Code** | orchestration, CAD, final review | the orchestrator also uses this quota |
 | **DeepSeek V4.1 Flash** (`opencode`) | whole issues: tests, tools, guides, code outside the flight path | free for now: **always keep it busy**, 3 or 4 tasks at the same time. Its work is always checked |
-| **Mistral 5 Nano** (`vibe`) | tiny tasks that need no project file | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
+| **Mistral 5 Flash** (`vibe`) | tiny tasks that need no project file | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
 
 ## Keep the issues up to date
 The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list, see [`AGENTS.md`](AGENTS.md). codex has no network: claim, update and close its issues for it. After each merge, unblock the issues that were waiting for it.
@@ -35,7 +35,7 @@ The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). E
 1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
 2. **Claim** each one, lock its folders, create its worktree and its branch.
 3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
-   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Nano: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step if you can, never push or merge. Too big or blocked? Stop and say how to split it. Final answer: what is done, checks run with results, doubts, 15 lines at most.
+   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step if you can, never push or merge. Too big or blocked? Stop and say how to split it. Final answer: what is done, checks run with results, doubts, 15 lines at most.
 4. **Review and test** the result, then open the pull request with `Closes #N` and merge it after CI.
 5. **Unblock** what was waiting: replace `blocked` with `ready` when every blocker is closed. Update the roadmap, then take the next issue.
 
@@ -86,7 +86,7 @@ deepseek() {  # run it from the worktree: deepseek "$(cat brief.txt)"
   timeout ${LIMIT:-300} opencode run --standalone --auto -m opencode/deepseek-v4.1-flash-free "$1"
 }
 mistral() {  # empty folder, then brief: mistral build/orchestration/tiny "$(cat brief.txt)"
-  mkdir -p "$1" && git init -q "$1" && vibe --workdir "$1" --trust --smart-approve --model mistral-5-0-nano \
+  mkdir -p "$1" && git init -q "$1" && vibe --workdir "$1" --trust --approval-policy smart-approve --model mistral-5-0-flash \
     --time-limit 120 --max-turns 15 -p "$2"
 }
 ```
