@@ -1,0 +1,10 @@
+name: T-Motor AIR2216II KV920
+drone: grand-drone
+family: 22xx
+order: 2
+diameter: 27.7
+pattern: [16, 19]
+mass: 64
+bench: [16, 0.70, 814, T1045]
+full: [16, 1332]
+source: "https://store.tmotor.com/goods.php?id=1220 (page, table and drawing)"

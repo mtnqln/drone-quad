@@ -1,0 +1,10 @@
+name: iFlight XING2 2506 1850 KV
+drone: petit-drone
+family: 25xx
+order: 1
+diameter: 31.7
+pattern: [16, 16]
+mass: 43.6
+bench: [25.44, 0.50, 694, Nazgul 5140]
+full: [25.01, 1993]
+source: "https://shop.iflight.com/XING2-2506-FPV-Long-Range-Motor-Black-Pro1748 (page and test report)"

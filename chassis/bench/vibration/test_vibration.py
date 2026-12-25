@@ -89,12 +89,17 @@ def main():
         print('   modes Hz: '+', '.join(f'{x:.1f}' for x in hz),flush=True)
         R.write(dict(name=f'modes, {name}',ok=None,detail=f'f1={f1:.1f} Hz (PLA+ {lo:.1f}-{hi:.1f} Hz), all: {", ".join(f"{x:.1f}" for x in hz[:6])}; in hover: {over}',limit=None))
 
-    # Extra motors of the same family in chassis/motors.yaml (reuses the factored matrices)
+    # Extra motors of the same family in chassis/motors/ (reuses the factored matrices)
     if M.has_motors:
         fam=mot.family(R.drone,R.version or None); max_bat=R.limit('mass.max_battery_mass')
         active=mot.motor(R.drone,spec); motor_rows=[]
         for m in fam['motors']:
-            info=mot.motor(R.drone,spec,m); g4=4*info['mass'][0]
+            info=mot.motor(R.drone,spec,m)
+            if info['mass'] is None:
+                motor_rows.append(f'{m["name"]} (mass not verified): not computed')
+                print(f'motor {motor_rows[-1]}',flush=True)
+                continue
+            g4=4*info['mass'][0]
             if abs(g4-M.motor_mass)<1e-6:
                 hz,tot,lo,hi,sep_nom,sep,cov=results[f'without modules, {max_bat:g} g battery']
             else:

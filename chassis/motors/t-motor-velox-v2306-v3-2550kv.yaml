@@ -1,0 +1,8 @@
+name: T-Motor Velox V2306 V3 2550 KV
+drone: petit-drone
+family: 22xx
+order: 2
+diameter: 27.9
+pattern: [16, 16]
+mass: 32.6
+source: "electronique/releves/2026-12-24-velox-v2306-v3.md, diameter not verified"

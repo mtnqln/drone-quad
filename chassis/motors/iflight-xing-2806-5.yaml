@@ -1,0 +1,8 @@
+name: iFlight XING 2806.5
+drone: grand-drone
+family: 28xx
+order: 3
+diameter: 35.06
+pattern: [19, 19]
+mass: 54.3
+source: "https://shop.iflight.com/xing-x2806-5-fpv-nextgen-motor-pro1001"

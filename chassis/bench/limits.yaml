@@ -354,7 +354,7 @@ limits:
     unit: mm
     status: calcule
     source:
-      - file: chassis/motors.yaml
+      - file: chassis/motors/mounts.yaml
         section: "patterns"
       - file: partage/interfaces/chassis.yaml
         section: specs.moteur.entraxes_fixation
@@ -370,7 +370,7 @@ limits:
     unit: mm
     status: calcule
     source:
-      - file: chassis/motors.yaml
+      - file: chassis/motors/mounts.yaml
         section: "pad, motors"
       - file: partage/interfaces/chassis.yaml
         section: specs.moteur.diametre_max
@@ -399,7 +399,7 @@ limits:
     unit: "N·m"
     status: calcule
     source:
-      - file: chassis/motors.yaml
+      - file: chassis/motors/mounts.yaml
         section: "torque"
       - file: chassis/grand-drone/README.md
         section: Hardware

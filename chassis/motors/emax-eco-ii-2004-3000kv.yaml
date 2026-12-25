@@ -1,0 +1,10 @@
+name: EMAX ECO II 2004 3000 KV
+drone: petit-drone
+family: 20xx
+order: 1
+diameter: 24.7
+pattern: [12, 12]
+mass: 18
+bench: [16, 0.70, 764, Gemfan SL5125]
+full: [16, 1170]
+source: "https://www.rotorama.com/assets/docs/8d174e681997ba83d9a4f01c556df0d1/46711-1/emax-eco-ii-2004-3000kv-manual-en.pdf (maker data and drawing), mass with wires: https://www.racedayquads.com/products/emax-eco-ii-2004-3000kv-motor"

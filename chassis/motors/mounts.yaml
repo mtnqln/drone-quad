@@ -1,0 +1,76 @@
+# Generic printed motor mounts: one printable version per motor family.
+# Only source of the mount dimensions used by frame.py, module tests and adapters.
+# Real motors live in one YAML file each in this folder. Loader: ../commun/motors.py   Command: ../motors.sh
+# Millimetres and N.m. The first family of a drone is the published one; its numbers must not change.
+#
+#   patterns  accepted hole patterns [a, b]: distance between two opposite screws, on the two axes. First one is the reference
+#   screw, hole, head, bore    screw, drilled hole, screw head and counterbore diameters
+#   pad       diameter of the motor seat     shaft  centre hole     seat  plastic under the screw head
+#   prop      height of the propeller seat above the motor seat: the lowest one of the family
+#   lengths   screws [with guard, without] for the small drone, [length] for the large one
+#   torque    maximum, N.m
+# Small drone: the version changes the body and the guards, there is no bolted adapter plate between motor and arm. A plate would
+# add 8 screws that can loosen, lift the propeller out of its guard, and need its own strength proof. The price: another motor
+# size means printing the body again (11 h 30).
+grand-drone:
+  22xx:
+    patterns: [[16, 19]]
+    screw: 3
+    hole: 3.5
+    head: 5.5
+    bore: 7.2
+    pad: 36
+    shaft: 8.9
+    seat: 4.6
+    prop: 28
+    lengths: [8]
+    torque: 0.12
+  28xx:       # 4 M3 holes on a 19 mm circle, in a 3 mm flange. seat 5: the M3x8 screw enters 3 mm
+    patterns: [[19, 19]]
+    screw: 3
+    hole: 3.5
+    head: 5.5
+    bore: 7.2
+    pad: 36
+    shaft: 8.9
+    seat: 5.0
+    prop: 20
+    lengths: [8]
+    torque: 0.12
+petit-drone:
+  22xx:
+    patterns: [[16, 19], [16, 16]]
+    screw: 3
+    hole: 3.5
+    head: 5.5
+    bore: 7.2
+    pad: 29
+    shaft: 8.9
+    seat: 4.0
+    prop: 16.7
+    lengths: [10, 8]
+    torque: 0.12
+  25xx:       # 4 M3 holes on a 16 mm circle, in a 2.5 mm flange, M3x8 screws
+    patterns: [[16, 19], [16, 16]]
+    screw: 3
+    hole: 3.5
+    head: 5.5
+    bore: 7.2
+    pad: 32
+    shaft: 8.9
+    seat: 4.4
+    prop: 19.6
+    lengths: [10, 8]
+    torque: 0.12
+  20xx:       # 4 M2 holes on a 12 mm circle. torque: same pressure under the smaller head as M3 at 0.12 N.m
+    patterns: [[12, 12]]
+    screw: 2
+    hole: 2.4
+    head: 3.8
+    bore: 4.6
+    pad: 29
+    shaft: 6.0
+    seat: 4.4
+    prop: 14.7
+    lengths: [10, 8]
+    torque: 0.05

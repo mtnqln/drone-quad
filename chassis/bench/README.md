@@ -40,7 +40,7 @@ Drone position: z up, +X to the front, millimetres and grams.
 Set `Design.camera_z_min` to the lowest Z of the camera and cradle across all supported tilts. The fit test subtracts the lowest foot Z in `structure["feet"]`. A frame without a camera yet leaves it out: the limit is then not judged, and the module holes are where the camera platform will screw. An adapter can instead declare and report `clearance.camera_ground` in its own tilt test. Without either result the bench rejects the design.
 
 ## Motor versions
-One family of [`motors.yaml`](../motors.yaml) = one version = one short adapter, for example [`adapter_25xx.py`](../petit-drone/adapter_25xx.py). `../motors.sh` tests them all.
+One family of [`motors/mounts.yaml`](../motors/mounts.yaml) = one version = one short adapter, for example [`adapter_25xx.py`](../petit-drone/adapter_25xx.py). `../motors.sh` tests them all.
 
 A version prints another mount, so three limits may have their own value in `limits.yaml`, under `versions: {drone/version: value}`: motor holes, motor diameter and motor screw torque (never higher than the torque of the drone). All other limits stay those of the drone. The bench checks that the largest motor allowed fits, that the chosen motor (`Design.motor`) is allowed, and that its screws and their heads pass.
 
@@ -104,7 +104,7 @@ Safety factors (rounded down to 2 decimals, confirmed by independent calculation
 - **Printed mass found by the model:** 371 g and 172 g, published 375 g and 171 g.
 
 ## Vibration
-[`vibration/test_vibration.py`](vibration/test_vibration.py) computes the lowest 12 natural frequencies (free in the air) without modules and with the maximum centre and front modules, plus the extra motors of the active family in [`motors.yaml`](../motors.yaml). `--size 6` changes the mesh, `--solid` removes the infill, `--modes 12` sets the mode count.
+[`vibration/test_vibration.py`](vibration/test_vibration.py) computes the lowest 12 natural frequencies (free in the air) without modules and with the maximum centre and front modules, plus the extra motors of the active family in [`motors/`](../motors/). `--size 6` changes the mesh, `--solid` removes the infill, `--modes 12` sets the mode count.
 
 **Solver:** [`vibration/modal.py`](vibration/modal.py) reuses the gmsh/scikit-fem mesh, infill and patches of `strength/`. Each unique solid is factored once as `K + s M` (consistent mass, 10 Hz negative shift) with CHOLMOD; screw joints and carried point masses are solved by exact Schur complement inside shift-invert `scipy.sparse.linalg.eigsh`. Each load case updates only the small interface matrix.
 

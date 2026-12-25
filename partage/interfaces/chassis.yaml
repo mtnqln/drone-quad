@@ -18,7 +18,7 @@ specs:
     diametre_trou_central: {valeur: 8.9, unite: mm, statut: calcule, source: "frame.py arm()"}
     diametre_max: {valeur: 36, unite: mm, statut: calcule, source: "frame.py pad_r=18"}
     poussee_max_verifiee: {valeur: 12, unite: N, statut: calcule, source: "chassis/grand-drone/VERIFICATION.md", note: "per motor, safety factor 9"}
-    versions_support: {valeur: [22xx, 28xx], unite: "-", statut: calcule, source: "chassis/motors.yaml", note: "one printed arm per motor family. 22xx is the published version, described here. 28xx: 4 M3 holes on 19 mm, 36 mm at most. 3S only: strength calculated at 12 N per motor, see chassis/bench/README.md"}
+    versions_support: {valeur: [22xx, 28xx], unite: "-", statut: calcule, source: "chassis/motors/mounts.yaml", note: "one printed arm per motor family. 22xx is the published version, described here. 28xx: 4 M3 holes on 19 mm, 36 mm at most. 3S only: strength calculated at 12 N per motor, see chassis/bench/README.md"}
     temperature_max_embase: {valeur: 50, unite: "°C", statut: hypothese, source: "ramollissement PLA+ vers 55-60 °C"}
   helice:
     diametre_max: {valeur: 254, unite: mm, statut: calcule, source: "chassis/grand-drone/VERIFICATION.md", note: "10 inches; 57 mm between adjacent discs"}

@@ -5,7 +5,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'commun'))
 import motors
 P=dict(R=130.0,r0=43.0,arm_h=14.0,root_x=62.0,plate_t=4.0,hw_root=10.0,hw_tip=8.0,pad_r=14.5,pad_t=6.0,seat_t=4.0,
  foot_h=50.0,foot_x=101.0,rail_h=6.0,bay_w=38.0,bat_h=30.0,prop_r=63.5)
-M=motors.mount('petit-drone'); P.update(pad_r=M['pad']/2,seat_t=M['seat'])      # motor version, see ../../motors.yaml
+M=motors.mount('petit-drone'); P.update(pad_r=M['pad']/2,seat_t=M['seat'])      # motor version, see ../../motors/mounts.yaml
 s2=math.sqrt(2)
 ETAGE=[(sx*35.0,sy*35.0) for sx in(-1,1) for sy in(-1,1)]     # same 70x70 square as the large drone
 BORD=[(sx*64.0,sy*20.0) for sx in(-1,1) for sy in(-1,1)]      # front and rear modules: 40 mm pair
