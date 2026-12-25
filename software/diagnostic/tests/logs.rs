@@ -310,7 +310,7 @@ fn sliding_or_short_vibration_is_found() {
 fn fast_stick_moves_give_no_alarm() {
     let mut rate = 0.0;
     let log = build_log(200, 30.0, |i, t| {
-        let target = if (t / 0.4) as usize % 2 == 0 {
+        let target = if ((t / 0.4) as usize).is_multiple_of(2) {
             4.0
         } else {
             -4.0

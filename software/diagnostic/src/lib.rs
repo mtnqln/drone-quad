@@ -177,7 +177,7 @@ fn analyze_flight(raw: &RawFlight) -> FlightReport {
         return out;
     }
     let dt_us = median(&mut diffs);
-    if !(dt_us > 0.0) {
+    if dt_us <= 0.0 {
         out.not_enough = Some("not enough data: timestamps do not advance".into());
         return out;
     }
