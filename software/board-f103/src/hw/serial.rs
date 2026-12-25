@@ -4,9 +4,7 @@
 //! so that `PA3` idles HIGH (~3.3 V) between frames.
 
 use super::*;
-use board_f103::{
-    pins::SBUS_RX, Ring, RxByte, USART2_SBUS_BRR, USART2_SBUS_CR1, USART2_SBUS_CR2,
-};
+use board_f103::{pins::SBUS_RX, Ring, RxByte, USART2_SBUS_BRR, USART2_SBUS_CR1, USART2_SBUS_CR2};
 use core::cell::RefCell;
 
 static RX: Mutex<RefCell<Ring>> = Mutex::new(RefCell::new(Ring::new()));

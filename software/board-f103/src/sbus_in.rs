@@ -8,6 +8,7 @@
 //!   collector pull-up to 3.3 V, OR
 //! - a 3.3 V Schmitt-trigger inverter gate (e.g. 74LVC1G04 / 74HC14 powered from 3.3 V), OR
 //! - a ready-made S-BUS inverter cable.
+//!
 //! Before powering the receiver on the board, confirm with a multimeter/scope that `PA3` idles
 //! HIGH (~3.3 V) between frames. Without inversion no frame decodes and the board stays disarmed.
 

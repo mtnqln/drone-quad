@@ -262,7 +262,14 @@ impl I2c1Bus {
         Ok(())
     }
 
-    fn run(&mut self, addr: u8, reg: u8, val: u8, is_read: bool, len: usize) -> Result<(), BusError> {
+    fn run(
+        &mut self,
+        addr: u8,
+        reg: u8,
+        val: u8,
+        is_read: bool,
+        len: usize,
+    ) -> Result<(), BusError> {
         if is_read && (len == 0 || len > MAX_LEN) {
             return Err(BusError::Nack);
         }

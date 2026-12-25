@@ -171,7 +171,7 @@ pub fn init() -> Option<()> {
     TIM2.write(0x10, 0); // clear UIF caused by UG
     TIM2.write(0x0c, 1); // UIE
     TIM2.write(0x00, 1); // CEN
-    // SAFETY: TIM2 ISR only touches TIM2.SR and critical-section-guarded TIMER_HIGH.
+                         // SAFETY: TIM2 ISR only touches TIM2.SR and critical-section-guarded TIMER_HIGH.
     unsafe { cortex_m::peripheral::NVIC::unmask(Irq::Tim2) };
 
     i2c::init();

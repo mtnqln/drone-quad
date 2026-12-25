@@ -156,7 +156,10 @@ fn clock_and_peripheral_register_math() {
 
     // USART2 S-BUS: 36 MHz / 100000 = 360 exact; 8E2 (M=1, PCE=1, PS=0, STOP=2).
     assert_eq!(USART2_SBUS_BRR, 360);
-    assert_eq!(USART2_SBUS_CR1 & (1 << 12 | 1 << 10 | 1 << 9), 1 << 12 | 1 << 10);
+    assert_eq!(
+        USART2_SBUS_CR1 & (1 << 12 | 1 << 10 | 1 << 9),
+        1 << 12 | 1 << 10
+    );
     assert_eq!(USART2_SBUS_CR2 >> 12 & 3, 2);
 
     // I2C1 Fast Mode 400 kHz: FREQ=36, F/S=1, CCR=30 (exact 400 kHz), TRISE=11.
@@ -238,7 +241,7 @@ fn sbus_input_decodes_integer_commands_and_handles_failsafe_and_timeout() {
     let mut ch = [1500; 14];
     ch[2] = 1500; // 50% throttle
     ch[4] = 1800; // arm on
-    // First frame sets baseline (jump guard needs 2 agreeing frames).
+                  // First frame sets baseline (jump guard needs 2 agreeing frames).
     send(ch, 0, &mut sbus, &mut now);
     assert_eq!(sbus.command(now), None);
 
@@ -246,7 +249,10 @@ fn sbus_input_decodes_integer_commands_and_handles_failsafe_and_timeout() {
     send(ch, 0, &mut sbus, &mut now);
     assert_eq!(sbus.link(), LinkState::Good);
     let c = sbus.command(now).unwrap();
-    assert_eq!((c.roll, c.pitch, c.yaw, c.throttle, c.arm), (0, 0, 0, 500, true));
+    assert_eq!(
+        (c.roll, c.pitch, c.yaw, c.throttle, c.arm),
+        (0, 0, 0, 500, true)
+    );
 
     // Timeout after MAX_AGE_US clears command.
     assert!(sbus.command(now + MAX_AGE_US + 1).is_none());
@@ -268,7 +274,8 @@ fn sbus_input_decodes_integer_commands_and_handles_failsafe_and_timeout() {
 
 #[test]
 fn fake_kernel_always_keeps_motors_at_zero() {
-    let mut sup = Supervisor::<FakeKernel>::new(Supervisor::<FakeKernel>::default_settings()).unwrap();
+    let mut sup =
+        Supervisor::<FakeKernel>::new(Supervisor::<FakeKernel>::default_settings()).unwrap();
     let mut bus = FakeI2cMpu::new(Chip::Mpu6050);
     let stop = Timing::new(TIM3_CLOCK_HZ).unwrap().stop();
     let mut t = 0u64;
@@ -290,7 +297,8 @@ fn fake_kernel_always_keeps_motors_at_zero() {
 
 #[test]
 fn fault_overrun_and_invalid_kernel_output_stop_motors_and_watchdog() {
-    let mut sup = Supervisor::<EchoKernel>::new(Supervisor::<EchoKernel>::default_settings()).unwrap();
+    let mut sup =
+        Supervisor::<EchoKernel>::new(Supervisor::<EchoKernel>::default_settings()).unwrap();
     let mut bus = FakeI2cMpu::new(Chip::Mpu6500);
     let stop = sup.timing().stop();
     let mut t = 0u64;
@@ -369,7 +377,8 @@ fn fault_overrun_and_invalid_kernel_output_stop_motors_and_watchdog() {
             }
         }
     }
-    let mut bad_sup = Supervisor::<BadKernel>::new(Supervisor::<BadKernel>::default_settings()).unwrap();
+    let mut bad_sup =
+        Supervisor::<BadKernel>::new(Supervisor::<BadKernel>::default_settings()).unwrap();
     let mut bus2 = FakeI2cMpu::new(Chip::Mpu6050);
     let mut t2 = 0;
     for _ in 0..250 {

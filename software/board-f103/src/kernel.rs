@@ -55,7 +55,8 @@ impl Sample {
     }
 
     pub const fn is_valid(&self) -> bool {
-        self.flags & FLAG_FAULT == 0 && (self.flags & (FLAG_GYRO_OK | FLAG_ACCEL_OK)) == (FLAG_GYRO_OK | FLAG_ACCEL_OK)
+        self.flags & FLAG_FAULT == 0
+            && (self.flags & (FLAG_GYRO_OK | FLAG_ACCEL_OK)) == (FLAG_GYRO_OK | FLAG_ACCEL_OK)
     }
 }
 

@@ -256,9 +256,7 @@ impl<K: Kernel> Supervisor<K> {
         }
 
         let effective = if fault { Output::STOPPED } else { out };
-        let pulses = self
-            .timing
-            .pulses(effective.motors, effective.armed, fault);
+        let pulses = self.timing.pulses(effective.motors, effective.armed, fault);
         let compares = pulses.map(|p| self.timing.pwm2_compare(p));
 
         // Feed watchdog during normal startup (`Fault::Starting`) or healthy flight ticks.

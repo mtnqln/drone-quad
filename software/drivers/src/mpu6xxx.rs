@@ -3,6 +3,7 @@
 //! Sources:
 //! - InvenSense MPU-6000 / MPU-6050 Register Map (RM-MPU-6000A-00 rev 4.2) and Product Spec (rev 3.4).
 //! - InvenSense MPU-6500 Register Map (RM-MPU-6500A-00 rev 2.1) and Product Spec (rev 1.1).
+//!
 //! No floating-point math so targets without an FPU link no soft-float routines.
 use crate::icm42688::Rotation;
 

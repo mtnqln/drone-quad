@@ -180,7 +180,10 @@ fn starts_both_mpu6050_and_mpu6500_at_supported_rates() {
                 (0x01, div, 0x01, 0x18, 0x18, 0x01)
             );
             // ACCEL_CONFIG2 (0x1D) is only written for MPU-6500.
-            assert_eq!(f.regs[0x1d], if chip == Chip::Mpu6500 { 0x01 } else { 0x00 });
+            assert_eq!(
+                f.regs[0x1d],
+                if chip == Chip::Mpu6500 { 0x01 } else { 0x00 }
+            );
             assert_eq!(s.accel, [10, -20, 2048]);
             assert_eq!(s.date_us, t - u64::from(1_000_000 / hz));
         }
@@ -398,5 +401,8 @@ fn mpu6500_accel_config2_verify_is_checked() {
     let cfg = Config::new(1000, ADDR_LOW, Rotation::IDENTITY).unwrap();
     let (mut d, mut f, mut t) = (Mpu6xxx::new(cfg), FakeMpu::new(Chip::Mpu6500, ADDR_LOW), 0);
     f.stuck_reg = Some(0x1d);
-    assert_eq!(start(&mut d, &mut f, 1000, &mut t), Err(Fault::Config(0x1d)));
+    assert_eq!(
+        start(&mut d, &mut f, 1000, &mut t),
+        Err(Fault::Config(0x1d))
+    );
 }
