@@ -48,11 +48,11 @@ The user accepted all of them on 25 December 2026 ([#90](https://github.com/mtnq
 |---|---|---|---|---|---|
 | 1 | Stop a wild takeoff | Cut the motors when the drone turns against the command, tested with a wrong motor, propeller or board angle | `software/vol/`, `software/simu/` | #87, #67 | strong |
 | 2 | Keep balance when a motor reaches its limit | Share the thrust to keep tilt control, instead of limiting each motor alone as today | `software/vol/`, `software/simu/` | #87, #67 | strong |
-| 3 | Check the tilt at each arming and say why it is refused | Refuse on a slope, and give each refusal one code, one sentence and one action for #92 | `software/drivers/`, `software/firmware/` | #66, #61, #106 | medium |
-| 4 | Correct the motor curve | Turn the requested thrust into the right ESC command, with a measured curve per drone | `software/drivers/`, `software/firmware/` | #76, #28 | strong |
+| 3 | Check the tilt at each arming and say why it is refused | Refuse on a slope, and give each refusal one code, one sentence and one action for #92 | `software/drivers/`, `software/boards/geprc-f405/` | #66, #61, #106 | medium |
+| 4 | Correct the motor curve | Turn the requested thrust into the right ESC command, with a measured curve per drone | `software/drivers/`, `software/boards/geprc-f405/` | #76, #28 | strong |
 | 5 | Softer descent after a radio loss | Lower the impact speed and avoid a cut in the air, from several heights | `software/vol/`, `software/simu/` | #64, proposal 4 | strong |
 | 6 | Stop the motors after a crash | Detect an impact or a blocked drone without stopping a normal flight or landing | `software/vol/`, `software/simu/` | #61, proposal 1 | strong |
 | 7 | Find vibration problems in a flight log | Say in plain words which motor or frequency vibrates, and what to check | new `software/diagnostic/` | #62, #63 | medium |
 | 8 | Three stick feels | Offer calm, normal and lively instead of curve numbers | `software/drivers/`, `software/settings/` | #91 | medium |
 | 9 | Read CRSF receivers | Support a second radio family, prove how it reports a lost link, test with random data | `software/drivers/` | user picks a receiver | medium |
-| 10 | Second flight board | Separate board facts from common code and build for one more board | `software/firmware/` | #28, user picks a board | strong |
+| 10 | Second flight board | Separate board facts from common code and build for one more board | `software/boards/geprc-f405/` | #28, user picks a board | strong |

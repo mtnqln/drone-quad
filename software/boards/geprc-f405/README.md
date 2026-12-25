@@ -74,8 +74,8 @@ Reload 32 would leave only 128 clocks after that allowance. Combined delays or p
 faults may still reset earlier than a software stop. Battery telemetry runs separately, one conversion per
 slot without waiting. Its absence does not affect control health.
 
-First time only, with a network, from `software/firmware/`: `rustup target add thumbv7em-none-eabihf`, then
-`CARGO_HOME=../build/cargo cargo fetch --locked`.
+First time only, with a network, from `software/boards/geprc-f405/`: `rustup target add thumbv7em-none-eabihf`, then
+`CARGO_HOME=../../build/cargo cargo fetch --locked`.
 
 PC tests cover timing math, rollover, load, queue loss, resource conflicts, DMA rows and flags,
 tilt, arming and late ticks. PC time cannot predict chip time.
@@ -97,7 +97,7 @@ last used sector until a whole sector is blank. Even one non-FF byte
 reserves a page. Append after the highest page found, check blank again,
 check write enable and read back before releasing the page.
 Full means stop. No automatic erase. A power cut can lose RAM records
-and leave a torn page. The [existing reader](../log/README.md) checks CRC.
+and leave a torn page. The [existing reader](../../log/README.md) checks CRC.
 Found: empty, partly full and full memory, a torn last page, damaged or blank
 pages in the middle, and old flights left after an interrupted erase.
 Can be missed: a used page after a whole blank sector, when no later sector
@@ -118,7 +118,7 @@ At 200 Hz six records fill one page in 30 ms. Blank check, program and
 readback take 27 chunks plus write enable, status and busy polls.
 With 12 extra busy replies (3 ms at full service, assumed), the fake DMA
 test needs under 120 calls, allowing service every other slot.
-The [vibration log](../log/README.md) adds up to ten pages over 190 ms
+The [vibration log](../../log/README.md) adds up to ten pages over 190 ms
 every two seconds while armed. It takes a fresh gyro sample every 500 µs
 between regular records. On motor images it uses receive slots after
 telemetry decoding. Each page starts with four speeds in output order.
@@ -145,7 +145,7 @@ No hardware timing or flash behavior has been verified.
 
 ## Settings
 
-The [settings crate](../settings/README.md) gives the radio channels, tilt and yaw limits, sensor position and motor outputs,
+The [settings crate](../../settings/README.md) gives the radio channels, tilt and yaw limits, sensor position and motor outputs,
 read once at power up. All images, motor test included, refuse arming until the settings are confirmed and saved.
 The `radio` setting also selects the serial port format, at power up only. Empty or damaged memory gives the defaults, and no arming. Each saved slot stores the drone tag (`grand-drone` or `petit-drone`), so settings saved by the other drone also refuse arming until checked and saved again. After a refusal, turn the switch off then on.
 
@@ -220,7 +220,7 @@ Missing (`65535`), frozen, or absurd (`< 5 V` or `> 14 V`, including `0 V` on US
 1. Confirm board revision, MCU, supply for five flash wait states, 8 MHz crystal and reset pulls. Disconnect ESCs.
 2. Human flashes the default image. Scope all four pads through reset and faults. Check 168 MHz, tick timing, DWT and watchdog (nominal 4.25 ms after startup).
 3. Confirm SPI3 identity, CW180 axis signs, rest rejection and raw ADC channels. Input impedance, sample time and scales are unknown.
-4. Check assumed non-inverted PA3 RX, 115200 baud (S-BUS: 100000 baud 8E2, [inverted before PA3](../drivers/RADIO.md#6-radiolink-at9-and-s-bus)), channel order, switch and [radio loss behavior](../drivers/README.md).
+4. Check assumed non-inverted PA3 RX, 115200 baud (S-BUS: 100000 baud 8E2, [inverted before PA3](../../drivers/RADIO.md#6-radiolink-at9-and-s-bus)), channel order, switch and [radio loss behavior](../../drivers/README.md).
 5. With ESCs still isolated, scope TIM1/TIM8 DShot300 and DMA2 routes, order, idle and shutdown. Check worst-case load and the assumed 65 µs frame budget.
 
 

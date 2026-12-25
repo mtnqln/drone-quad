@@ -10,7 +10,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 | Status | Possible now (multimeter + smoke stopper; ADC check via debugger) |
 | Danger | LiPo short, fire, hot wires, toxic smoke. Never work alone near a battery (`electronique/WIRING.md`). |
 | Steps | 1. Unpowered continuity: XT60 +/−, 5 V–GND, motor phases (no long beep). 2. Measure 3S battery alone. 3. Plug battery via smoke stopper/current limiter. 4. Measure 5 V pad; read raw battery `STATS`. |
-| Expected | 3S nominal `11.1 V` (`electronique.yaml`; full-charge *not verified*); 5 V pad `5 V`, `3 A` max (`electronique.yaml`); missing ADC reads `65535` (`software/firmware/README.md`). |
+| Expected | 3S nominal `11.1 V` (`electronique.yaml`; full-charge *not verified*); 5 V pad `5 V`, `3 A` max (`electronique.yaml`); missing ADC reads `65535` (`software/boards/geprc-f405/README.md`). |
 | Stop | Unplug battery at once on long beep, trip, heat, smell, or smoke. Fail on reversed polarity or wrong 5 V. |
 | Interface | `electronique.calcul.adc_tension`, `electronique.calcul.adc_courant`, `electronique.calcul.brochage` (both drones) |
 
@@ -20,7 +20,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 | Status | Possible now (USB + debugger; no battery) |
 | Danger | ESD or wrong wiring can damage the board (*not verified*). Keep battery unplugged. |
 | Steps | 1. Back up flash and load `firmware-DRONE` (`FLASHING.md`). 2. Check `168 MHz`, watchdog, and `STATS` via debugger. 3. Check `WHO_AM_I` and keep board level and still. 4. Tilt roll right, nose down, yaw left. |
-| Expected | `WHO_AM_I = 0x47` (`drivers/src/icm42688.rs`); `168 MHz`, watchdog `4.25 ms` nominal (`2.89–8 ms`, *not verified*); rest passes 800 samples (`z > 9 m/s²`, `|x|,|y| ≤ 2`, gyro `≤ 0.05 rad/s`, `firmware/src/lib.rs`); CW180 (*not verified*, `board.rs`); load = cycles/`21000` (`firmware/README.md`). |
+| Expected | `WHO_AM_I = 0x47` (`drivers/src/icm42688.rs`); `168 MHz`, watchdog `4.25 ms` nominal (`2.89–8 ms`, *not verified*); rest passes 800 samples (`z > 9 m/s²`, `|x|,|y| ≤ 2`, gyro `≤ 0.05 rad/s`, `boards/geprc-f405/src/lib.rs`); CW180 (*not verified*, `board.rs`); load = cycles/`21000` (`boards/geprc-f405/README.md`). |
 | Stop | Unplug USB on heat or smoke. Fail on wrong `WHO_AM_I`, reversed tilt sign, failed rest check, or watchdog reset. |
 | Interface | `software.vol.firmware` (large only today), `software.vol.frequence_boucle`, `software.vol.gyro_bias_max`, `software.vol.retard_max` |
 
@@ -58,9 +58,9 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 | Item | Detail |
 |---|---|
 | Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs saved `settings`, `STATS[9] == 0`) |
-| Danger | Spinning shafts, loose wires. Clamp frame to table; keep hands and eyes clear (`firmware/README.md`). |
+| Danger | Spinning shafts, loose wires. Clamp frame to table; keep hands and eyes clear (`boards/geprc-f405/README.md`). |
 | Steps | 1. Scope M1–M4 with ESC disconnected (low at reset, DShot300). 2. Flash `firmware-DRONE-motor-test`. 3. TX on, throttle down, CH5 off, wait 2 s, CH5 on. 4. Watch each motor turn 1 s after 2 s rest. |
-| Expected | `6 %` power (`firmware/src/motor_test.rs`, *not verified*); order: rear right, front right, rear left, front left; from above RR/FL CW, FR/RL CCW (`firmware/README.md`, *not verified*); stops on CH5 off, throttle up, `0.1 s` radio loss (`RADIO_AGE_US`, `arming.rs`), sensor fail, or `12 s`. |
+| Expected | `6 %` power (`boards/geprc-f405/src/motor_test.rs`, *not verified*); order: rear right, front right, rear left, front left; from above RR/FL CW, FR/RL CCW (`boards/geprc-f405/README.md`, *not verified*); stops on CH5 off, throttle up, `0.1 s` radio loss (`RADIO_AGE_US`, `arming.rs`), sensor fail, or `12 s`. |
 | Stop | Flip CH5 off, raise throttle, or unplug battery. Fail if wrong order/direction, >1 spins, or stop fails. |
 | Interface | `electronique.calcul.sorties_moteurs`, `electronique.esc.protocole` |
 
@@ -70,7 +70,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 | Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs saved `settings`, `STATS[9] == 0`) |
 | Danger | Four spinning shafts, high current. A clamped drone cannot correct its tilt, so the motors can speed up alone. Clamp frame level; start with smoke stopper (`electronique/WIRING.md`). |
 | Steps | 1. Flash `firmware-DRONE-motors`. 2. Arm at zero throttle; observe idle. 3. Raise throttle slightly (`< 5 s`); test CH5 off. 4. Repeat, one hand on the battery plug, and switch **off** TX. |
-| Expected | Armed zero throttle sends DShot `48` (slow spin allowed, `drivers/src/dshot.rs`); `4 kHz` cadence (`250 µs`), `65 µs` cutoff, `2625 µs` max gap (`firmware/README.md`, *not verified*); `14` poles (*not verified*, `board.rs`); CH5 off cuts at once. **TX off does not cut at once:** after `0.5 s` the motors go to the descent throttle (`gaz_descente`: about `26 %` large, `20 %` small), then stop after `3 s` (`software.yaml`, `vol/README.md`). |
+| Expected | Armed zero throttle sends DShot `48` (slow spin allowed, `drivers/src/dshot.rs`); `4 kHz` cadence (`250 µs`), `65 µs` cutoff, `2625 µs` max gap (`boards/geprc-f405/README.md`, *not verified*); `14` poles (*not verified*, `board.rs`); CH5 off cuts at once. **TX off does not cut at once:** after `0.5 s` the motors go to the descent throttle (`gaz_descente`: about `26 %` large, `20 %` small), then stop after `3 s` (`software.yaml`, `vol/README.md`). |
 | Stop | Flip CH5 off or pull XT60 at once. Fail on desync, smoke, erratic spin, overrun, or watchdog reset. |
 | Interface | `electronique.esc.cadence_regime`, `electronique.esc.regime`, `software.vol.frequence_boucle` |
 
@@ -89,7 +89,7 @@ Values cover both drones: `partage/interfaces/` (large) and `partage/interfaces/
 |---|---|
 | Status | Possible once the settings are saved over USB ([steps](README.md#connect-over-usb-never-tested-on-a-board)) (needs armed `firmware-DRONE-motors`) |
 | Danger | Spinning shafts, loosening screws. Re-check all bolts and clamp frame before starting. |
-| Steps | 1. Wait `2.2 s` for SPI2 flash ready (`STATS[8] == 2`, `EF 40 18`, `firmware/README.md`). 2. Log at `200 Hz` during gentle sweep (`5–20 %`, *not verified*). 3. Disarm, dump log, run `python3 software/ia/read_log.py LOG.bin OUT.csv`. 4. Plot FFT vs frame modes: at `200 Hz` only what is under `100 Hz` can be read, and faster vibrations show up at a false frequency. |
+| Steps | 1. Wait `2.2 s` for SPI2 flash ready (`STATS[8] == 2`, `EF 40 18`, `boards/geprc-f405/README.md`). 2. Log at `200 Hz` during gentle sweep (`5–20 %`, *not verified*). 3. Disarm, dump log, run `python3 software/ia/read_log.py LOG.bin OUT.csv`. 4. Plot FFT vs frame modes: at `200 Hz` only what is under `100 Hz` can be read, and faster vibrations show up at a false frequency. |
 | Expected | Large 1st mode `68 Hz` (`63–77 Hz`, `chassis.yaml`), hover `66–80 Hz` (hypothese). Small 1st mode `45 Hz`, modes `45–226 Hz`, hover `180–220 Hz` (`petit-drone/chassis.yaml`). No clipping (`±2000 deg/s`, `±16 g`, `icm42688.rs`). |
 | Stop | Flip CH5 off or unplug battery on rattle, loose bolt, frame shake, or `STATS[8]` fault. |
 | Interface | `chassis.vibrations.premier_mode`, `software.vol.filtre_coupe_bande`, `software.vol.filtre_dynamique_regime` |

@@ -37,7 +37,7 @@ impl Flash for SimFlash {
 
     fn erase(&mut self, slot: usize) -> Option<()> {
         let data = self.slots.get_mut(slot)?;
-        // Mirrors firmware/src/sectors.rs: an erase attempt marks the flash used, so the board restarts.
+        // Mirrors boards/geprc-f405/src/sectors.rs: an erase attempt marks the flash used, so the board restarts.
         self.used = true;
         if self.fail_saves > 0 {
             if self.fail_saves != usize::MAX {
@@ -322,7 +322,7 @@ impl Board for SimBoard {
         }
         self.opened = true;
         self.simulate(None);
-        // Let Text bring the USB port up, as in firmware/src/main.rs.
+        // Let Text bring the USB port up, as in boards/geprc-f405/src/main.rs.
         self.text.step(
             false,
             true,
@@ -353,7 +353,7 @@ impl Board for SimBoard {
             ));
         }
         if self.armed {
-            // Mirrors firmware/src/serial.rs: arming disconnects USB and drops input.
+            // Mirrors boards/geprc-f405/src/serial.rs: arming disconnects USB and drops input.
             self.text.step(
                 true,
                 true,

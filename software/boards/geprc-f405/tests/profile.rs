@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 fn interface(relative: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../partage/interfaces")
+        .join("../../../partage/interfaces")
         .join(relative);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }

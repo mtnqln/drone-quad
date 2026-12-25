@@ -1,7 +1,7 @@
 # Settings
 
 The few settings of our own flight firmware ([decision 0006](../../partage/decisions/0006-own-flight-firmware.md)), their storage and their text commands.
-No standard library, no allocation, no `unsafe`. **Tested on a PC only.** The [firmware](../firmware/README.md#settings) uses it, without a text port yet.
+No standard library, no allocation, no `unsafe`. **Tested on a PC only.** The [firmware](../boards/geprc-f405/README.md#settings) uses it, without a text port yet.
 
 ## The 16 settings
 
@@ -57,7 +57,7 @@ Older version 1 settings are not converted: the defaults load and the board refu
 
 ## For the board code
 
-- The [firmware](../firmware/README.md#settings) refuses arming while `arming_allowed()` is an error, and restarts after a save.
+- The [firmware](../boards/geprc-f405/README.md#settings) refuses arming while `arming_allowed()` is an error, and restarts after a save.
 - It refuses `reversed` in `motor_directions`: it has no ESC command for that.
 - Drop a text line that is too long. Never cut it: `50` could become `5`.
 - No software check can see a wrong radio direction, motor output, motor direction or sensor position that is possible but false. Check them on the bench without propellers.

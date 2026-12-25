@@ -12,10 +12,10 @@ grand-drone = []
 petit-drone = []
 
 [dependencies]
-flight-log = { path = "../log" }
-controle = { path = "../vol" }
-drivers = { path = "../drivers" }
-settings = { path = "../settings" }
+flight-log = { path = "../../log" }
+controle = { path = "../../vol" }
+drivers = { path = "../../drivers" }
+settings = { path = "../../settings" }
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m = { version = "=0.7.10", features = ["critical-section-single-core"] }

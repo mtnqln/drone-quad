@@ -6,7 +6,7 @@ use drivers::{
 use firmware::{setup::Setup, *};
 mod common;
 use common::{ready, saved};
-#[path = "../../drivers/tests/common/mod.rs"]
+#[path = "../../../drivers/tests/common/mod.rs"]
 mod wire;
 
 const FAILSAFE: u8 = 8;

@@ -41,7 +41,7 @@ fi
 if [ "$mode" = firmware ] || [ "$mode" = test ]; then
     cargo test --offline --locked --manifest-path setup/Cargo.toml
     (
-        cd firmware
+        cd boards/geprc-f405
         target=thumbv7em-none-eabihf
         images="$CARGO_TARGET_DIR/$target/release"
         # One folder per image: an interrupted build never leaves an image under a wrong name.

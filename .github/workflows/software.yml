@@ -30,11 +30,11 @@ jobs:
       - name: Fetch crates
         run: |
           cargo fetch --locked --manifest-path software/Cargo.toml
-          cargo fetch --locked --manifest-path software/firmware/Cargo.toml
+          cargo fetch --locked --manifest-path software/boards/geprc-f405/Cargo.toml
       - name: Format
         run: |
           cargo fmt --all --check --manifest-path software/Cargo.toml
-          cargo fmt --check --manifest-path software/firmware/Cargo.toml
+          cargo fmt --check --manifest-path software/boards/geprc-f405/Cargo.toml
       - name: Clippy
         run: cargo clippy --offline --locked --manifest-path software/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Workspace tests
@@ -45,7 +45,7 @@ jobs:
       - name: Firmware tests and images, both drones
         run: ./software/drone firmware
       - name: Firmware clippy
-        working-directory: software/firmware
+        working-directory: software/boards/geprc-f405
         run: |
           for drone in grand-drone petit-drone; do
             cargo clippy --offline --locked --all-targets --features "$drone,motors" -- -D warnings

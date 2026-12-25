@@ -257,7 +257,7 @@ impl<B: Board> Session<B> {
                         .to_string(),
                 );
                 body.push(
-                    "Check by hand: confirm how the board sits on the frame (default -x -y +z is an assumption) and verify tilt signs on the bench before arming (software/firmware/BENCH.md, section 2)."
+                    "Check by hand: confirm how the board sits on the frame (default -x -y +z is an assumption) and verify tilt signs on the bench before arming (software/boards/geprc-f405/BENCH.md, section 2)."
                         .to_string(),
                 );
                 self.push_live_reasons(&mut body);
@@ -480,7 +480,7 @@ impl<B: Board> Session<B> {
                         .to_string(),
                 );
                 body.push(
-                    "Not supported over USB yet: there is no USB motor test command. To test one motor at a time by hand (propellers off, frame clamped), flash the separate motor-test image (firmware-DRONE-motor-test; see software/firmware/README.md and BENCH.md section 6)."
+                    "Not supported over USB yet: there is no USB motor test command. To test one motor at a time by hand (propellers off, frame clamped), flash the separate motor-test image (firmware-DRONE-motor-test; see software/boards/geprc-f405/README.md and BENCH.md section 6)."
                         .to_string(),
                 );
                 body.push(
@@ -1538,7 +1538,7 @@ impl<B: Board> Session<B> {
     fn push_bench_reminders(&self, body: &mut Vec<String>) {
         body.push("Verify on the bench after restart (propellers OFF, repeat live checks with saved settings):".to_string());
         body.push(
-            "- Sensor live tilt direction (software/firmware/BENCH.md, section 2)".to_string(),
+            "- Sensor live tilt direction (software/boards/geprc-f405/BENCH.md, section 2)".to_string(),
         );
         body.push(
             "- Radio stick order and direction (software/drivers/RADIO.md, BENCH.md section 3)"

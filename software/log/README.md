@@ -1,6 +1,6 @@
 # Flight log
 
-Crate `flight-log`: `no_std`, no allocation, no dependency. **Tested on the PC only.** See the [firmware](../firmware/README.md) for flash service.
+Crate `flight-log`: `no_std`, no allocation, no dependency. **Tested on the PC only.** See the [firmware](../boards/geprc-f405/README.md) for flash service.
 
 - `Writer<N>` fills `N` blocks in memory. `push` never waits. When every block is full, it drops the record and counts it.
   Send `ready()` to the memory, then call `release()`. Call `flush()` at the end of a flight.
