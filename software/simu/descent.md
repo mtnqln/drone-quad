@@ -77,6 +77,13 @@ It estimates neither velocity nor altitude. This assumes near-level flight.
 A high stick can also mean struggling motors. Large tilt, fast updrafts,
 sensor faults and more severe power loss remain risks.
 
+[Issue 205](harder.md#kernel-changes-issue-205) adds a bounce check. After 250 ms,
+a 50 ms mean above 20 m/s² caps throttle at 40% of the fixed command for two
+windows. A mean at least 9.31 m/s² while active means that something carries the
+drone: the cap then lasts ten windows. Without it, the thrust resumes where it was.
+A knock in the air costs about 0.5 m/s at the ground from 5 m. Only the support check below
+or the existing timeout can end the descent normally.
+
 From 2.6 s, a mean within 0.5 m/s² of gravity reduces the throttle to 40%
 of the fixed command. After 300 ms in that band, and 3 s of descent at least, the motors stop.
 In the air the drone leaves the band when the thrust drops. The length works on the ground at any

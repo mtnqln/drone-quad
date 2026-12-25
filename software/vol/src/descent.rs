@@ -3,6 +3,8 @@
 
 /// The motors stop here whatever the sensor says, in us. From 20 m the ground comes in about 4 s.
 const LONGEST: u32 = 10_000_000;
+/// Windows at reduced thrust after a shock alone.
+const KNOCK: u8 = 2;
 
 #[derive(Default)]
 pub(crate) struct Descent {
@@ -12,6 +14,8 @@ pub(crate) struct Descent {
     changed_z: bool,
     throttle: f32,
     supported: u32,
+    rebound: u8, // 50 ms windows left at reduced thrust
+    unload: bool,
     pub full_stick: bool,
 }
 
@@ -38,6 +42,7 @@ impl Descent {
             let window = self.elapsed;
             self.elapsed = 0;
             self.sum = [0.; 3];
+            let before = self.throttle;
             // Strong thrust at entry can leave substantial upward momentum.
             if self.full_stick && age < 700_000 {
                 self.throttle = base * 0.15;
@@ -47,6 +52,21 @@ impl Descent {
             } else if age >= 250_000 {
                 let change = ((8.35 - force) * 0.018).clamp(-0.09, 0.06);
                 self.throttle = (self.throttle + change).clamp(base, 0.65_f32.max(base));
+            }
+            // A hard contact can bounce, and a knock in the air looks the same at first.
+            // Unload briefly, longer once something carries the drone, else resume the thrust.
+            let carried = self.rebound > 0 && force >= 9.81 - 0.5;
+            if age >= 250_000 && (square > 20. * 20. || carried) {
+                self.rebound = self.rebound.max(if carried { 10 } else { KNOCK });
+            }
+            self.unload = self.rebound > 0;
+            if self.unload {
+                self.rebound -= 1;
+                self.throttle = if carried {
+                    base
+                } else {
+                    self.throttle.min(before)
+                };
             }
             // Test for support by unloading the motors. Terminal descent
             // also reads one g, but responds to the reduction in thrust.
@@ -58,6 +78,11 @@ impl Descent {
             }
         }
         let landed = age >= 3_000_000 && self.supported >= 300_000;
-        (!landed && age < LONGEST).then_some(self.throttle)
+        let throttle = if self.unload {
+            self.throttle.min(base * 0.4)
+        } else {
+            self.throttle
+        };
+        (!landed && age < LONGEST).then_some(throttle)
     }
 }

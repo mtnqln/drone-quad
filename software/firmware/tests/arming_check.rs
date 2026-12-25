@@ -920,3 +920,28 @@ fn live_reports_all_active_reasons_most_important_first() {
     let expected: Vec<&str> = REASONS.iter().map(|r| r.code).collect();
     assert_eq!(full_block, expected.join(","));
 }
+
+#[test]
+fn clipped_knock_and_stuck_accelerometer_in_flight() {
+    let mut rig = Rig::new(ready());
+    rig.settle_and_disarm(OFF);
+    assert!(rig.live(Some(ON)).motors.is_some());
+    let fly = [1500, 1500, 1400, 1500, 2000, 1000];
+    assert!(rig.live(Some(fly)).motors.is_some());
+    // ICM-42688-P signed 16-bit endpoints at ±16 g.
+    for raw in [i16::MIN, i16::MAX] {
+        for i in 1..=50_000 / PERIOD {
+            let mut s = rig.live_sample();
+            s.date_us = rig.now;
+            if raw == i16::MAX || i * PERIOD <= 25_000 {
+                s.accel[2] = f32::from(raw) * (16. * 9.80665 / 32768.);
+            }
+            let out = rig.tick(Some(fly), Some(s), false);
+            assert_eq!(
+                out.motors.is_none(),
+                raw == i16::MAX && i * PERIOD == 50_000
+            );
+        }
+    }
+    assert!(!rig.fc.armed());
+}

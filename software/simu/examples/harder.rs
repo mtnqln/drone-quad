@@ -104,7 +104,7 @@ fn radio<const HZ: u32>(p: &'static ParamsDrone, name: &str, effects: Effects) {
             simuler(&e, HZ, &mut kernel, &pilot, None, |t| {
                 if t.sortie.mode == Mode::Descente {
                     descent.get_or_insert(t.t_us);
-                    ok &= t.avant.position[2] < z + 0.1;
+                    ok &= t.avant.position[2] < z + 0.1 && t.sortie.moteurs != [0.; 4];
                 }
                 if t.apres.au_sol {
                     impact.get_or_insert((t.t_us, -t.avant.vitesse[2]));
@@ -183,7 +183,7 @@ fn takeoffs(p: &'static ParamsDrone, hz: u32, name: &str, effects: Effects) {
     }
 }
 
-fn knocks(p: &'static ParamsDrone, hz: u32, name: &str, effects: Effects) {
+fn knocks(p: &'static ParamsDrone, hz: u32, name: &str, effects: Effects, clipped: bool) {
     let n = if hz == 400 { 400 } else { 100 };
     let mut failed = 0;
     for seed in 0..n {
@@ -197,15 +197,23 @@ fn knocks(p: &'static ParamsDrone, hz: u32, name: &str, effects: Effects) {
         };
         let mut t = FaultTrial::in_flight(p, fault, seed);
         t.physique.effects = effects;
+        t.clip_accel = clipped;
         t.start = Etat::stationnaire(p, 20., [0.; 3]);
         t.duration_us = 3_500_000;
         let r = run_fault(&t, hz).unwrap();
-        if r.cut_reason.is_some() || r.cut_us.is_some() || r.final_mode != Mode::Pilote {
-            println!("knock {} {hz} {name} {seed} {r:?}", p.nom);
+        if r.zero_output
+            || r.cut_reason.is_some()
+            || r.cut_us.is_some()
+            || r.final_mode != Mode::Pilote
+        {
+            println!("knock {} {hz} {name} {seed} clipped={clipped} {r:?}", p.nom);
             failed += 1;
         }
     }
-    println!("knocks {} {hz} {name} failed={failed}/{n}", p.nom);
+    println!(
+        "knocks {} {hz} {name} clipped={clipped} failed={failed}/{n}",
+        p.nom
+    );
 }
 
 fn main() {
@@ -213,10 +221,15 @@ fn main() {
         Some("campaigns") => campaigns(2000),
         Some("replay") => {
             let seed = std::env::args().nth(2).unwrap().parse().unwrap();
+            let gusts = std::env::args().nth(3).as_deref() == Some("gusts");
             for p in TOUS {
                 for hz in [400, 8000] {
                     for (name, effects) in profiles() {
-                        let mut plan = tirer(p, seed);
+                        let mut plan = if gusts {
+                            draw_gusts(p, seed)
+                        } else {
+                            tirer(p, seed)
+                        };
                         plan.essai.physique.effects = effects;
                         for seconds in [7, 15] {
                             plan.essai.duree_us = seconds * 1_000_000;
@@ -238,12 +251,14 @@ fn main() {
                                 radio::<8000>(p, name, effects);
                             }
                             takeoffs(p, hz, name, effects);
-                            knocks(p, hz, name, effects);
+                            for clipped in [false, true] {
+                                knocks(p, hz, name, effects, clipped);
+                            }
                         }
                     });
                 }
             }
         }),
-        _ => panic!("choose campaigns, cases or replay SEED"),
+        _ => panic!("choose campaigns, cases or replay SEED [gusts]"),
     }
 }

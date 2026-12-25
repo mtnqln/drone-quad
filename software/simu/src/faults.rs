@@ -93,6 +93,8 @@ pub struct FaultTrial {
     pub drone: &'static ParamsDrone,
     pub physique: ParamsPhysique,
     pub capteurs: ConfigCapteurs,
+    /// Clip each accelerometer axis at the approximate 16 g sensor rail.
+    pub clip_accel: bool,
     pub start: Etat,
     pub seed: u64,
     pub duration_us: u64,
@@ -121,6 +123,7 @@ impl FaultTrial {
             drone,
             physique: ParamsPhysique::nominal(drone),
             capteurs: ConfigCapteurs::nominale(drone),
+            clip_accel: false,
             start,
             seed,
             duration_us: 3_000_000,
@@ -137,6 +140,7 @@ impl FaultTrial {
             drone,
             physique: ParamsPhysique::nominal(drone),
             capteurs: ConfigCapteurs::nominale(drone),
+            clip_accel: false,
             start: Etat::stationnaire(drone, 2.5, [0.0; 3]),
             seed,
             duration_us: 4_000_000,
@@ -160,6 +164,8 @@ pub struct FaultReport {
     pub first_impact_us: Option<u64>,
     /// First time kernel entered `Mode::Arret` or `Mode::Coupure`, in us.
     pub cut_us: Option<u64>,
+    /// All four commands zero while the pilot requests thrust.
+    pub zero_output: bool,
     /// Reason reported by `Vol::cut_reason()`, if any.
     pub cut_reason: Option<controle::safety::CutReason>,
     /// Peak absolute accelerometer axis at first stop, for checking the IMU limit.
@@ -770,6 +776,7 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
             raised_us: None,
             first_impact_us: None,
             cut_us: None,
+            zero_output: false,
             cut_reason: None,
             accel_axis_at_cut: None,
             time_to_cut_ms: None,
@@ -825,6 +832,9 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
                 imu.gyro = rotate_board(imu.gyro, board_deg);
                 imu.accel = rotate_board(imu.accel, board_deg);
             }
+            if trial.clip_accel {
+                imu.accel = imu.accel.map(|v| v.clamp(-157., 157.));
+            }
             let accel_norm =
                 (imu.accel[0].powi(2) + imu.accel[1].powi(2) + imu.accel[2].powi(2)).sqrt();
             report.max_accel_m_s2 = report.max_accel_m_s2.max(accel_norm);
@@ -844,6 +854,7 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
             kernel.tension(battery.as_ref().map(Battery::voltage_v));
             let sortie: Sortie = kernel.pas(&mesures, consigne, None);
             report.final_mode = sortie.mode;
+            report.zero_output |= radio.armement && radio.gaz > 0.05 && sortie.moteurs == [0.; 4];
 
             let tilt_deg = state.cos_inclinaison().clamp(-1.0, 1.0).acos().to_degrees();
             let omega_norm =

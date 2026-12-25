@@ -92,6 +92,7 @@ pub(crate) struct Safety {
     inverted_us: u32,
     spiral_us: u32,
     blocked_us: u32,
+    diagonal_us: u32,
     spin_us: u32,
     rp_peak2: f32,
     yaw_peak: f32,
@@ -119,6 +120,7 @@ impl Default for Safety {
             runaway_us: [0; 3],
             spiral_us: 0,
             blocked_us: 0,
+            diagonal_us: 0,
             spin_us: 0,
             rp_peak2: 0.,
             yaw_peak: 0.,
@@ -216,6 +218,7 @@ impl Safety {
         self.inverted_us = 0;
         self.spiral_us = 0;
         self.blocked_us = 0;
+        self.diagonal_us = 0;
         self.spin_us = 0;
         self.rp_peak2 = 0.;
         self.flip_us = 0;
@@ -256,7 +259,10 @@ impl Safety {
             self.armed = true;
             self.reason = None;
         }
-        self.filter_accel(accel, dt);
+        // A clipped shock would persist in the inversion filter after the knock.
+        if accel[2].abs() < crate::guard::ACCEL_RAIL {
+            self.filter_accel(accel, dt);
+        }
         let dt2 = dt_us.saturating_mul(2);
 
         // 1. Sustained upside-down accelerometer reading while armed (even at low throttle).
@@ -276,6 +282,7 @@ impl Safety {
             self.runaway_us = [0; 3];
             self.spiral_us = 0;
             self.blocked_us = 0;
+            self.diagonal_us = 0;
             self.spin_us = 0;
             self.rp_peak2 = 0.;
             self.tumble_us = [0; 3];
@@ -320,9 +327,18 @@ impl Safety {
 
         let max_tilt = angles[0].abs().max(angles[1].abs());
 
-        // Without one propeller the drone can stay level and spin. Only at takeoff: in flight it
-        // still lands more slowly than it falls.
-        if !self.takeoff_confirmed && throttle > TAKEOFF_THROTTLE && gyro[2].abs() >= SPIN_RATE {
+        // In flight a level spin can land more slowly than a fall. Require
+        // sustained spin with little motor headroom, then a hard impact.
+        if self.takeoff_confirmed {
+            if gyro[2].abs() >= FLIGHT_YAW_RATE && dx.abs() + dy.abs() >= 0.35 {
+                self.spin_us = (self.spin_us + dt_us).min(2 * SPIN_HOLD_US);
+            } else {
+                self.spin_us = self.spin_us.saturating_sub(dt2);
+            }
+            if self.spin_us >= SPIN_HOLD_US && accel[2] >= crate::guard::ACCEL_RAIL {
+                return self.trip(CutReason::Crash);
+            }
+        } else if throttle > TAKEOFF_THROTTLE && gyro[2].abs() >= SPIN_RATE {
             if spinning(
                 &mut self.spin_us,
                 &mut self.spin_peak,
@@ -338,8 +354,25 @@ impl Safety {
 
         // 3. Takeoff window: sensitive runaway checks while wiring/orientation are not yet proven.
         if !self.takeoff_confirmed {
+            // One corner held down: both axes drift against near-full
+            // differential for much longer than a knock, even at low rates.
+            if throttle > BLOCKED_THROTTLE
+                && dx.abs() >= 0.20
+                && dy.abs() >= 0.20
+                && or0 > 0.
+                && or1 > 0.
+                && max_tilt >= RP_TILT_MIN
+            {
+                self.diagonal_us += dt_us;
+                if self.diagonal_us >= 200_000 {
+                    return self.trip(CutReason::Blocked);
+                }
+            } else {
+                self.diagonal_us = 0;
+            }
+            // A slowly growing uncommanded yaw can still be a reversed drive.
             let yaw_ok =
-                or2 < 0.35 && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.35 && dz.abs() < 0.10));
+                or2 < 0.35 && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.10 && dz.abs() < 0.10));
             let no_timers = (self.runaway_us[0]
                 | self.runaway_us[1]
                 | self.runaway_us[2]

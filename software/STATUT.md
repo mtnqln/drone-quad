@@ -83,3 +83,5 @@ PC tests (fake flash and fake USB) and all six F405 builds pass. Next, verify US
 **Harder flights (issue 201), both drones** — Four optional effects and the Rust zero-lag fix pass the [physics checks](simu/tests/harder.rs). The default fingerprint is unchanged.
 The [paired flights](simu/harder.md) expose delayed shutdown after bouncing, late takeoff cuts on grand and oscillation with slow braking on petit.
 Simulation only. Next, review ground detection and motor response against measured data. All four effect sizes remain guesses.
+
+**Issue 205, both drones** — [Harder flights](simu/harder.md#kernel-changes-issue-205) now pass all knock, weak-battery radio and takeoff cases. Slow braking on petit still exposes yaw saturation and a rise after radio loss. One replay still reaches the 10 s cutoff. Simulation only. Next, measure motor braking and ground response before changing the mixer or descent floor.
