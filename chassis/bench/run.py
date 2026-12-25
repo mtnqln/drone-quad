@@ -84,6 +84,7 @@ def judge(limits,tests,rows,pending):
         got=[r for r in rows if r.get('limit')==i]; bad=[r for r in got if r['ok'] is False]; line=dict(id=i,rule=l['rule'],status=l['status'])
         if bad: line.update(state='failed',why=f'{len(bad)} of {len(got)} checks: {bad[0]["name"]}, {bad[0]["detail"]}')
         elif l['status']=='a_definir': line.update(state='not judged',why='no value in limits.yaml (a_definir)'+(', found: '+'; '.join(f'{r["name"]}: {r["detail"].removesuffix(" -")}' for r in got) if got else ''))
+        elif got and all(r['ok'] is None for r in got): line.update(state='not judged',why='; '.join(r['detail'] for r in got))
         elif got: line.update(state='ok',why=f'{len(got)} checks')
         elif i in claimed: line.update(state='failed',why=f'test {claimed[i]} gave no result'); extra.append(fail(claimed[i],'no result for a limit',i))
         elif i in later: line.update(state='not judged',why=f'test not written yet, issue {later[i]}')

@@ -105,6 +105,11 @@ class Examples(unittest.TestCase):
             self.assertFalse(r_bad['accepted']); self.assertEqual({l['id'] for l in r_bad['limits'] if l['state']=='failed'},{'vibration.min_mode_separation'})
             r_good=run.bench(BENCH/'examples/good.py',out=Path(d)/'good',limits_file=f,say=lambda s:None)
             self.assertTrue(r_good['accepted'],r_good['failures'])
+    def test_frame_without_camera_is_not_judged(self):
+        base=BENCH/'build'; base.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as d:
+            r=run.bench(BENCH/'examples/good_no_camera.py',out=Path(d),say=lambda s:None)
+            self.assertTrue(r['accepted'],r['failures']); self.assertIn('clearance.camera_ground',r['not_judged'])
 class Strength(unittest.TestCase):
     def test_known_beams(self):
         p=subprocess.run([sys.executable,'-B',str(BENCH/'strength/verify.py'),'3'],capture_output=True,text=True); print(p.stdout,file=sys.stderr); self.assertEqual(p.returncode,0,p.stdout+p.stderr)
