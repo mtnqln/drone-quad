@@ -11,7 +11,7 @@ default = []
 motors = []
 
 [dependencies]
-drivers = { path = "../drivers" }
+drivers = { path = "../../drivers" }
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m = { version = "=0.7.10", features = ["critical-section-single-core"] }

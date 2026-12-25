@@ -6,7 +6,7 @@ From-scratch `no_std` Rust board layer (`thumbv7m-none-eabi`, 72 MHz, no FPU, 20
 
 ## Images and sizes (release, `opt-level = "s"`, LTO, `LOOP_HZ = 1000`)
 
-| Image | Build command (from `software/board-f103/`) | Flash (`text+data`) | RAM (`data+bss`) | Motor output |
+| Image | Build command (from `software/boards/ares-crossfire/`) | Flash (`text+data`) | RAM (`data+bss`) | Motor output |
 |---|---|---:|---:|---|
 | Default (safe) | `cargo build --offline --locked --release --target thumbv7m-none-eabi` | 15,524 B (23.7% of 64 KiB) | 684 B (3.3% of 20 KiB) | **Disabled** (TIM1/TIM4 not linked; all 6 possible motor pins held LOW from entry) |
 | Motors | `cargo build --offline --locked --release --target thumbv7m-none-eabi --features motors` | 16,312 B (25.0% of 64 KiB) | 708 B (3.5% of 20 KiB) | Synchronized OneShot125 OPM on the 4 outputs selected by `pins::ACTIVE_MOTORS`; other 2 stay LOW |
