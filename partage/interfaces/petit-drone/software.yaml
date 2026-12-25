@@ -7,7 +7,7 @@ specs:
     pile_logicielle: {valeur: Rust, unite: "-", statut: hypothese, source: "partage/decisions/0003-controle-rust.md"}
     controleurs: {valeur: 1, unite: "-", statut: hypothese, source: "software/README.md"}
     capteurs: {valeur: [gyroscope, accelerometre], unite: "-", statut: hypothese, source: "software/vol/controleur.py", note: "No GPS. Rangefinder and optical flow to study."}
-    radio: {valeur: "i-BUS or S-BUS on UART", unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, calcul.bus_recepteur", note: "i-BUS by default, S-BUS by setting (RadioLink). S-BUS needs an inverted line, see software/drivers/RADIO.md section 6. PC tests only"}
+    radio: {valeur: "i-BUS sur UART", unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, calcul.bus_recepteur", note: "Planned receiver: i-BUS. The software also reads S-BUS, by setting (RadioLink). S-BUS needs an inverted line, see software/drivers/RADIO.md section 6. PC tests only"}
     sorties_esc: {valeur: DShot, unite: "-", statut: hypothese, source: "partage/interfaces/petit-drone/electronique.yaml v0.2.0, esc.protocole"}
     frequence_boucle: {valeur: null, unite: Hz, statut: a_definir, source: ""}
     filtre_coupe_bande: {valeur: premier_mode, unite: "-", statut: hypothese, source: "petit-drone/chassis.vibrations.premier_mode"}
