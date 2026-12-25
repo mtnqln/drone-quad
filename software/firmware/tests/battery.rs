@@ -50,7 +50,7 @@ impl Bench {
     fn tick(&mut self, armed: bool, throttle: u16, raw_vbat: u16) -> Option<[f32; 4]> {
         self.now += PERIOD;
         self.step += 1;
-        if self.step % 56 == 0 {
+        if self.step.is_multiple_of(56) {
             let mut bytes = frame(armed, throttle).into_iter();
             self.fc.read_radio(self.now, || bytes.next());
         }
