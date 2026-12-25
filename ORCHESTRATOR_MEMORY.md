@@ -17,9 +17,7 @@ Each agent commits (codex does not) in its own worktree. The orchestrator tests,
 
 If it exists, `build/orchestration/STATE.md` (local) is newer than this table. Each worktree has its own `build/PROGRESS.md`.
 
-| Issue | Worktree, branch | Next step |
-|---|---|---|
-| #101 compare architectures | `compare`, `chassis/bench-compare` | Gemini runs it again: review, remove `build/`, merge |
+Nothing is running and no open issue is `ready` (25 December, after #101): every open one waits for the user or for hardware. Do not invent work: ask.
 
 Firmware crates for offline builds, USB included: `software/build/cargo` of the worktree `armcheck`, keep it. The caches of `flog` and `loop` lack the USB crates.
 Local scripts in `build/orchestration/`: `launch.sh` (Gemini), `launchx.sh` (codex), `pr.sh` (push, wait for GitHub, merge), `union.sh` (rebase).
