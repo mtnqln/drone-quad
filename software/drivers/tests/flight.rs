@@ -6,7 +6,7 @@ use drivers::{
     dshot::{decode, Telemetry},
     flight::Flight,
     icm42688::{Fault, Rotation},
-    radio::{Link, Mapping, Radio},
+    radio::{Feel, Link, Mapping, Radio},
 };
 use simu::{
     aide::{Aide, Genre},
@@ -63,6 +63,10 @@ struct Chain<const F: u32> {
 
 impl<const F: u32> Chain<F> {
     fn new(p: &ParamsDrone, faults: Faults) -> Self {
+        Self::with_feel(p, faults, Feel::Normal)
+    }
+
+    fn with_feel(p: &ParamsDrone, faults: Faults, feel: Feel) -> Self {
         let profile = Profil {
             gaz_descente: (p.commande_equilibre() * 0.745) as f32,
             angles: [0.; 3],
@@ -70,7 +74,11 @@ impl<const F: u32> Chain<F> {
             frequence: p.filtre_coupe_bande_hz as f32,
             bande: bande_regime(p, F),
         };
-        let radio = Radio::new(Mapping::ASSUMED).unwrap();
+        let radio = Radio::new(Mapping {
+            feel,
+            ..Mapping::ASSUMED
+        })
+        .unwrap();
         let board = Rotation::new(TURN).unwrap();
         let mut c = Self {
             flight: Flight::new(radio, board, profile, true).unwrap(),
@@ -412,4 +420,30 @@ fn assistance<const F: u32>(p: &'static ParamsDrone) {
 #[test]
 fn the_assist_needs_its_switch() {
     everywhere!(assistance);
+}
+
+fn three_feels<const F: u32>(p: &'static ParamsDrone) {
+    // Same stick program: calm moves less, lively moves more, all stay safe.
+    let (e, pilot) = trial(p, 4);
+    let mut tilts = [0.0; 3];
+    for (i, feel) in Feel::ALL.into_iter().enumerate() {
+        let mut c = Chain::<F>::with_feel(p, Faults::default(), feel);
+        let b = observer(&e, F, &mut c, &pilot, None).unwrap();
+        assert!(!b.commande_invalide && !b.moteurs_apres_arret);
+        assert!(b.impact.is_none(), "{feel:?}: {b:?}");
+        assert_eq!((c.state, b.mode), (State::Armed, Mode::Pilote));
+        assert!(
+            b.inclinaison_max <= f64::from(Mapping::ASSUMED.max_tilt) + 0.02,
+            "{feel:?}: {b:?}"
+        );
+        tilts[i] = b.inclinaison_max;
+    }
+    assert!(
+        tilts[0] > 0.0 && tilts[0] < tilts[1] && tilts[1] < tilts[2],
+        "{tilts:?}"
+    );
+}
+#[test]
+fn all_three_feels_fly_both_drones_safely() {
+    everywhere!(three_feels);
 }

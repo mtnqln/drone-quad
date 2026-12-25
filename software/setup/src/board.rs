@@ -125,7 +125,8 @@ pub fn parse_list(reply: &str) -> Result<ParsedList, String> {
     for setting in &TABLE {
         if !values.iter().any(|(name, _)| name == setting.name) {
             return Err(format!(
-                "the board reply did not contain all 14 settings (missing {})",
+                "the board reply did not contain all {} settings (missing {})",
+                TABLE.len(),
                 setting.name
             ));
         }

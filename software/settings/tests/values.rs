@@ -1,6 +1,6 @@
 mod common;
 use common::Rng;
-use drivers::radio::{Mapping, Radio};
+use drivers::radio::{Feel, Mapping, Radio};
 use settings::{Error, Kind, Shown, Values, COUNT, TABLE};
 
 #[path = "../../firmware/src/board.rs"]
@@ -25,8 +25,11 @@ fn fields(m: Mapping) -> impl PartialEq + std::fmt::Debug {
     (
         [m.roll, m.pitch, m.yaw].map(|a| (a.channel, a.reversed)),
         [m.throttle, m.arm, m.assist, f.channel],
-        [m.max_tilt, m.max_yaw_rate],
-        [m.deadband, m.switch_on, f.low, f.high],
+        (
+            [m.max_tilt, m.max_yaw_rate],
+            m.feel.name(),
+            [m.deadband, m.switch_on, f.low, f.high],
+        ),
     )
 }
 
@@ -66,6 +69,7 @@ fn every_limit_is_exact() {
             }
             Kind::Rotation | Kind::Outputs => 24,
             Kind::Directions => 16,
+            Kind::Feel => 3,
         };
         assert_eq!(accepted.len(), count, "{}", s.name);
         for v in accepted {
@@ -81,6 +85,28 @@ fn every_limit_is_exact() {
             Err(Error::Value(&TABLE[at(name)]))
         );
     }
+}
+
+#[test]
+fn feel_is_calm_by_default_and_all_three_share_the_limits() {
+    let default = Values::default();
+    assert_eq!(default.mapping().feel, Feel::Calm);
+    assert_eq!(
+        Shown(Kind::Feel, default.raw()[at("feel")]).to_string(),
+        "calm"
+    );
+    for (raw, word, feel) in [
+        (0, "calm", Feel::Calm),
+        (1, "normal", Feel::Normal),
+        (2, "lively", Feel::Lively),
+    ] {
+        let v = with(&[("feel", raw), ("max_tilt", 65), ("max_yaw_rate", 450)]).unwrap();
+        let m = v.mapping();
+        assert_eq!((m.feel, m.max_tilt, m.max_yaw_rate), (feel, 0.65, 4.5));
+        assert_eq!(Shown(Kind::Feel, raw).to_string(), word);
+        assert!(Radio::new(m).is_some());
+    }
+    assert_eq!(with(&[("feel", 3)]), Err(Error::Value(&TABLE[at("feel")])));
 }
 
 #[test]

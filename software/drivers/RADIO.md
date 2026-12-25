@@ -41,6 +41,11 @@ All values below come from `Mapping::ASSUMED` in [src/radio.rs](src/radio.rs). *
 Normal valid channel range: `950..=2050 µs`. Stick deadband: `8 µs` around `1500 µs`.
 A value outside `950..=2050 µs` on any used channel sets `Link::OutOfRange` (unless it matches failsafe). Turning CH5 off still disarms when another channel is out of range.
 
+Stick feel (`Mapping::feel`) changes only the response between the centre and full stick:
+`calm` follows `stick * (0.4 + 0.6 * stick)` (default), `normal` is linear, and `lively` follows `stick * (2 - stick)`.
+All three reach the same `max_tilt`, `max_yaw_rate`, throttle, arming and failsafe limits.
+The curves are choices, not measurements.
+
 ## 4. Failsafe throttle under `940 µs`
 
 `Mapping::ASSUMED.failsafe` in [src/radio.rs](src/radio.rs) recognises link loss **only** when:

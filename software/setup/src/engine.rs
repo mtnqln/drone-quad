@@ -3,10 +3,11 @@ use crate::board::{
 };
 use crate::live::{format_reasons, Movement, Reading};
 use drivers::arming::Reason;
+use settings::COUNT;
 
 const TOTAL_STEPS: usize = 7;
 
-const RADIO_SETTINGS: [&str; 8] = [
+const RADIO_SETTINGS: [&str; 9] = [
     "roll",
     "pitch",
     "yaw",
@@ -15,6 +16,7 @@ const RADIO_SETTINGS: [&str; 8] = [
     "assist",
     "max_tilt",
     "max_yaw_rate",
+    "feel",
 ];
 
 const SWAP_ROLES: [&str; 6] = ["roll", "pitch", "yaw", "throttle", "arm", "assist"];
@@ -62,6 +64,7 @@ enum RadioMode {
     Overview,
     PickSetting,
     EditValue { name: String, details: ParsedRead },
+    PickFeel { details: ParsedRead },
     Swap,
 }
 
@@ -294,6 +297,7 @@ impl<B: Board> Session<B> {
                             let extra = match name {
                                 "max_tilt" => " (unit: 0.01 rad; 50 is about 29 deg)",
                                 "max_yaw_rate" => " (unit: 0.01 rad/s; 200 is about 115 deg/s)",
+                                "feel" => " (calm, normal or lively; same limits for all three)",
                                 _ => "",
                             };
                             body.push(format!("  {name} = {val}{extra}"));
@@ -321,9 +325,29 @@ impl<B: Board> Session<B> {
                         ],
                     ),
                     RadioMode::PickSetting => (
-                        "Which setting do you want to change? (roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, or cancel)".to_string(),
+                        "Which setting do you want to change? (roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, feel, or cancel)".to_string(),
                         vec!["cancel".into(), "quit".into()],
                     ),
+                    RadioMode::PickFeel { details } => {
+                        body.push(format!("Current feel: {}", details.value));
+                        if !details.help.is_empty() {
+                            body.push(details.help.clone());
+                        }
+                        if !details.details.is_empty() {
+                            body.push(details.details.clone());
+                        }
+                        (
+                            "Choose calm, normal or lively (same limits for all three):"
+                                .to_string(),
+                            vec![
+                                "calm".into(),
+                                "normal".into(),
+                                "lively".into(),
+                                "cancel".into(),
+                                "quit".into(),
+                            ],
+                        )
+                    }
                     RadioMode::EditValue { name, details } => {
                         body.push(format!("Editing {name} (current: {})", details.value));
                         if !details.help.is_empty() {
@@ -768,6 +792,14 @@ impl<B: Board> Session<B> {
             Mode::Radio(RadioMode::PickSetting) => match trimmed {
                 "cancel" => self.mode = Mode::Radio(RadioMode::Overview),
                 "quit" => self.mode = Mode::Done { ok: false },
+                "feel" => match self.read_setting("feel") {
+                    Ok(details) => self.mode = Mode::Radio(RadioMode::PickFeel { details }),
+                    Err(e) => self.handle_link_error(
+                        e,
+                        ResumeStep::Radio,
+                        Mode::Radio(RadioMode::PickSetting),
+                    ),
+                },
                 name if RADIO_SETTINGS.contains(&name) => match self.read_setting(name) {
                     Ok(details) => {
                         self.mode = Mode::Radio(RadioMode::EditValue {
@@ -783,10 +815,41 @@ impl<B: Board> Session<B> {
                 },
                 _ => {
                     self.warning = Some(
-                        "Unknown setting. Choose one of: roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate (or cancel)."
+                        "Unknown setting. Choose one of: roll, pitch, yaw, throttle, arm, assist, max_tilt, max_yaw_rate, feel (or cancel)."
                             .to_string(),
                     );
                     self.mode = Mode::Radio(RadioMode::PickSetting);
+                }
+            },
+
+            Mode::Radio(RadioMode::PickFeel { details }) => match trimmed {
+                "cancel" => self.mode = Mode::Radio(RadioMode::Overview),
+                "quit" => self.mode = Mode::Done { ok: false },
+                choice @ ("calm" | "normal" | "lively") => {
+                    let cmd = format!("write feel {choice}");
+                    match self.board.send(&cmd) {
+                        Ok(reply) if reply.trim_start().starts_with("Error:") => {
+                            self.warning = Some(reply.trim().to_string());
+                            self.mode = Mode::Radio(RadioMode::PickFeel { details });
+                        }
+                        Ok(_) => {
+                            self.enter_radio();
+                            if let Some(actual) = self.list.as_ref().and_then(|l| l.get("feel")) {
+                                self.info =
+                                    Some(format!("Check passed: board reports feel = {actual}."));
+                            }
+                        }
+                        Err(e) => self.handle_link_error(
+                            e,
+                            ResumeStep::Radio,
+                            Mode::Radio(RadioMode::PickFeel { details }),
+                        ),
+                    }
+                }
+                _ => {
+                    self.warning =
+                        Some("Choose calm, normal, or lively, or type cancel.".to_string());
+                    self.mode = Mode::Radio(RadioMode::PickFeel { details });
                 }
             },
 
@@ -1095,7 +1158,9 @@ impl<B: Board> Session<B> {
                 "retry" => match self.reconnect_and_list() {
                     Ok(()) => {
                         self.info = Some(
-                            "Reconnected. Board answered with all 14 settings. Check your values if the board restarted."
+                            format!(
+                                "Reconnected. Board answered with all {COUNT} settings. Check your values if the board restarted."
+                            )
                                 .to_string(),
                         );
                         self.resume(resume_to);
@@ -1135,7 +1200,9 @@ impl<B: Board> Session<B> {
         self.live_reasons = None;
         match self.reconnect_and_list() {
             Ok(()) => {
-                self.info = Some("Check passed: board answered with all 14 settings.".to_string());
+                self.info = Some(format!(
+                    "Check passed: board answered with all {COUNT} settings."
+                ));
                 self.mode = Mode::Connect { connected: true };
             }
             Err(msg) => {

@@ -80,13 +80,7 @@ pub fn tilt(s: &Settings) -> u16 {
     s.values().raw()[9]
 }
 
-/// Independent writer of a record, with a correct CRC.
-pub fn record(version: u16, length: u16, counter: u32, values: &[u16]) -> [u8; RECORD] {
-    let mut bytes = Vec::new();
-    bytes.extend(version.to_le_bytes());
-    bytes.extend(length.to_le_bytes());
-    bytes.extend(counter.to_le_bytes());
-    bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for bit in bytes.iter().flat_map(|b| (0..8).map(move |i| b >> i & 1)) {
         let odd = (crc & 1) ^ u32::from(bit) == 1;
@@ -95,7 +89,33 @@ pub fn record(version: u16, length: u16, counter: u32, values: &[u16]) -> [u8; R
             crc ^= 0xedb8_8320;
         }
     }
-    bytes.extend((!crc).to_le_bytes());
+    !crc
+}
+
+/// Independent writer of a record, with a correct CRC.
+pub fn record(version: u16, length: u16, counter: u32, values: &[u16]) -> [u8; RECORD] {
+    let mut bytes = Vec::new();
+    bytes.extend(version.to_le_bytes());
+    bytes.extend(length.to_le_bytes());
+    bytes.extend(counter.to_le_bytes());
+    bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    bytes.resize(RECORD - 4, 0);
+    let crc = crc32(&bytes);
+    bytes.extend(crc.to_le_bytes());
+    bytes.try_into().unwrap()
+}
+
+/// Independent writer of an old version 1 record, as the older firmware stored it.
+pub fn old_record(counter: u32, values: &[u16; 14]) -> [u8; RECORD] {
+    let mut bytes = vec![0xff; RECORD];
+    bytes[..2].copy_from_slice(&1u16.to_le_bytes());
+    bytes[2..4].copy_from_slice(&28u16.to_le_bytes());
+    bytes[4..8].copy_from_slice(&counter.to_le_bytes());
+    for (pair, v) in bytes[8..36].as_chunks_mut().0.iter_mut().zip(values) {
+        *pair = v.to_le_bytes();
+    }
+    let crc = crc32(&bytes[..36]);
+    bytes[36..40].copy_from_slice(&crc.to_le_bytes());
     bytes.try_into().unwrap()
 }
 

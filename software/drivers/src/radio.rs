@@ -31,6 +31,50 @@ pub struct Signature {
     pub high: u16,
 }
 
+/// Named stick response. All three reach the same limits; only the shape differs.
+/// The curves are choices, not measurements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+pub enum Feel {
+    /// Gentle near the centre, `stick * (0.4 + 0.6 * stick)`: never dead, or a beginner moves too far.
+    Calm = 0,
+    /// Linear response.
+    Normal = 1,
+    /// Quick near the centre: response follows `stick * (2 - stick)`.
+    Lively = 2,
+}
+
+impl Feel {
+    pub const ALL: [Self; 3] = [Self::Calm, Self::Normal, Self::Lively];
+
+    pub fn from_raw(raw: u16) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Calm),
+            1 => Some(Self::Normal),
+            2 => Some(Self::Lively),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Calm => "calm",
+            Self::Normal => "normal",
+            Self::Lively => "lively",
+        }
+    }
+
+    /// `x` is the stick travel from 0 at the centre to 1 at full stick.
+    /// The result stays in 0 to 1 and every feel gives 0 at the centre and 1 at full stick.
+    pub fn shape(self, x: f32) -> f32 {
+        match self {
+            Self::Calm => x * (0.4 + 0.6 * x),
+            Self::Normal => x,
+            Self::Lively => x * (2. - x),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Mapping {
     pub roll: Axis,
@@ -43,6 +87,8 @@ pub struct Mapping {
     pub max_tilt: f32,
     /// Yaw rate at full stick, in rad/s. The kernel accepts 4.5 at most.
     pub max_yaw_rate: f32,
+    /// Stick response between the centre and the same full-stick limits.
+    pub feel: Feel,
     /// Around the centre, in µs.
     pub deadband: u16,
     /// A switch is on from this value, and off below.
@@ -70,6 +116,7 @@ impl Mapping {
         assist: 5,
         max_tilt: 0.5,
         max_yaw_rate: 2.0,
+        feel: Feel::Calm,
         deadband: 8,
         switch_on: 1700,
         // The transmitter must be set to send a throttle below its normal range.
@@ -165,7 +212,8 @@ impl Radio {
         let stick = |a: Axis, limit: f32| {
             let v = channels[a.channel].clamp(LOW, HIGH);
             let size = v.abs_diff(CENTRE).saturating_sub(m.deadband);
-            let x = f32::from(size) / f32::from(HIGH - CENTRE - m.deadband) * limit;
+            let x = f32::from(size) / f32::from(HIGH - CENTRE - m.deadband);
+            let x = m.feel.shape(x) * limit;
             if (v < CENTRE) != a.reversed {
                 -x
             } else {

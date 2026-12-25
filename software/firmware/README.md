@@ -192,7 +192,7 @@ The board shows no prompt, does not echo what you type, sends LF-only lines, and
    - macOS: run `screen /dev/cu.usbmodem*` (quit: `Ctrl-A` then `K`, then `Y`).
    - Windows: find the `COM` port in Device Manager, open PuTTY in **Serial** mode, and in *Terminal* turn on **Implicit CR in every LF** and **Local echo: Force on**.
 2. Type one command per line and press Enter (a blank Enter prints nothing; CR, LF and CR LF all work):
-   - `list` — print all 14 settings and whether arming is allowed.
+   - `list` — print all 15 settings and whether arming is allowed.
    - `battery` — show filtered battery voltage (assumed ADC scale), raw count, state, fault, and arming refusal.
    - `read max_tilt` — show one setting, its **unit** and its allowed range. Always run `read NAME` before changing a value.
    - `write max_tilt 40` — set `max_tilt` to `40` in units of `0.01 rad` (**0.40 rad ≈ 23 deg**, not 40 degrees). Use a comma to swap two channels in one line, e.g. `write roll 2 normal, pitch 1 normal`.

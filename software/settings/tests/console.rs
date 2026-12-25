@@ -45,6 +45,28 @@ fn a_normal_session() {
 }
 
 #[test]
+fn a_changed_feel_needs_confirm_and_save() {
+    let mut flash = SimFlash::default();
+    let mut s = Settings::load(&mut flash);
+    send(&mut s, &mut flash, "confirm").unwrap();
+    send(&mut s, &mut flash, "save").unwrap();
+    assert_eq!(s.arming_allowed(), Ok(()));
+    for word in ["normal", "lively", "calm"] {
+        send(&mut s, &mut flash, &format!("write feel {word}")).unwrap();
+        assert_eq!(s.values().mapping().feel.name(), word);
+        assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
+        send(&mut s, &mut flash, "confirm").unwrap();
+        assert_eq!(s.arming_allowed(), Err(Error::NotSaved));
+        send(&mut s, &mut flash, "save").unwrap();
+        assert_eq!(s.arming_allowed(), Ok(()));
+        assert_eq!(
+            Settings::load(&mut flash).values().mapping().feel.name(),
+            word
+        );
+    }
+}
+
+#[test]
 fn reset_gives_the_defaults_and_must_be_confirmed() {
     let mut flash = SimFlash::default();
     save_tilt(&mut flash, 20);
@@ -105,6 +127,12 @@ fn wrong_lines_get_a_clear_error() {
         ),
         ("write failsafe_high 1000", "A lost link would look like"),
         ("write arm 7, arm 8", "arm is twice in this line."),
+        ("write feel fast", "feel accepts calm, normal or lively."),
+        ("write feel 1", "feel accepts calm, normal or lively."),
+        (
+            "write feel calm lively",
+            "feel accepts calm, normal or lively.",
+        ),
     ] {
         let out = text(&mut s, &mut flash, line);
         assert!(out.starts_with(&format!("Error: {error}")), "{line}: {out}");
@@ -120,7 +148,13 @@ fn nothing_changes_while_armed() {
     save_tilt(&mut flash, 20);
     let mut s = Settings::load(&mut flash);
     let (values, slots) = (*s.values(), flash.slots);
-    for line in ["write max_tilt 30", "reset", "confirm", "save"] {
+    for line in [
+        "write max_tilt 30",
+        "write feel lively",
+        "reset",
+        "confirm",
+        "save",
+    ] {
         let result = s.apply(line.as_bytes(), State::Armed, &mut flash);
         assert_eq!(result, Err(Error::Armed));
     }
@@ -135,7 +169,7 @@ fn nothing_changes_while_armed() {
 /// no change while armed, and arming only with settings that a restart would give back.
 #[test]
 fn random_lines_never_break_the_rules() {
-    let words = "read write write write list save save confirm confirm reset , , 0 1 2 3 4 5 9 14 20 65 66 940 2051 normal reversed +x -y +z";
+    let words = "read write write write list save save confirm confirm reset , , 0 1 2 3 4 5 9 14 20 65 66 940 2051 normal reversed calm lively +x -y +z";
     let words: Vec<&str> = words
         .split(' ')
         .chain(TABLE.iter().map(|s| s.name))

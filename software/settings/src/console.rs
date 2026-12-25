@@ -25,7 +25,7 @@ impl fmt::Display for Start {
                 "The last save was cut or damaged. The settings of the save before are used."
             }
             Self::Damaged => {
-                "The saved settings are damaged or too different. The defaults are used."
+                "The saved settings are damaged, from an older version, or too different. The defaults are used."
             }
         })
     }
