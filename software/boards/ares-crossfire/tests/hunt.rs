@@ -258,13 +258,20 @@ struct Rig {
     rest: Option<[f64; 3]>,
     random: Alea,
     next_trouble: u64,
-    delay: [[f64; 4]; DELAY],
+    delay: [[f64; 4]; 2 * DELAY],
+    delay_ticks: usize,
     angles: [f64; 3],
     /// From this date: lowest height, and last date over 15 degrees.
     watch_us: u64,
     low: f64,
     tilted_us: u64,
     raw_peak: i16,
+    last_air_us: u64,
+    peak_thrust: f64,
+    /// Estimated pitch before stopping and consecutive us above the board gyro limit.
+    first_stop: Option<(f64, u64)>,
+    over: u64,
+    pitch: f64,
     stopped: bool,
     last: [i16; 3],
 }
@@ -293,12 +300,18 @@ impl Rig {
             rest: Some([-p.sin(), r.sin() * p.cos(), r.cos() * p.cos()].map(|x| x * G)),
             random: Alea::new(melanger(seed ^ 0x6875_6e74)),
             next_trouble: 500_000,
-            delay: [[0.; 4]; DELAY],
+            delay: [[0.; 4]; 2 * DELAY],
+            delay_ticks: DELAY,
             angles: [0.; 3],
             watch_us: u64::MAX,
             low: 99.,
             tilted_us: 0,
             raw_peak: 0,
+            last_air_us: 0,
+            peak_thrust: 0.,
+            first_stop: None,
+            over: 0,
+            pitch: 0.,
             stopped: false,
             last: [0; 3],
         }
@@ -419,6 +432,10 @@ impl Rig {
 
 impl Controleur for Rig {
     fn etat(&mut self, t: u64, e: &Etat) {
+        if !e.au_sol {
+            self.last_air_us = t;
+        }
+        self.peak_thrust = self.peak_thrust.max(e.poussees.iter().sum());
         if t >= self.watch_us {
             self.low = self.low.min(e.position[2]);
             if e.cos_inclinaison() < 15_f64.to_radians().cos() {
@@ -442,13 +459,22 @@ impl Controleur for Rig {
             .into_iter()
             .fold(self.raw_peak, i16::max);
         let mut out = self.tick(self.start_us + t, raw, pilot);
+        self.over = if raw[0].iter().any(|x| x.unsigned_abs() > 30_069) {
+            self.over + PERIOD_US
+        } else {
+            0
+        };
+        if out.mode == Mode::Arret {
+            self.first_stop.get_or_insert((self.pitch, self.over));
+        }
+        self.pitch = out.angles[1];
         // The pulse of the tick that decides the stop may already run (README of the board).
         let stopped = !matches!(out.mode, Mode::Pilote | Mode::Descente);
         if stopped && !std::mem::replace(&mut self.stopped, stopped) {
             out.moteurs = [0.; 4];
         }
         self.stopped = stopped;
-        let i = (t / PERIOD_US) as usize % DELAY;
+        let i = (t / PERIOD_US) as usize % self.delay_ticks;
         let late = std::mem::replace(&mut self.delay[i], out.moteurs);
         // The end of the last pulse is not worth a delay.
         if out.moteurs != [0.; 4] {
@@ -826,6 +852,9 @@ fn fly_contact(t: &FaultTrial, sensors: Sensors, int: bool) -> (FaultReport, Rig
         start = Etat::default();
     }
     let mut rig = Rig::new(int, sensors, &start, t.seed, 10_000);
+    if t.fault == PlantFault::BoardInverted {
+        rig.rest = rig.rest.map(|[x, y, z]| [x, -y, -z]);
+    }
     if let PlantFault::Impact {
         at_us, duration_us, ..
     } = t.fault
@@ -864,6 +893,9 @@ fn contacts(kind: u64, n: u64, print: bool) -> [usize; 3] {
 
 /// `n` results in order, on at most four threads.
 fn four<T: Send>(n: u64, f: impl Fn(u64) -> T + Sync) -> Vec<T> {
+    if std::thread::available_parallelism().is_ok_and(|n| n.get() == 1) {
+        return (0..n).map(f).collect();
+    }
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     let next = AtomicU64::new(0);
     let work = || {
@@ -1102,3 +1134,6 @@ fn some_random_flights() {
         assert_eq!(contacts(kind, 8, true), [0; 3], "{}", contact(kind, 1).3);
     }
 }
+
+#[path = "hunt/wiring.rs"]
+mod wiring;

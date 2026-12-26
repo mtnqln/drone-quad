@@ -1,5 +1,7 @@
 # Software status
 
+**Takeoff wiring (issue 267)** — Both kernels met the original deadlines on [5,000 simulated Crossfire starts](boards/ares-crossfire/WIRING.md). No new stops in 12,000 correctly wired starts. Seven underpowered ground stops still fail the strict flight test. Multiple reversed motors can stay powered on the ground. Next, study how to verify direction independently and recover near vertical. Hardware unverified.
+
 **Crossfire defect hunt (issue 257)** — 13,008 random flights of the real board code, [11,008 compared with f32](boards/ares-crossfire/tests/hunt.rs), drone values assumed. Two defects fixed: one gyro reading over 32 rad/s stopped the motors in flight, and the descent throttle could climb away after a radio loss. Next, a human measures the thrust and accepts the 50 ms gyro tolerance.
 
 **Crossfire board, third attack (issue 261)** — On the real board the chain would have started its ticks about 0.2 ms before the timer, and could have refused to arm and restarted in a loop. Fixed, with a shorter wait for a silent crystal. All orders of the main loop and the interrupts were explored, 10 million states, no other defect: [review](boards/ares-crossfire/REVIEW.md). Hardware *not verified*.

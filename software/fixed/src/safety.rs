@@ -71,6 +71,7 @@ pub(crate) struct Safety {
     axes: [Axis; 3],
     blocked: u32,
     diagonal: u32,
+    corner: u32,
     spin: u32,
     flip: u32,
     peak: i64,
@@ -199,6 +200,21 @@ impl Safety {
             } else {
                 self.diagonal = 0;
             }
+            let corner = throttle > 350000
+                && (350000..=3000000).contains(&r[0])
+                && (350000..=3000000).contains(&r[1])
+                && target[0].abs() <= 40000
+                && target[1].abs() <= 40000
+                && angles[0].signum() * gyro[0] > 0
+                && angles[1].signum() * gyro[1] > 0;
+            if corner {
+                self.corner += dt;
+                if self.corner >= 70000 {
+                    return Some(Blocked);
+                }
+            } else {
+                self.corner = self.corner.saturating_sub(dt);
+            }
             let healthy = throttle > 150000
                 && vertical > 4_000_000
                 && tilt < 750000
@@ -206,6 +222,7 @@ impl Safety {
                 && (target[2].abs() > 250000 || (yaw < 100000 && mag[2] < 100000))
                 && self.axes.iter().all(|a| a.runaway == 0)
                 && self.spiral == 0
+                && self.corner == 0
                 && self.blocked == 0
                 && gain[0] < 800000
                 && gain[1] < 800000;
@@ -216,7 +233,14 @@ impl Safety {
                     i64::from(v[0]) * i64::from(gyro[0]) + i64::from(v[1]) * i64::from(gyro[1])
                 };
                 let speed = dot(gyro) / 1_000_000;
-                self.peak = (self.peak + (speed - self.peak) * i64::from(dt) / 10000).max(speed);
+                let held = self.axes[0]
+                    .runaway
+                    .max(self.axes[1].runaway)
+                    .max(self.spiral);
+                if held == 0 || held >= 55000 {
+                    self.peak += (speed - self.peak) * i64::from(dt) / 10000;
+                }
+                self.peak = self.peak.max(speed);
                 let diverging = tilt >= 160000 && speed * 10 >= self.peak * 9;
                 for i in 0..2 {
                     let a = &mut self.axes[i];
