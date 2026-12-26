@@ -8,4 +8,8 @@ pub mod bench;
 pub mod fixed_math;
 pub mod ftc;
 pub mod lostprop;
+#[cfg(feature = "shadow")]
+pub mod shadow;
 pub mod stats;
+#[cfg(feature = "shadow")]
+pub mod takeoff;
