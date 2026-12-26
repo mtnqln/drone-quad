@@ -1,0 +1,10 @@
+# Fill one line per step. Keep the first and last lines at throttle 0. Propeller: diameter x pitch in inches.
+# current_a and base_temp_c may stay empty.
+throttle_pct,scale_g,voltage_v,current_a,base_temp_c,propeller
+0,,,,,
+20,,,,,
+40,,,,,
+60,,,,,
+80,,,,,
+100,,,,,
+0,,,,,

@@ -28,4 +28,6 @@ Look at the bottom of your motor: measure its diameter and the distance between 
 
 Another motor? Add a file in [`motors/`](motors/), see [`motors/README.md`](motors/README.md), then run `./motors.sh`: it builds and tests every version and compares the thrust with the 12 N already verified.
 
+Thrust of your motor not known? [`thrust-stand/`](thrust-stand/README.md): a small printed stand, a kitchen scale, and a command that says yes or no.
+
 `commun/`: print profile, slicing, and gcode test, shared by both.
