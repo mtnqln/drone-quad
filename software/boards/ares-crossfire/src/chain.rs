@@ -22,6 +22,9 @@ const ACCEL_US: u64 = 2 * PERIOD_US;
 const JOBS: usize = 6;
 /// 5 % of 2000, as in the kernel.
 const LOW_THROTTLE: u16 = 100;
+/// Throttle after a radio loss, in 1/2000. It must stay below the hover throttle, or the drone climbs
+/// for 10 s. The thrust was never measured: 0.12 lands with 250 to 900 g per motor at 560 g.
+const DESCENT: u16 = 240;
 /// Highest raw gyro count that the kernel can hold, 32 rad/s. The sensor goes to 34.9.
 const GYRO_MAX: i16 = 30_069;
 /// In flight a knock may stay above for less than 50 ms, as for the acceleration in the kernel.
@@ -136,6 +139,7 @@ impl Board {
     pub fn new(now_us: u64) -> Option<(Self, Slow)> {
         let (fast, slow) = Kernel::split(&Settings {
             hz: LOOP_HZ,
+            descent: DESCENT,
             ..Settings::default()
         });
         let now_us = now_us.saturating_sub(CLOCK_LAG_US);
