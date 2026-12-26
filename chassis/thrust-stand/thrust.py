@@ -204,6 +204,10 @@ def report(a):
     if max(s['raw'] for s in r['rows']) * G > limit:
         verdict.append(False)
         print(f'  NO  too strong: the frame is only verified up to {limit:g} N per motor')
+    room, inches = value(drone, 'chassis', 'helice', 'diametre_max')[0], float(r['propeller'].split('x')[0])
+    if inches * 25.4 > room + .5:
+        verdict.append(False)
+        print(f'  NO  propeller: {inches:g} inches, {room:g} mm at most on {drone}. Measure again with one that fits')
     hot = value(drone, 'chassis', 'moteur', 'temperature_max_embase')[0]
     if r['hottest'] is None:
         print(f'  heat: not judged, no temperature in the table ({hot:g} C at most at the base)')
@@ -214,10 +218,10 @@ def report(a):
         print(f'  heat: {r["hottest"]:g} C at the base, below {hot:g}')
 
     best = max(r['rows'], key=lambda s: s['raw'])
-    print('\n--- copy into the motor file (as measured, never corrected). Merge the status with the lines already there')
+    print('\n--- copy into the motor file (as measured, never corrected). Add thrust to the status already there')
     print(f'bench: [{best["volts"]:.4g}, {best["throttle"] / 100:.4}, {best["raw"]:.0f}, {r["propeller"]}]')
     print(f'full: [{best["volts"]:.4g}, {best["raw"]:.0f}]' if full else '# full: not measured, the run stops before 95 %')
-    print('status:\n  thrust: mesure' + ('\n  mass: hypothese   # mesure if you weighed it' if a.motor_mass is None else ''))
+    print('status:\n  thrust: mesure')
     print('---')
     return 1 if False in verdict else 2 if None in verdict else 0
 

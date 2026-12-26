@@ -5,12 +5,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import yaml
 import thrust as t
+import motors
 
 HEAD = 'throttle_pct,scale_g,voltage_v,current_a,base_temp_c,propeller\n'
 GOOD = [(0, 40, 11.3, 0, 22), (25, 100, 11.3, 1.2, 25), (50, 240, 11.2, 4, 30), (75, 420, 11.15, 8, 36), (100, 640, 11.1, 12, 44), (0, 42, 11.3, 0, 40)]
 
 
-def table(rows=GOOD, prop='6x4.5', head=HEAD):
+def table(rows=GOOD, prop='5x4.5', head=HEAD):
     return head + ''.join(','.join('' if v is None else str(v) for v in r) + f',{prop}\n' for r in rows)
 
 
@@ -64,8 +65,18 @@ class Nominal(unittest.TestCase):
         _, out = run(table(), '--drone', 'petit-drone')
         block = out.split('--- copy')[1].split('\n', 1)[1].split('---')[0]
         doc = yaml.safe_load(block)
-        self.assertEqual(doc['bench'], [11.1, 1.0, 599, '6x4.5'])
+        self.assertEqual(doc['bench'], [11.1, 1.0, 599, '5x4.5'])
         self.assertEqual(doc['status']['thrust'], 'mesure')
+        # the loader of the bench accepts them and finds the measured thrust, minus the margin
+        folder = HERE.parent / 'motors'
+        file = yaml.safe_load((folder / 'ares-crossfire-280-2204-2300kv.yaml').read_text())
+        file.update(bench=doc['bench'], full=doc['full'], status={**file['status'], **doc['status']})
+        with tempfile.TemporaryDirectory(dir=HERE) as d:
+            Path(d, 'mounts.yaml').write_text((folder / 'mounts.yaml').read_text())
+            Path(d, 'm.yaml').write_text(yaml.safe_dump(file))
+            loaded = motors.load(d)['petit-drone']['22xx']['motors'][0]
+        self.assertEqual(motors.thrust_3s(loaded), round(599 * t.MARGIN))
+        self.assertEqual(loaded['status']['thrust'], 'mesure')
 
     def test_semicolon_and_comma_of_a_french_spreadsheet(self):
         text = table().replace('.', '@').replace(',', ';').replace('@', ',')
@@ -115,6 +126,13 @@ class Limits(unittest.TestCase):
         code, out = run(table(rows), '--drone', 'petit-drone')
         self.assertEqual(code, 1, out)
         self.assertIn('12 N', out)
+
+    def test_propeller_too_large_for_the_drone(self):
+        code, out = run(table(prop='6x4.5'), '--drone', 'petit-drone')
+        self.assertEqual(code, 1, out)
+        self.assertIn('Measure again', out)
+        big = [(a, b * 1.65, *c) for a, b, *c in GOOD[:-1]] + [(0, 66, 11.3, 0, 40)]      # 990 g, 9.7 N
+        self.assertEqual(run(table(big, prop='10x4.5'), '--drone', 'grand-drone')[0], 0)
 
     def test_hot_base_is_a_no(self):
         self.assertEqual(run(table(swap(4, 4, 50)), '--drone', 'petit-drone')[0], 0)
@@ -198,7 +216,7 @@ class Bad(unittest.TestCase):
         self.refused(table(prop=''), 'propeller')
         self.refused(table(prop='big one'), 'propeller')
         self.refused(table(prop='12x4.5'), '10')
-        self.refused(table().replace('6x4.5', '5x3', 1), 'propeller')
+        self.refused(table().replace('5x4.5', '5x3', 1), 'propeller')
 
     def test_options(self):
         self.refused(table(), 'drone', '--drone', 'moon-drone')
