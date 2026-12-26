@@ -154,11 +154,22 @@ fn eval_bf_fleet(
     let mut total_to = 0u64;
     let mut any_abort = false;
     for (i, spec) in specs.iter().enumerate() {
+        let t_f = Instant::now();
         session.prepare_flight(i == 0)?;
         let mut ctrl = session.controller();
         let r = run_controller_flight(spec, cfg.hz, &mut ctrl);
         total_to += ctrl.diag.timeouts;
         any_abort |= ctrl.diag.aborted;
+        if (i + 1) % 12 == 0 || t_f.elapsed() > Duration::from_secs(12) {
+            eprintln!(
+                "  [{label}] flight {}/{} done in {:.1}s (to={}, ab={})",
+                i + 1,
+                specs.len(),
+                t_f.elapsed().as_secs_f64(),
+                ctrl.diag.timeouts,
+                ctrl.diag.aborted
+            );
+        }
         out.push(r);
     }
     drop(session);
