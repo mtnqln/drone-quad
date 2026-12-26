@@ -5,6 +5,7 @@
 //!   compare     — Step 2: compare 3 safe rules on tuning seeds (1390000) + safety probes
 //!   sensitivity — Step 2: ±30% sensitivity on every limit of candidate rule
 //!   dangers     — Step 2: all 5 danger tests (ground, landing/bounce, knock, lost prop, jump)
+//!   faults      — Review: lost propeller and slow takeoffs with a fault, both real kernels
 //!   final       — Step 3/4: run REAL compiled `controle::Vol` and `fixed::Kernel` on fresh seeds
 
 mod fleets;
@@ -2179,6 +2180,85 @@ fn cmd_final(out_path: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Review campaign: does the larger integral hide a fault from the safety checks?
+/// Prints one line per case: flights, stops, mean time to stop, worst tilt, mean height.
+fn cmd_faults(n: u64) {
+    #[derive(Clone, Copy)]
+    enum Case {
+        Loss,
+        Slow(PlantFault, u64),
+    }
+    let mut cases = vec![("lost_prop", Case::Loss)];
+    for ramp in [1_500_000u64, 3_000_000, 5_000_000] {
+        cases.push(("wrong_prop", Case::Slow(PlantFault::WrongProp(0), ramp)));
+        cases.push(("missing_prop", Case::Slow(PlantFault::MissingProp(0), ramp)));
+        cases.push(("board_180", Case::Slow(PlantFault::BoardYawDeg(180), ramp)));
+        cases.push(("healthy", Case::Slow(PlantFault::None, ramp)));
+    }
+    println!("drone\tcase\tramp_ms\tkernel\tflights\tstops\tmean_stop_ms\tworst_tilt_deg\tmean_tilt_deg\tmean_alt_m");
+    std::thread::scope(|scope| {
+        let mut jobs = Vec::new();
+        for drone in [&GRAND_DRONE, &PETIT_DRONE] {
+            for (name, case) in cases.iter().copied() {
+                jobs.push(scope.spawn(move || {
+                    let mut out = String::new();
+                    let mut reports = [Vec::new(), Vec::new()];
+                    for i in 0..n {
+                        let seed = 1_440_000 + i;
+                        let mut draw = simu::alea::Alea::new(seed);
+                        let motor = draw.parmi(4);
+                        let (mut t, ramp) = match case {
+                            Case::Loss => {
+                                let at_us = 1_000_000 + 2_500 * draw.parmi(1200) as u64;
+                                let mut t = FaultTrial::in_flight(drone, PlantFault::MidAirPropLoss { motor, at_us }, seed);
+                                t.duration_us = at_us + 1_500_000;
+                                (t, 0)
+                            }
+                            Case::Slow(fault, ramp) => {
+                                let fault = match fault {
+                                    PlantFault::WrongProp(_) => PlantFault::WrongProp(motor),
+                                    PlantFault::MissingProp(_) => PlantFault::MissingProp(motor),
+                                    f => f,
+                                };
+                                let mut t = FaultTrial::takeoff(drone, fault, seed);
+                                t.duration_us = ramp + 1_500_000;
+                                t.program = StickProgram::SlowTakeoff {
+                                    ramp_us: ramp,
+                                    peak: drone.commande_equilibre() * draw.entre(1.1, 1.5),
+                                };
+                                (t, ramp)
+                            }
+                        };
+                        t.clip_accel = true;
+                        let _ = ramp;
+                        let mut cv = simu::controleur::Noyau::<2000>::new(drone, t.start.angles()).unwrap();
+                        reports[0].push(run_fault_with(&t, 2000, &mut cv).unwrap());
+                        let mut cf = sim_eval::FixedCtrl::new(drone, 2000, false);
+                        reports[1].push(run_fault_with(&t, 2000, &mut cf).unwrap());
+                    }
+                    let ramp = if let Case::Slow(_, r) = case { r / 1000 } else { 0 };
+                    for (kernel, rs) in ["vol", "fixed"].iter().zip(&reports) {
+                        let cuts: Vec<f64> = rs.iter().filter(|r| r.cut_us.is_some()).map(|r| r.time_to_cut_ms.unwrap_or(0.0)).collect();
+                        let len = rs.len() as f64;
+                        out += &format!(
+                            "{}\t{name}\t{ramp}\t{kernel}\t{}\t{}\t{:.0}\t{:.1}\t{:.1}\t{:.2}\n",
+                            drone.nom, rs.len(), cuts.len(),
+                            cuts.iter().sum::<f64>() / cuts.len().max(1) as f64,
+                            rs.iter().map(|r| r.max_tilt_before_cut_deg).fold(0.0, f64::max),
+                            rs.iter().map(|r| r.max_tilt_before_cut_deg).sum::<f64>() / len,
+                            rs.iter().map(|r| r.max_altitude_m).sum::<f64>() / len,
+                        );
+                    }
+                    out
+                }));
+            }
+        }
+        for job in jobs {
+            print!("{}", job.join().unwrap());
+        }
+    });
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -2186,6 +2266,7 @@ fn main() -> io::Result<()> {
         Some("compare") => cmd_compare()?,
         Some("sensitivity") => cmd_sensitivity(args.get(2).map(String::as_str).expect("rule name"))?,
         Some("dangers") => cmd_dangers(args.get(2).map(String::as_str).expect("rule name"))?,
+        Some("faults") => cmd_faults(args.get(2).map_or(60, |n| n.parse().expect("count"))),
         Some("final") => cmd_final(args.get(2).map(String::as_str).expect("output tsv path"))?,
         _ => {
             eprintln!("Usage: integral diagnose | compare | sensitivity <rule> | dangers <rule> | final <out.tsv>");
