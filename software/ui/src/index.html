@@ -1477,8 +1477,10 @@ body[data-alarm="true"] .word.long { font-size: clamp(1.9rem, 8vmin, 4.2rem); }
     });
     $("settings-skip").addEventListener("click", skipGuideQuestion);
     $("settings-next").addEventListener("click", nextGuideQuestion);
-    $("settings-confirm").addEventListener("click", confirmSettings);
-    $("settings-save").addEventListener("click", saveSettings);
+    // "Save" takes the place of "Confirm": the second click of a double click must do nothing.
+    const single = (act) => (ev) => { if (ev.detail < 2) act(); };
+    $("settings-confirm").addEventListener("click", single(confirmSettings));
+    $("settings-save").addEventListener("click", single(saveSettings));
     $("settings-expert-apply").addEventListener("click", applyExpertChanges);
     $("settings-expert-reset").addEventListener("click", () => {
       if (settingsBusy || !settingsSnapshot || !settingsSnapshot.values_known) return;

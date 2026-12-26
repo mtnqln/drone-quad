@@ -408,6 +408,12 @@ fn settings_mode_requires_host_origin_token_content_type_and_bounded_body() {
     );
     assert!(!page.contains("__SETTINGS_TOKEN__"), "{page}");
     assert!(page.contains("id=\"settings-card\" hidden"), "{page}");
+    // A double click on "Confirm" must not press "Save", which takes its place.
+    for (button, act) in [("confirm", "confirmSettings"), ("save", "saveSettings")] {
+        let guarded =
+            format!("$(\"settings-{button}\").addEventListener(\"click\", single({act}));");
+        assert!(page.contains(&guarded), "{button}");
+    }
 
     let body = "{\"action\":\"read\"}";
     let valid_headers = |host: &str, origin: &str, token: &str, ctype: &str| {
