@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 26 December 2026, evening. Agents are running
+**Last update:** 27 December 2026, 00:25. One agent is running (#313)
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -14,9 +14,11 @@ That sentence is the approval to start the wave below. Do this:
 
 ## Open work to finish first
 If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
-- **#282, takeoff check that stops healthy motors:** two studies, kernels unchanged. The second (branch `software/takeoff-check-2`) removes about 96 % of the wrong stops but leaves the motors on longer in 34 ground crashes. Third step by codex: a real check for a drone that tips over on the ground. Then a review by another agent.
-- **#278, better gains:** draft PR 286, do not merge. 16 to 20 % better than today, but refused by its own rule. Branch `software/safe-rival`: best classic controller that passes our safety limits, by a Claude agent. Measure again when #282 is settled, with new seeds.
-- **#291, the real Betaflight** (its PC version, as a black box) in our simulator: Gemini Neon Orchestrator, branch `software/real-rival`. **Do not say that we beat Betaflight:** never measured yet, and the "classic" rival of the contest was badly tuned.
+- **#313, hold the angle with a weak motor:** Gemini Neon Orchestrator, branch `software/integral-authority`, brief `n313.txt`. Then a review by codex or Claude: it touches both kernels.
+- **#282, takeoff check that stops healthy motors:** three corrections tried, all refused by their own rule, kernels unchanged (#312). Do not start a fourth one before the logs show which `Crash` condition is late on the ground.
+- **#278, better gains:** draft PR 286 and 295, do not merge. Better than the active kernel, and than a tuned Betaflight on the small drone, but refused by the safety rule. #313 looks for the same cause.
+- **#291, the real Betaflight, measured (#314):** in our simulator a well tuned Betaflight 2026.12.2 scores 0.89 (large) and 0.90 (small), our active kernel 1.00. **Do not say that we beat Betaflight.** Weak point: one weak motor, 6.2° against 1.2°.
+- **#304, backtest everything:** what is left is listed in the issue.
 
 **When the user says "on fait la carte": the real Crossfire board** (they hold the cable and the tweezers; ask before each step):
 1. The user once types `sudo usermod -aG uucp $USER`, then logs out and in.
@@ -33,7 +35,7 @@ When the user says "launch 3-4 agents". The briefs `build/orchestration/nNUMBER.
 
 | Issue | Agent | Note |
 |---|---|---|
-| #282 then #278 | Claude or codex | see above. This is the way to better flight |
+| #313 then #278 | Neon, codex or Claude | see above. This is the way to better flight |
 | #263 disturbance observer | any strong one | after #278, against the new gains |
 | #279 desktop window (egui) | any | flight and settings of the simulated board done, `./software/drone desktop --settings`. Next: the real board, after its first test |
 | #273 add a drone without touching generic code | any | chassis tools done (PR 292). `outils/spec.py` needs the user's approval |
@@ -47,30 +49,29 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
   - Pro-Tronik AP681 charger, 80 W: replaces the ToolkitRC C3. Nothing is ordered before the motor test.
 - Printing. Allowed now: `motor_test.gcode` (25 min) and the optional plates 3. Strength is checked (#155): small drone body can be printed; large drone: print and test one arm first. Buy and measure one motor before the body of the small drone.
 - Buy the motors, #25. Advice given: small drone Velox V2306 V3 2550 KV, large drone T-Motor AIR2216II (`electronique/releves/2026-12-25-motor-choice.md`). At full throttle the small drone draws 67 to 79 A, over the 39 A of the listed battery: stronger battery or a throttle limit.
-- Mistral Flash works in `vibe` (`launchm.sh`). The user turned the training off on 26 December: project files are allowed, no secrets, no safety code.
-- Choose the lowest safety factor of the frame. Advice given: 2. Checked values: large 2.86, small 1.98 (upper deck screws). With a softer infill than assumed, one foot landing: large 1.4 to 1.8.
+- Motor test, in progress: the user printed `motor_test.gcode` and removed a Crossfire motor. The motor goes on the flat printed face. Waiting for: side photo at the wire sleeve (it may need a notch), length of an original screw, thickness of the original plastic. No screw before that. Then update `chassis/motors/ares-crossfire-280-2204-2300kv.yaml` and run the bench.
+- Blade 350 QX2: its motors may serve the large drone (#297). Test before buying motors.
 - Crossfire: measure the thrust of a motor, then confirm the descent throttle 0.12, and accept that a knock over the gyro range is ignored for 50 ms (#257).
-- Smaller ones: link between the AI and the drone (#29), battery alarm (#64), old Python code (#31), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
-
+- Smaller ones: link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
 - New gains (#278): keep the rule? Advice given: no extra crash at all, and compare only with a classic controller that passes our safety tests.
 - Lost propeller (#264): may motors ever keep turning after a failure? Half the energy at impact, but up to 26 m of drift. Not in the kernel.
 
 ## Decisions already made by the user
+- Lowest safety factor of the frame: 2 (decision 0009, 26 December). The bench refuses less. No camera mount: module holes only.
+- The repository stays private for now. GitHub gives a limited number of test minutes: test locally, push once.
 - Page: look B, the dark car dashboard, on main since #276. The web page stays until the Rust window has everything and the user agrees.
-- No camera mount now: a frame only needs the module holes to screw a camera platform later (25 December).
 - Everything stays inside the project folder, no global installation.
-- Agents may push, merge and close issues in this repository. `AGENTS.md`, `outils/` and `.github/` need the user's approval first.
 - The software aims to replace Betaflight: safe, fast, simple to use (decision 0006). All 10 ideas of `software/BETAFLIGHT.md` are accepted (#90); 7 are done, 3 wait for hardware: motor curve, CRSF, second board.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured.
-- Gemini: alternate between Helium, cheaper, by default, and Neon for harder tasks.
+- Gemini: Helium by default, Neon for harder tasks (its reports are flattering: recompute). Mistral Flash may read project files: no secrets, no safety code. Agents may push, merge and close issues here; `AGENTS.md`, `outils/` and `.github/` need the user first.
 - The AI sends requests through the port. It never drives the motors.
 - Work is spread over days to save quotas: start agents only when the user asks.
 - Everything is in English, except the main `README.md` and the messages to the user, which are in French.
 
 ## Lessons learned
 - Look at the page in a browser, not only at its tests: an icon that never changed and an old "Ready to fly" passed all tests. A helper had raised the 450 ms limit without saying it.
+- A rebased branch that is already on GitHub cannot be pushed without force: use a new branch name.
 - Before saying "better than the rival", check that the rival was tuned with the same care.
-- Gemini Neon Orchestrator: three big tasks done well (#246, #254, #258) in 20 minutes to 2 hours. Its reports are flattering: read what it compares with. About three such tasks empty the 5 h quota.
 - Several agents run the same tools: stop a process by PID or by worktree path, never by program name. An agent killed the bench of another one.
 - SSH has no key loaded: fetch and push through HTTPS with the `gh` login, as `build/orchestration/pr.sh` does (local script).
 - Read the code, not only the report, then fly random cases with the old and the new kernel side by side. On 25 December this found a serious defect in three changes that passed all tests: worse recovery after a knock (#180), motors cut after a knock the drone survives (#181), motors never stopped when landed tilted (#186).
