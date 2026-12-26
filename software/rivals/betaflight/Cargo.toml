@@ -1,0 +1,11 @@
+[package]
+name = "rival-betaflight"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Clean-room black-box simulator bridge for external Betaflight SITL (issue 291)."
+
+[dependencies]
+controle = { path = "../../vol" }
+simu = { path = "../../simu" }
+contest = { path = "../../contest" }
