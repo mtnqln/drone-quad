@@ -135,7 +135,7 @@ pub struct Board {
 }
 
 impl Board {
-    /// Call just before the timer starts, with the drone at rest. `None` only for wrong constants.
+    /// With the drone at rest. Then `begin`. `None` only for wrong constants.
     pub fn new(now_us: u64) -> Option<(Self, Slow)> {
         let (fast, slow) = Kernel::split(&Settings {
             hz: LOOP_HZ,
@@ -169,6 +169,12 @@ impl Board {
             mode: Mode::Idle,
         };
         Some((board, slow))
+    }
+
+    /// Call just before the timer starts. `new` is too early: the copies of the board that follow it
+    /// took up to 0.24 ms, and the chain then counted its ticks that much too early.
+    pub fn begin(&mut self, now_us: u64) {
+        self.sample.time_us = now_us.saturating_sub(CLOCK_LAG_US);
     }
 
     /// Armed, or the reason of the last refusal or stop.

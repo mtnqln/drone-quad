@@ -381,7 +381,7 @@ pub fn init() -> Result<HseClock, Stop> {
 }
 
 /// Starts TIM3: a tick every period, and two events just after each `late_us`.
-/// The clock of `Board::new` was read before and has the same source, so it is never behind this timer.
+/// The clock of `Board::begin` was read just before and has the same source, so it is never behind this timer.
 pub fn start_chain() {
     TIM3.write(0x00, 0);
     TIM3.write(0x28, u32::from(TIM_US_PSC));
