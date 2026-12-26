@@ -698,6 +698,7 @@ Raw data: [integral-final-summary.tsv](integral-final-summary.tsv). Refused patc
 - **Point 8 failed, lost propeller:** grand, integer kernel, loss at 2 s: stops in 1 flight of 5 instead of 4. Review on 40 flights at 2 kHz, loss between 1 and 4 s (`integral faults 40`, seeds from 1440000): **14 stops instead of 34**. f32: 40 and 40. The study's own danger test ran on the f32 copy only.
 - **Slow takeoffs with a missing propeller:** fewer stops, for example petit, 5 s ramp: 15 to 0 (f32), 10 to 0 (integer). The timer also runs on the ground.
 - **Jump:** the 3 rad/s freeze can never act. Above 2.5 rad/s the timer falls below its hold time and the integral is cut to the small limit in one tick.
+- **Point 1 failed, existing tests:** `integral_does_not_grow_at_motor_limits`, `winning_gains_keep_descent_motor_floor_above_15_percent` (`vol/tests/cascade.rs`) and `shell_present_bit_exact_with_vol` (contest copy of the kernel).
 - Asking for a calm yaw rate (1 or 2.5 rad/s) does not change the lost-propeller result.
 
 ---
