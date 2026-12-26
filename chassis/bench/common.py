@@ -4,13 +4,15 @@ from dataclasses import dataclass,field
 from pathlib import Path
 import yaml
 BENCH=Path(__file__).resolve().parent; ROOT=BENCH.parents[1]
+sys.path.append(str(BENCH.parent/'commun'))  # last: commun/ also has a compare.py
+from drones import interface
 
 def load_limits(path=None):
     doc=yaml.safe_load(Path(path or os.environ.get('BENCH_LIMITS_FILE') or BENCH/'limits.yaml').read_text())
     return {l['id']:l for l in doc['limits']}
 def spec(drone,part,name):
     """Value published in partage/interfaces, with its status: spec('petit-drone','electronique','moteur.masse')"""
-    d=ROOT/'partage/interfaces'; d=d if drone=='grand-drone' else d/drone
+    d=interface(drone)
     v=yaml.safe_load((d/f'{part}.yaml').read_text())['specs']
     for k in name.split('.'): v=v[k]
     if v['valeur'] is None: raise ValueError(f'{part} {name} has no value yet')
