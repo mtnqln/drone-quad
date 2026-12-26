@@ -26,28 +26,31 @@ pub struct Page {
 }
 
 /// The sizes of one frame.
-struct Frame<'a> {
-    pal: &'a Palette,
-    accent: Color32,
+pub(crate) struct Frame<'a> {
+    pub pal: &'a Palette,
+    pub accent: Color32,
     /// The visible window.
-    window: Vec2,
+    pub window: Vec2,
     /// Width inside the card.
-    inner: f32,
-    gap: f32,
+    pub inner: f32,
+    pub gap: f32,
 }
 
-impl Page {
-    pub fn show(&mut self, ui: &mut Ui, view: &View) {
-        ui.ctx().set_theme(if self.light {
+impl Frame<'static> {
+    /// Paints the card that every screen has. `inside` also gets the lowest point that the
+    /// window shows without scrolling.
+    pub fn show(
+        ui: &mut Ui,
+        light: bool,
+        accent: impl Fn(&Palette) -> Color32,
+        inside: impl FnOnce(&mut Ui, &Self, f32),
+    ) {
+        ui.ctx().set_theme(if light {
             egui::Theme::Light
         } else {
             egui::Theme::Dark
         });
-        let pal = if self.light {
-            &look::LIGHT
-        } else {
-            &look::DARK
-        };
+        let pal = if light { &look::LIGHT } else { &look::DARK };
         let all = ui.max_rect();
         let w = all.width();
         ui.painter().rect_filled(all, 0.0, pal.bg);
@@ -61,7 +64,7 @@ impl Page {
         let card_w = (w - 2.0 * side).clamp(1.0, 1020.0);
         let frame = Frame {
             pal,
-            accent: pal.level(view.screen.level),
+            accent: accent(pal),
             window: all.size(),
             inner: (card_w - 2.0 * pad).max(1.0),
             gap: (w * 0.022).clamp(14.0, 22.0),
@@ -78,13 +81,22 @@ impl Page {
             let bottom = origin.y + all.height() - 2.0 * top - pad;
             let used = ui
                 .scope_builder(UiBuilder::new().max_rect(place), |ui| {
-                    self.card(ui, view, &frame, bottom);
+                    inside(ui, &frame, bottom);
                 })
                 .response
                 .rect;
             let card = Rect::from_min_size(origin, vec2(card_w, used.max.y + pad - origin.y));
             ui.painter().set(behind, card_shape(card, small, &frame));
             ui.allocate_rect(card.expand2(vec2(0.0, top)), Sense::hover());
+        });
+    }
+}
+
+impl Page {
+    pub fn show(&mut self, ui: &mut Ui, view: &View) {
+        let accent = |pal: &Palette| pal.level(view.screen.level);
+        Frame::show(ui, self.light, accent, |ui, frame, bottom| {
+            self.card(ui, view, frame, bottom);
         });
     }
 
@@ -114,7 +126,9 @@ impl Page {
             readouts(ui, view, f);
         }
         ui.add_space(f.gap);
-        self.details(ui, view, f);
+        disclosure(ui, f, "Details", &mut self.details, |ui| {
+            details_body(ui, view, f);
+        });
     }
 
     fn header(&mut self, ui: &mut Ui, view: &View, f: &Frame) {
@@ -150,67 +164,78 @@ impl Page {
             });
         });
     }
+}
 
-    fn details(&mut self, ui: &mut Ui, view: &View, f: &Frame) {
-        let behind = ui.painter().add(Shape::Noop);
-        let (head, response) = ui.allocate_exact_size(vec2(f.inner, SUMMARY_H), Sense::click());
-        if response.clicked() {
-            self.details = !self.details;
-        }
-        let open = self.details;
-        response
-            .widget_info(|| WidgetInfo::selected(Role::DisclosureTriangle, true, open, "Details"));
-        let p = ui.painter();
-        let hint_color = if response.hovered() {
-            f.pal.text
-        } else {
-            f.pal.muted
-        };
-        let title = job("Details", 15.0, f.pal.text, f32::INFINITY, Align::Min);
-        let title = p.layout_job(title);
-        let y = head.center().y - title.size().y / 2.0;
-        bold(p, egui::pos2(head.min.x + 16.0, y), title, 15.0);
-        p.text(
-            egui::pos2(head.max.x - 16.0, head.center().y),
-            egui::Align2::RIGHT_CENTER,
-            if open { "CLOSE" } else { "OPEN" },
-            font(12.5),
-            hint_color,
-        );
-        let mut whole = head;
-        if open {
-            p.hline(
-                head.x_range().shrink(16.0),
-                head.max.y,
-                Stroke::new(1.0, f.pal.line),
-            );
-            let place = Rect::from_min_size(
-                head.left_bottom() + vec2(16.0, 14.0),
-                vec2((f.inner - 32.0).max(1.0), f32::INFINITY),
-            );
-            let body = ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
-                details_body(ui, view, f);
-            });
-            whole.max.y = body.response.rect.max.y + 18.0;
-            ui.allocate_rect(whole, Sense::hover());
-        }
-        let line = if response.has_focus() {
-            Stroke::new(3.0, f.pal.text)
-        } else {
-            Stroke::new(1.0, f.pal.line)
-        };
-        let shape = egui::epaint::RectShape::new(
-            whole,
-            CornerRadius::same(12),
-            f.pal.panel_2,
-            line,
-            StrokeKind::Inside,
-        );
-        ui.painter().set(behind, shape);
+/// A line that opens and closes what is under it.
+pub(crate) fn disclosure(
+    ui: &mut Ui,
+    f: &Frame,
+    name: &str,
+    open: &mut bool,
+    inside: impl FnOnce(&mut Ui),
+) {
+    let behind = ui.painter().add(Shape::Noop);
+    let (head, _) = ui.allocate_exact_size(vec2(f.inner, SUMMARY_H), Sense::hover());
+    // A name of its own keeps the keyboard here when the rest of the page changes.
+    let response = ui.interact(head, egui::Id::unique(name), Sense::click());
+    if response.clicked() {
+        *open = !*open;
     }
+    let open = *open;
+    response.widget_info(|| WidgetInfo::selected(Role::DisclosureTriangle, true, open, name));
+    let p = ui.painter();
+    let hint_color = if response.hovered() {
+        f.pal.text
+    } else {
+        f.pal.muted
+    };
+    let title = job(name, 15.0, f.pal.text, f32::INFINITY, Align::Min);
+    let title = p.layout_job(title);
+    let y = head.center().y - title.size().y / 2.0;
+    bold(p, egui::pos2(head.min.x + 16.0, y), title, 15.0);
+    p.text(
+        egui::pos2(head.max.x - 16.0, head.center().y),
+        egui::Align2::RIGHT_CENTER,
+        if open { "CLOSE" } else { "OPEN" },
+        font(12.5),
+        hint_color,
+    );
+    let mut whole = head;
+    if open {
+        p.hline(
+            head.x_range().shrink(16.0),
+            head.max.y,
+            Stroke::new(1.0, f.pal.line),
+        );
+        let place = Rect::from_min_size(
+            head.left_bottom() + vec2(16.0, 14.0),
+            vec2((f.inner - 32.0).max(1.0), f32::INFINITY),
+        );
+        let body = ui.scope_builder(UiBuilder::new().max_rect(place), |ui| {
+            inside(ui);
+        });
+        whole.max.y = body.response.rect.max.y + 18.0;
+        ui.allocate_rect(whole, Sense::hover());
+    }
+    let line = if response.has_focus() {
+        Stroke::new(3.0, f.pal.text)
+    } else {
+        Stroke::new(1.0, f.pal.line)
+    };
+    let shape = egui::epaint::RectShape::new(
+        whole,
+        CornerRadius::same(12),
+        f.pal.panel_2,
+        line,
+        StrokeKind::Inside,
+    );
+    ui.painter().set(behind, shape);
 }
 
 fn scroll_keys(ui: &mut Ui, page: f32) {
+    if ui.ctx().text_edit_focused() {
+        return; // These keys move in the text.
+    }
     let by = ui.input(|i| {
         let key = |k| f32::from(u8::from(i.key_pressed(k)));
         (key(Key::PageUp) - key(Key::PageDown)) * page * 0.8
@@ -236,11 +261,11 @@ fn card_shape(card: Rect, small: bool, f: &Frame) -> Shape {
     ])
 }
 
-fn font(size: f32) -> FontId {
+pub(crate) fn font(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
-fn job(text: &str, size: f32, color: Color32, width: f32, align: Align) -> LayoutJob {
+pub(crate) fn job(text: &str, size: f32, color: Color32, width: f32, align: Align) -> LayoutJob {
     let mut job = LayoutJob::single_section(text.into(), TextFormat::simple(font(size), color));
     job.wrap.max_width = width;
     job.halign = align;
@@ -248,7 +273,7 @@ fn job(text: &str, size: f32, color: Color32, width: f32, align: Align) -> Layou
 }
 
 /// The font of egui has no bold face: the text is painted three times, a hair apart.
-fn bold(p: &Painter, pos: egui::Pos2, galley: Arc<Galley>, size: f32) {
+pub(crate) fn bold(p: &Painter, pos: egui::Pos2, galley: Arc<Galley>, size: f32) {
     let d = (size * 0.012).max(0.3);
     for dx in [-d, 0.0, d] {
         p.galley(
@@ -260,13 +285,13 @@ fn bold(p: &Painter, pos: egui::Pos2, galley: Arc<Galley>, size: f32) {
 }
 
 /// Gives a painted text to a screen reader.
-fn speak(ui: &Ui, rect: Rect, name: &str, text: &str) -> Response {
+pub(crate) fn speak(ui: &Ui, rect: Rect, name: &str, text: &str) -> Response {
     let response = ui.interact(rect, ui.scope_id().with(name), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
     response
 }
 
-fn badge(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(crate) fn badge(ui: &mut Ui, text: &str, pal: &Palette) {
     let text = ui
         .painter()
         .layout_no_wrap(text.into(), font(11.5), pal.text);

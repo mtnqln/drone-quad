@@ -1,11 +1,13 @@
 # Desktop window (`software/desktop`)
 
-The flight screen of [`ui`](../ui/README.md) in a window of its own, in Rust with egui. It prepares a later change: **the web page stays the one we use.**
+The screens of [`ui`](../ui/README.md) in a window of its own, in Rust with egui. It prepares a later change: **the web page stays the one we use.**
 
 ```sh
 ./software/drone desktop
 ./software/drone desktop petit-drone
+./software/drone desktop --settings
 ./software/drone desktop --shot build/shots
+./software/drone desktop --settings --shot build/shots
 ```
 
 The first start downloads the window crates into `software/build/cargo`. The crate is outside the main workspace, so no other command needs them. `--shot` saves pictures of the window in each case, as `.ppm`; a relative folder starts from `software/`.
@@ -13,12 +15,24 @@ The first start downloads the window crates into `software/build/cargo`. The cra
 ## How it works
 
 - **No rule of its own.** The state, the action, the alarms and the "no data" cases come from `ui::state`. This crate only writes and paints them.
-- **Read-only.** It only asks a [`Source`](../ui/src/state.rs) for snapshots and has no way to send. Today the only source is the simulated flight. A board would use `desktop::run(source)`.
+- **The flight screen is read-only.** It only asks a [`Source`](../ui/src/state.rs) for snapshots and has no way to send. Today the only source is the simulated flight. A board would use `desktop::run(source)`.
 - **Never old data.** The source has its own thread. After 450 ms of silence, or at once if the thread ends or panics, the window says "No data" and all values are unknown. Only the "motors-image" alarm stays.
+
+## Settings
+
+`--settings` opens the settings of a **simulated** board, the same for both drones. **No option opens a real serial port.** For a real board, use the web page.
+
+- Four questions, one per screen, then the list of all values with old and new, confirm, save. "All settings" is for experts.
+- `ui::settings` checks the values and the revisions and talks to the board in its own thread. `ui::guide` holds the words; a test compares them with the web page.
+- Only read, write, confirm and save can be sent. Confirm and save carry the revision of the last picture that was painted.
+- After a lost answer the values are hidden until a new read. The program tries one read by itself.
+- The flight state is never there: this window has no source of it.
+- While the board is asked, nothing else can be pressed. The second click of a double click does nothing, so it cannot save just after a confirm.
+- In the list, the keyboard starts on the title: `Enter` alone never confirms.
 
 ## Compared with the web page
 
-- **Missing:** the settings (this window has no settings at all), spoken announcements when the state changes.
+- **Missing:** a real board in the settings, spoken announcements when the state changes.
 - **Different:** the font has no real bold face, a long source name is cut (whole name in the tooltip), and the "No data" action says to start the program again.
 - `PageUp`, `PageDown`, `Home` and `End` scroll the page. `Tab` and `Enter` work on both buttons.
 
@@ -35,6 +49,7 @@ On one Linux PC, release build, 1000 x 720 window, simulated flight, 26 December
 
 ## Limits
 
+- Settings tried on the simulated board only.
 - Not tried with a board, a screen reader, or on Windows and macOS.
 - On Wayland the desktop decides when a hidden window is painted. When it comes back, its last picture can stay for a moment.
 - If the window itself freezes, its last picture stays, as with any program.

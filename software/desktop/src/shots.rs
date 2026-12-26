@@ -1,6 +1,16 @@
 //! `--shot`: the real window takes its own pictures, one per case, then closes.
-use crate::{feed::Sample, page::Page, view::View};
+use crate::{
+    editor::{Editor, READ_AGAIN},
+    feed::Sample,
+    page::Page,
+    settings_page::SettingsPage,
+    view::View,
+};
 use eframe::egui::{self, vec2, ViewportCommand};
+use setup::{
+    board::{Board, LinkError},
+    sim::SimBoard,
+};
 use simu::params::ParamsDrone;
 use std::{
     borrow::Cow,
@@ -13,15 +23,20 @@ use std::{
 };
 use ui::{
     demo::DemoSource,
+    settings::{BoardKind, SettingsLimits, SettingsService},
     state::{Alarm, AlarmLevel, Source, State},
 };
 
 struct Case {
     name: &'static str,
     size: [f32; 2],
-    page: Page,
-    view: View,
+    paint: Paint,
 }
+
+type Paint = Box<dyn FnMut(&mut egui::Ui)>;
+
+const WIDE: [f32; 2] = [1000.0, 720.0];
+const NARROW: [f32; 2] = [400.0, 800.0];
 
 pub struct Shots {
     folder: PathBuf,
@@ -44,8 +59,6 @@ fn moment(drone: &'static ParamsDrone, fits: impl Fn(&State) -> bool) -> State {
 }
 
 fn cases(drone: &'static ParamsDrone) -> Vec<Case> {
-    const WIDE: [f32; 2] = [1000.0, 720.0];
-    const NARROW: [f32; 2] = [400.0, 800.0];
     let view = |state: &State, stopped| {
         let at = Instant::now();
         let sample = Sample {
@@ -67,11 +80,10 @@ fn cases(drone: &'static ParamsDrone) -> Vec<Case> {
         what: Cow::Borrowed("This program can turn the motors"),
         action: Cow::Borrowed("Remove the propellers."),
     });
-    let case = |name, size, light, details, view| Case {
-        name,
-        size,
-        page: Page { light, details },
-        view,
+    let case = |name, size, light, details, view| {
+        let mut page = Page { light, details };
+        let paint: Paint = Box::new(move |ui| page.show(ui, &view));
+        Case { name, size, paint }
     };
     vec![
         case("ready", WIDE, false, false, view(&ready, false)),
@@ -112,12 +124,137 @@ fn cases(drone: &'static ParamsDrone) -> Vec<Case> {
     ]
 }
 
+/// A board that cannot give its settings.
+enum BadBoard {
+    /// Its answer was lost.
+    Lost,
+    /// It never answers.
+    Stuck,
+    /// It has no settings.
+    Other,
+}
+
+impl Board for BadBoard {
+    fn label(&self) -> String {
+        "Simulated bad board".into()
+    }
+    fn connect(&mut self) -> Result<(), LinkError> {
+        Ok(())
+    }
+    fn send(&mut self, _line: &str) -> Result<String, LinkError> {
+        match self {
+            Self::Lost => Err(LinkError::Timeout),
+            Self::Stuck => loop {
+                std::thread::park();
+            },
+            Self::Other => Ok("Error: Unknown command.".into()),
+        }
+    }
+    fn reconnect_after_restart(&mut self) -> Result<(), LinkError> {
+        Err(LinkError::Timeout)
+    }
+}
+
+/// Goes on when the board answered.
+fn wait(editor: &mut Editor) {
+    while editor.is_busy() {
+        std::thread::sleep(Duration::from_millis(1));
+        editor.tick(Instant::now());
+    }
+}
+
+/// The path of a person through the settings, one picture per step.
+fn settings_cases() -> std::io::Result<Vec<Case>> {
+    let spawn = |board: Box<dyn Board + Send>, wait_s| {
+        let limits = SettingsLimits {
+            normal: Duration::from_secs(wait_s),
+            ..SettingsLimits::default()
+        };
+        SettingsService::spawn(board, BoardKind::Simulated, limits)
+    };
+    type Step<'a> = &'a dyn Fn(&mut SettingsPage);
+    let mut cases = Vec::new();
+    let mut add = |name, size, light, board: Box<dyn Board + Send>, steps: &[Step]| {
+        let mut page = SettingsPage::new(spawn(board, 5)?);
+        page.light = light;
+        wait(&mut page.editor);
+        for step in steps {
+            step(&mut page);
+            wait(&mut page.editor);
+        }
+        let paint = Box::new(move |ui: &mut egui::Ui| page.show(ui));
+        cases.push(Case { name, size, paint });
+        std::io::Result::Ok(())
+    };
+    let good = || Box::new(SimBoard::with_saved_defaults());
+    let next: Step = &|p| p.editor.next();
+    let lively: Step = &|p| p.editor.answers[0] = "lively".into();
+    let tilt: Step = &|p| p.editor.answers[1] = "40".into();
+    let bad: Step = &|p| p.editor.answers[1] = "900".into();
+    let shown = |p: &SettingsPage| p.editor.snapshot().map_or(0, |s| s.revision);
+    let confirm: Step = &|p| p.editor.confirm(shown(p));
+    let save: Step = &|p| p.editor.save(shown(p));
+    let expert: Step = &|p| p.expert = true;
+    let again: Step = &|p| p.editor.tick(Instant::now() + READ_AGAIN);
+    let review = [lively, next, tilt, next, next, next];
+    let confirmed = [&review[..], &[confirm]].concat();
+    let saved = [&confirmed[..], &[save]].concat();
+    let refused = [next, bad, next, next, next];
+    let high = [1000.0, 2400.0];
+
+    add("settings-question", WIDE, false, good(), &[lively])?;
+    add("settings-question-light", WIDE, true, good(), &[lively])?;
+    add("settings-number", WIDE, false, good(), &[next])?;
+    add("settings-review", [1000.0, 960.0], false, good(), &review)?;
+    add("settings-review-light", WIDE, true, good(), &review)?;
+    add("settings-confirmed", WIDE, false, good(), &confirmed)?;
+    add("settings-saved", WIDE, false, good(), &saved)?;
+    add("settings-refused", WIDE, false, good(), &refused)?;
+    let broken = || Box::new(SimBoard::with_fail_saves(1));
+    add("settings-save-failed", WIDE, false, broken(), &saved)?;
+    add("settings-all", high, false, good(), &[expert])?;
+    let silent = || Box::new(BadBoard::Lost);
+    add("settings-unknown", WIDE, false, silent(), &[again])?;
+    let other = Box::new(BadBoard::Other);
+    add("settings-unsupported", WIDE, false, other, &[])?;
+    add("narrow-settings-question", NARROW, false, good(), &[lively])?;
+    add("narrow-settings-number", NARROW, true, good(), &[next])?;
+    add(
+        "narrow-settings-review",
+        [400.0, 1200.0],
+        false,
+        good(),
+        &review,
+    )?;
+    add("narrow-settings-unknown", NARROW, true, silent(), &[again])?;
+    let high = [400.0, 2400.0];
+    add("narrow-settings-all", high, true, good(), &[expert])?;
+
+    let mut page = SettingsPage::new(spawn(Box::new(BadBoard::Stuck), 3600)?);
+    cases.push(Case {
+        name: "settings-busy",
+        size: WIDE,
+        paint: Box::new(move |ui: &mut egui::Ui| page.show(ui)),
+    });
+    Ok(cases)
+}
+
 impl Shots {
-    pub fn new(folder: PathBuf, drone: &'static ParamsDrone) -> std::io::Result<Self> {
+    /// Pictures of the settings, or of the simulated flight of `drone`.
+    pub fn new(
+        folder: PathBuf,
+        drone: &'static ParamsDrone,
+        settings: bool,
+    ) -> std::io::Result<Self> {
         std::fs::create_dir_all(&folder)?;
+        let cases = if settings {
+            settings_cases()?
+        } else {
+            cases(drone)
+        };
         Ok(Self {
             folder,
-            cases: cases(drone).into_iter(),
+            cases: cases.into_iter(),
             now: None,
             since: Instant::now(),
             asked: false,
@@ -148,7 +285,7 @@ impl Shots {
             self.since = Instant::now();
         }
         let Some(case) = &mut self.now else { return };
-        case.page.show(ui, &case.view);
+        (case.paint)(ui);
         if !self.asked && self.since.elapsed() >= SETTLE {
             self.asked = true;
             let file = self.folder.join(format!("{}.ppm", case.name));
