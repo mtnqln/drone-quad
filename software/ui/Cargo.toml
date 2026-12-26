@@ -1,0 +1,13 @@
+[package]
+name = "ui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Read-only local web interface for the flight controller, with a simulated flight demo."
+
+[workspace]
+
+[dependencies]
+controle = { path = "../vol" }
+drivers = { path = "../drivers" }
+simu = { path = "../simu" }

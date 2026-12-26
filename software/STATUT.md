@@ -1,6 +1,9 @@
 # Software status
 
 **Generic crates (issues 220 and 240)** — `settings` and `setup` no longer know any board. A board gives its defaults with `settings::Board` and its facts with `setup::board::Description`, see [how to add a board](boards/README.md). A test adds a pretend board without a change in the generic code, and [`test_generic_code.py`](test_generic_code.py) refuses any board name there. Next, one page for a new motor and a new drone.
+**Read-only local flight UI (`software/ui`)** — Added standalone crate [`ui`](ui/README.md) (`./software/drone ui`) with zero external crates: `std`-only HTTP server bound strictly to `127.0.0.1`, `GET`-only, exact `Host` check, 4096 B request limit, per-response nonce CSP, 20 Hz SSE stream, and a single embedded HTML/CSS/JS page (3D canvas attitude, sticks, radio link, motors, alarms first using `drivers::arming::REASONS` verbatim, collapsible expert panel with loop time and lost readings, light/dark themes, 400 px layout, unknown values shown as `Unknown`, immediate stale-stream alert). Fed by a single-method `Source` trait whose first implementation runs a real 400 Hz simulator loop (`simu`, `controle::Vol`, `drivers::arming::Gate`). PC and headless Chromium verified; real hardware board sources pending.
+
+**Product folders move (issue 230, part of #220)** — `software/firmware/` moved to [`boards/geprc-f405/`](boards/geprc-f405/README.md) and `software/backup/` moved to [`boards/ares-crossfire/backup/`](boards/ares-crossfire/backup/README.md) with `git mv` staged and paths updated. Added [`test_generic_code.py`](test_generic_code.py) to catch new board names in generic crates. `partage/interfaces/software.yaml` lines 13–14 still cite `software/firmware/` (not edited). Product facts left in generic crates (not changed):
 
 | Crate | Remaining product facts |
 |---|---|

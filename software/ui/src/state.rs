@@ -1,0 +1,612 @@
+//! Shared telemetry state and single-function data source interface.
+use drivers::arming::{Reason, ReasonSet};
+use std::fmt::Write as _;
+
+/// One source of live or simulated data for the interface.
+///
+/// Any future real board adapter only needs to implement this single method.
+pub trait Source {
+    /// Returns the next state snapshot.
+    fn next(&mut self) -> State;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmingState {
+    Disarmed,
+    Armed,
+    Blocked,
+}
+
+impl ArmingState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Disarmed => "disarmed",
+            Self::Armed => "armed",
+            Self::Blocked => "blocked",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlightMode {
+    Idle,
+    Pilot,
+    Descent,
+    Cut,
+    Stop,
+}
+
+impl FlightMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Pilot => "pilot",
+            Self::Descent => "descent",
+            Self::Cut => "cut",
+            Self::Stop => "stop",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sticks {
+    /// From -1.0 (left) to 1.0 (right).
+    pub roll: Option<f32>,
+    /// From -1.0 (back, nose up) to 1.0 (forward, nose down).
+    pub pitch: Option<f32>,
+    /// From -1.0 (left) to 1.0 (right): the opposite of the kernel axis.
+    pub yaw: Option<f32>,
+    /// Normalized 0.0..=1.0.
+    pub throttle: Option<f32>,
+    pub arm_switch: Option<bool>,
+    pub assist_switch: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RadioLink {
+    pub ok: Option<bool>,
+    /// Signal quality in percent (0..=100), if known.
+    pub rssi_pct: Option<f32>,
+    /// Age of the latest frame in milliseconds, if known.
+    pub age_ms: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlarmLevel {
+    Danger,
+    Warn,
+}
+
+impl AlarmLevel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Danger => "danger",
+            Self::Warn => "warn",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alarm {
+    pub level: AlarmLevel,
+    pub code: &'static str,
+    pub what: &'static str,
+    pub action: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerdictKind {
+    Ready,
+    Flying,
+    CannotArm,
+    Failsafe,
+    Fault,
+    Unknown,
+}
+
+impl VerdictKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Flying => "flying",
+            Self::CannotArm => "cannot-arm",
+            Self::Failsafe => "failsafe",
+            Self::Fault => "fault",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub kind: VerdictKind,
+    pub label: &'static str,
+    pub summary: &'static str,
+}
+
+/// Complete snapshot shown by the UI. Any unknown value is `None`, never `0`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    pub source_name: String,
+    pub is_demo: bool,
+    pub demo_event: Option<&'static str>,
+    pub seq: u64,
+    pub time_us: Option<u64>,
+    pub arming: Option<ArmingState>,
+    pub mode: Option<FlightMode>,
+    pub arming_reasons: Option<ReasonSet>,
+    /// `[roll, pitch, yaw]` in radians, kernel axes: right, nose down and left are positive.
+    pub attitude_rad: Option<[f32; 3]>,
+    pub sticks: Option<Sticks>,
+    pub radio: Option<RadioLink>,
+    /// Normalized motor outputs M1..M4 (`0.0..=1.0`), `None` if unknown.
+    pub motors: [Option<f32>; 4],
+    pub imu_ok: Option<bool>,
+    pub gyro_rad_s: Option<[f32; 3]>,
+    pub accel_m_s2: Option<[f32; 3]>,
+    pub battery_v: Option<f32>,
+    pub altitude_m: Option<f32>,
+    pub loop_us: Option<u32>,
+    pub loop_max_us: Option<u32>,
+    pub loop_target_us: Option<u32>,
+    pub lost_imu: Option<u32>,
+    pub lost_radio: Option<u32>,
+}
+
+fn reason_level(reason: Reason, blocked: bool) -> AlarmLevel {
+    match reason {
+        Reason::Imu
+        | Reason::Battery
+        | Reason::Motors
+        | Reason::KernelStop
+        | Reason::RadioLost
+        | Reason::MotorDirections => AlarmLevel::Danger,
+        _ if blocked => AlarmLevel::Danger,
+        _ => AlarmLevel::Warn,
+    }
+}
+
+fn push_reason(alarms: &mut Vec<Alarm>, reason: Reason, blocked: bool) {
+    let info = reason.info();
+    if alarms.iter().any(|a| a.code == info.code) {
+        return;
+    }
+    alarms.push(Alarm {
+        level: reason_level(reason, blocked),
+        code: info.code,
+        what: info.sentence,
+        action: info.action,
+    });
+}
+
+fn is_fault_reason(reason: Reason) -> bool {
+    matches!(
+        reason,
+        Reason::Imu | Reason::KernelStop | Reason::RadioLost | Reason::Motors
+    )
+}
+
+impl State {
+    pub fn unknown(source_name: impl Into<String>, is_demo: bool) -> Self {
+        Self {
+            source_name: source_name.into(),
+            is_demo,
+            demo_event: None,
+            seq: 0,
+            time_us: None,
+            arming: None,
+            mode: None,
+            arming_reasons: None,
+            attitude_rad: None,
+            sticks: None,
+            radio: None,
+            motors: [None; 4],
+            imu_ok: None,
+            gyro_rad_s: None,
+            accel_m_s2: None,
+            battery_v: None,
+            altitude_m: None,
+            loop_us: None,
+            loop_max_us: None,
+            loop_target_us: None,
+            lost_imu: None,
+            lost_radio: None,
+        }
+    }
+
+    /// Active alarms ordered most urgent first. All arming refusal wording comes
+    /// directly from `drivers::arming::REASONS`.
+    pub fn alarms(&self) -> Vec<Alarm> {
+        let mut alarms = Vec::new();
+        let blocked = self.arming == Some(ArmingState::Blocked);
+
+        if self.mode == Some(FlightMode::Descent) {
+            alarms.push(Alarm {
+                level: AlarmLevel::Danger,
+                code: "failsafe-descent",
+                what: "Radio link lost in flight — soft descent is active.",
+                action: "Restore the transmitter link or stay clear and disarm once on the ground.",
+            });
+        }
+
+        if let Some(reasons) = self.arming_reasons {
+            for reason in reasons.iter() {
+                push_reason(&mut alarms, reason, blocked);
+            }
+        }
+
+        if self.imu_ok == Some(false) {
+            push_reason(&mut alarms, Reason::Imu, true);
+        }
+        if self.mode == Some(FlightMode::Cut) {
+            push_reason(&mut alarms, Reason::RadioLost, true);
+        }
+        if self.mode == Some(FlightMode::Stop) && self.imu_ok != Some(false) {
+            push_reason(&mut alarms, Reason::KernelStop, true);
+        }
+        if self.radio.and_then(|r| r.ok) == Some(false) && self.mode != Some(FlightMode::Descent) {
+            push_reason(&mut alarms, Reason::Radio, blocked);
+        }
+
+        alarms
+    }
+
+    /// Beginner summary: can I fly, and if not, why.
+    pub fn verdict(&self) -> Verdict {
+        let (Some(arming), Some(mode)) = (self.arming, self.mode) else {
+            return Verdict {
+                kind: VerdictKind::Unknown,
+                label: "STATUS UNKNOWN",
+                summary: "Waiting for complete status from the drone. Do not fly.",
+            };
+        };
+
+        if mode == FlightMode::Descent {
+            return Verdict {
+                kind: VerdictKind::Failsafe,
+                label: "FAILSAFE DESCENT",
+                summary: "Radio link lost in flight. Drone is descending slowly.",
+            };
+        }
+
+        let alarms = self.alarms();
+        let has_fault = matches!(mode, FlightMode::Stop | FlightMode::Cut)
+            || self.imu_ok == Some(false)
+            || (arming == ArmingState::Blocked
+                && self
+                    .arming_reasons
+                    .is_some_and(|rs| rs.iter().any(is_fault_reason)));
+
+        if has_fault {
+            let summary = alarms
+                .first()
+                .map_or("Motors stopped for safety.", |a| a.what);
+            return Verdict {
+                kind: VerdictKind::Fault,
+                label: "STOPPED — FAULT",
+                summary,
+            };
+        }
+
+        if arming == ArmingState::Armed && mode == FlightMode::Pilot {
+            return Verdict {
+                kind: VerdictKind::Flying,
+                label: "FLYING",
+                summary: "Armed and under pilot control.",
+            };
+        }
+
+        if !alarms.is_empty() || arming == ArmingState::Blocked {
+            let summary = alarms
+                .first()
+                .map_or("Arming is currently blocked.", |a| a.what);
+            return Verdict {
+                kind: VerdictKind::CannotArm,
+                label: "CANNOT FLY YET",
+                summary,
+            };
+        }
+
+        let checks_confirmed = arming == ArmingState::Disarmed
+            && mode == FlightMode::Idle
+            && self.arming_reasons == Some(ReasonSet::EMPTY)
+            && self.imu_ok == Some(true)
+            && self.radio.and_then(|r| r.ok) == Some(true);
+
+        if checks_confirmed {
+            Verdict {
+                kind: VerdictKind::Ready,
+                label: "READY TO FLY",
+                summary: "All checks passed. Flip the arm switch with low throttle when clear.",
+            }
+        } else {
+            Verdict {
+                kind: VerdictKind::Unknown,
+                label: "STATUS UNKNOWN",
+                summary: "Some safety checks are unknown. Do not fly until confirmed.",
+            }
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        let mut out = String::with_capacity(1024);
+        out.push('{');
+
+        push_key(&mut out, "source_name");
+        push_str(&mut out, &self.source_name);
+
+        out.push(',');
+        push_key(&mut out, "is_demo");
+        push_bool(&mut out, self.is_demo);
+
+        out.push(',');
+        push_key(&mut out, "demo_event");
+        push_opt_str(&mut out, self.demo_event);
+
+        out.push(',');
+        push_key(&mut out, "seq");
+        let _ = write!(out, "{}", self.seq);
+
+        out.push(',');
+        push_key(&mut out, "time_us");
+        push_opt_u64(&mut out, self.time_us);
+
+        out.push(',');
+        push_key(&mut out, "arming");
+        push_opt_str(&mut out, self.arming.map(ArmingState::as_str));
+
+        out.push(',');
+        push_key(&mut out, "mode");
+        push_opt_str(&mut out, self.mode.map(FlightMode::as_str));
+
+        out.push(',');
+        push_key(&mut out, "verdict");
+        let verdict = self.verdict();
+        out.push('{');
+        push_key(&mut out, "kind");
+        push_str(&mut out, verdict.kind.as_str());
+        out.push(',');
+        push_key(&mut out, "label");
+        push_str(&mut out, verdict.label);
+        out.push(',');
+        push_key(&mut out, "summary");
+        push_str(&mut out, verdict.summary);
+        out.push('}');
+
+        out.push(',');
+        push_key(&mut out, "alarms");
+        let alarms = self.alarms();
+        out.push('[');
+        for (i, alarm) in alarms.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push('{');
+            push_key(&mut out, "level");
+            push_str(&mut out, alarm.level.as_str());
+            out.push(',');
+            push_key(&mut out, "code");
+            push_str(&mut out, alarm.code);
+            out.push(',');
+            push_key(&mut out, "what");
+            push_str(&mut out, alarm.what);
+            out.push(',');
+            push_key(&mut out, "action");
+            push_str(&mut out, alarm.action);
+            out.push('}');
+        }
+        out.push(']');
+
+        out.push(',');
+        push_key(&mut out, "arming_reasons");
+        match self.arming_reasons {
+            None => out.push_str("null"),
+            Some(reasons) => {
+                out.push('[');
+                for (i, reason) in reasons.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    let info = reason.info();
+                    out.push('{');
+                    push_key(&mut out, "code");
+                    push_str(&mut out, info.code);
+                    out.push(',');
+                    push_key(&mut out, "sentence");
+                    push_str(&mut out, info.sentence);
+                    out.push(',');
+                    push_key(&mut out, "action");
+                    push_str(&mut out, info.action);
+                    out.push('}');
+                }
+                out.push(']');
+            }
+        }
+
+        out.push(',');
+        push_key(&mut out, "attitude_rad");
+        push_opt_vec3(&mut out, self.attitude_rad, 4);
+
+        out.push(',');
+        push_key(&mut out, "sticks");
+        match self.sticks {
+            None => out.push_str("null"),
+            Some(s) => {
+                out.push('{');
+                push_key(&mut out, "roll");
+                push_opt_f32(&mut out, s.roll, 3);
+                out.push(',');
+                push_key(&mut out, "pitch");
+                push_opt_f32(&mut out, s.pitch, 3);
+                out.push(',');
+                push_key(&mut out, "yaw");
+                push_opt_f32(&mut out, s.yaw, 3);
+                out.push(',');
+                push_key(&mut out, "throttle");
+                push_opt_f32(&mut out, s.throttle, 3);
+                out.push(',');
+                push_key(&mut out, "arm_switch");
+                push_opt_bool(&mut out, s.arm_switch);
+                out.push(',');
+                push_key(&mut out, "assist_switch");
+                push_opt_bool(&mut out, s.assist_switch);
+                out.push('}');
+            }
+        }
+
+        out.push(',');
+        push_key(&mut out, "radio");
+        match self.radio {
+            None => out.push_str("null"),
+            Some(r) => {
+                out.push('{');
+                push_key(&mut out, "ok");
+                push_opt_bool(&mut out, r.ok);
+                out.push(',');
+                push_key(&mut out, "rssi_pct");
+                push_opt_f32(&mut out, r.rssi_pct, 1);
+                out.push(',');
+                push_key(&mut out, "age_ms");
+                push_opt_f32(&mut out, r.age_ms, 1);
+                out.push('}');
+            }
+        }
+
+        out.push(',');
+        push_key(&mut out, "motors");
+        out.push('[');
+        for (i, m) in self.motors.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            push_opt_f32(&mut out, *m, 3);
+        }
+        out.push(']');
+
+        out.push(',');
+        push_key(&mut out, "imu_ok");
+        push_opt_bool(&mut out, self.imu_ok);
+
+        out.push(',');
+        push_key(&mut out, "gyro_rad_s");
+        push_opt_vec3(&mut out, self.gyro_rad_s, 3);
+
+        out.push(',');
+        push_key(&mut out, "accel_m_s2");
+        push_opt_vec3(&mut out, self.accel_m_s2, 2);
+
+        out.push(',');
+        push_key(&mut out, "battery_v");
+        push_opt_f32(&mut out, self.battery_v, 2);
+
+        out.push(',');
+        push_key(&mut out, "altitude_m");
+        push_opt_f32(&mut out, self.altitude_m, 2);
+
+        out.push(',');
+        push_key(&mut out, "loop_us");
+        push_opt_u32(&mut out, self.loop_us);
+
+        out.push(',');
+        push_key(&mut out, "loop_max_us");
+        push_opt_u32(&mut out, self.loop_max_us);
+
+        out.push(',');
+        push_key(&mut out, "loop_target_us");
+        push_opt_u32(&mut out, self.loop_target_us);
+
+        out.push(',');
+        push_key(&mut out, "lost_imu");
+        push_opt_u32(&mut out, self.lost_imu);
+
+        out.push(',');
+        push_key(&mut out, "lost_radio");
+        push_opt_u32(&mut out, self.lost_radio);
+
+        out.push('}');
+        out
+    }
+}
+
+fn push_key(out: &mut String, key: &str) {
+    push_str(out, key);
+    out.push(':');
+}
+
+fn push_str(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn push_opt_str(out: &mut String, s: Option<&str>) {
+    match s {
+        Some(v) => push_str(out, v),
+        None => out.push_str("null"),
+    }
+}
+
+fn push_bool(out: &mut String, v: bool) {
+    out.push_str(if v { "true" } else { "false" });
+}
+
+fn push_opt_bool(out: &mut String, v: Option<bool>) {
+    match v {
+        Some(b) => push_bool(out, b),
+        None => out.push_str("null"),
+    }
+}
+
+fn push_opt_u32(out: &mut String, v: Option<u32>) {
+    match v {
+        Some(n) => {
+            let _ = write!(out, "{n}");
+        }
+        None => out.push_str("null"),
+    }
+}
+
+fn push_opt_u64(out: &mut String, v: Option<u64>) {
+    match v {
+        Some(n) => {
+            let _ = write!(out, "{n}");
+        }
+        None => out.push_str("null"),
+    }
+}
+
+fn push_opt_f32(out: &mut String, v: Option<f32>, prec: usize) {
+    match v {
+        Some(x) if x.is_finite() => {
+            let _ = write!(out, "{x:.prec$}");
+        }
+        _ => out.push_str("null"),
+    }
+}
+
+fn push_opt_vec3(out: &mut String, v: Option<[f32; 3]>, prec: usize) {
+    match v {
+        None => out.push_str("null"),
+        Some([a, b, c]) => {
+            out.push('[');
+            push_opt_f32(out, Some(a), prec);
+            out.push(',');
+            push_opt_f32(out, Some(b), prec);
+            out.push(',');
+            push_opt_f32(out, Some(c), prec);
+            out.push(']');
+        }
+    }
+}
