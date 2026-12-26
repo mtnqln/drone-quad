@@ -10,6 +10,7 @@ pub mod cli;
 pub mod process;
 pub mod protocol;
 pub mod runner;
+pub mod tune;
 
 pub use adapter::{
     base_cli_config, AdapterConfig, AdapterDiagnostics, BetaflightController, SitlSession,
