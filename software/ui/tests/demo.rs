@@ -56,7 +56,7 @@ fn check_demo_drone(drone: &'static simu::params::ParamsDrone) {
             if avg_m > 0.25 {
                 saw_takeoff = true;
             }
-            if let Some([roll, pitch, _]) = s.attitude_rad {
+            if let Some([Some(roll), Some(pitch), _]) = s.attitude_rad {
                 let tilt = roll.abs().max(pitch.abs());
                 if tilt > max_tilt {
                     max_tilt = tilt;
@@ -154,7 +154,9 @@ fn a_right_turn_goes_right_on_the_sticks_and_on_the_drone() {
         assert!(sticks.roll.unwrap() * right > 0.1);
         assert!(sticks.yaw.unwrap() * right > 0.1);
         assert!(sticks.pitch.unwrap() > 0.1, "a turn goes forward");
-        let [roll, pitch, yaw] = s.attitude_rad.unwrap();
+        let [Some(roll), Some(pitch), Some(yaw)] = s.attitude_rad.unwrap() else {
+            panic!("demo attitude must be known");
+        };
         let (n, first) = *before.get_or_insert((turns, yaw));
         turns += 1;
         // After one second the drone follows.

@@ -1,5 +1,8 @@
 use drivers::arming::{ReasonSet, REASONS};
-use ui::state::{AlarmLevel, ArmingState, FlightMode, RadioLink, State, Sticks, VerdictKind};
+use std::borrow::Cow;
+use ui::state::{
+    Alarm, AlarmLevel, ArmingState, FlightMode, RadioLink, Stale, State, Sticks, VerdictKind,
+};
 
 #[test]
 fn unknown_state_serializes_nulls_and_never_zero() {
@@ -29,7 +32,7 @@ fn unknown_state_serializes_nulls_and_never_zero() {
 #[test]
 fn non_finite_floats_serialize_as_null_not_zero() {
     let mut state = State::unknown("Test", false);
-    state.attitude_rad = Some([f32::NAN, f32::INFINITY, f32::NEG_INFINITY]);
+    state.attitude_rad = Some([Some(f32::NAN), Some(f32::INFINITY), Some(f32::NEG_INFINITY)]);
     state.motors = [Some(f32::NAN), Some(0.5), Some(f32::INFINITY), None];
     state.battery_v = Some(f32::NAN);
     state.sticks = Some(Sticks {
@@ -170,4 +173,174 @@ fn json_escapes_special_characters_in_source_name() {
         json.contains("\"source_name\":\"Port \\\"/dev/tty\\\" \\\\ \\n\\t\""),
         "{json}"
     );
+}
+
+#[test]
+fn partial_attitude_allows_unknown_yaw_alone() {
+    let mut state = State::unknown("Bench", false);
+    state.attitude_rad = Some([Some(0.25), Some(-0.15), None]);
+    state.attitude_note = Some("Tilt from \"gravity\"\nstill".into());
+    let json = state.to_json();
+    assert!(
+        json.contains("\"attitude_rad\":[0.2500,-0.1500,null]"),
+        "{json}"
+    );
+    assert!(
+        json.contains("\"attitude_note\":\"Tilt from \\\"gravity\\\"\\nstill\""),
+        "{json}"
+    );
+
+    let empty = State::unknown("Bench", false);
+    assert!(empty.to_json().contains("\"attitude_note\":null"));
+}
+
+#[test]
+fn stale_serializes_and_forces_fault_verdict() {
+    let clean = State::unknown("Bench", false);
+    assert!(clean.to_json().contains("\"stale\":null"));
+
+    let mut state = State::unknown("Bench", false);
+    state.arming = Some(ArmingState::Armed);
+    state.mode = Some(FlightMode::Pilot);
+    state.stale = Some(Stale {
+        title: Cow::Borrowed("OLD DATA"),
+        detail: Cow::Borrowed("No line for 1 s"),
+        action: Cow::Borrowed("Check the cable."),
+    });
+    assert_eq!(state.verdict().kind, VerdictKind::Fault);
+    assert_eq!(state.verdict().label, "NO LIVE DATA");
+    let json = state.to_json();
+    assert!(
+        json.contains(
+            "\"stale\":{\"title\":\"OLD DATA\",\"detail\":\"No line for 1 s\",\"action\":\"Check the cable.\"}"
+        ),
+        "{json}"
+    );
+}
+
+#[test]
+fn source_alarms_order_danger_first_warn_last_and_deduplicate() {
+    let mut state = State::unknown("Bench", false);
+    state.arming = Some(ArmingState::Armed);
+    state.mode = Some(FlightMode::Pilot);
+    state.imu_ok = Some(false);
+    state.source_alarms = vec![
+        Alarm {
+            level: AlarmLevel::Warn,
+            code: "custom-warn",
+            what: Cow::Borrowed("Minor warning"),
+            action: Cow::Borrowed("Inspect later."),
+        },
+        Alarm {
+            level: AlarmLevel::Danger,
+            code: "first-danger",
+            what: Cow::Borrowed("First danger alarm"),
+            action: Cow::Borrowed("Stop now."),
+        },
+        Alarm {
+            level: AlarmLevel::Danger,
+            code: "first-danger",
+            what: Cow::Borrowed("Duplicate"),
+            action: Cow::Borrowed("Ignored."),
+        },
+        Alarm {
+            level: AlarmLevel::Danger,
+            code: "second-danger",
+            what: Cow::Borrowed("Second danger alarm"),
+            action: Cow::Borrowed("Check wiring."),
+        },
+    ];
+
+    let alarms = state.alarms();
+    let codes: Vec<&str> = alarms.iter().map(|a| a.code).collect();
+    assert_eq!(
+        codes,
+        vec!["first-danger", "second-danger", "imu", "custom-warn"]
+    );
+    assert_eq!(state.verdict().kind, VerdictKind::Fault);
+    assert_eq!(state.verdict().summary, "First danger alarm");
+
+    // Radio danger alarm from source prevents duplicate derived "radio" alarm.
+    let mut radio_state = State::unknown("Bench", false);
+    radio_state.radio = Some(RadioLink {
+        ok: Some(false),
+        rssi_pct: None,
+        age_ms: None,
+    });
+    radio_state.source_alarms.push(Alarm {
+        level: AlarmLevel::Danger,
+        code: "radio-link",
+        what: Cow::Borrowed("Radio: LOST"),
+        action: Cow::Borrowed("Switch transmitter on."),
+    });
+    let rcodes: Vec<&str> = radio_state.alarms().iter().map(|a| a.code).collect();
+    assert_eq!(rcodes, vec!["radio-link"]);
+}
+
+#[test]
+fn unknown_mode_supports_ready_and_armed_verdicts() {
+    let mut ready = State::unknown("Bench", false);
+    ready.arming = Some(ArmingState::Disarmed);
+    ready.mode = None;
+    ready.arming_reasons = Some(ReasonSet::EMPTY);
+    ready.imu_ok = Some(true);
+    ready.radio = Some(RadioLink {
+        ok: Some(true),
+        rssi_pct: None,
+        age_ms: None,
+    });
+    assert_eq!(ready.verdict().kind, VerdictKind::Ready);
+
+    let mut armed = ready;
+    armed.arming = Some(ArmingState::Armed);
+    assert_eq!(armed.verdict().kind, VerdictKind::Flying);
+    assert_eq!(armed.verdict().label, "ARMED");
+}
+
+#[test]
+fn extra_details_serialize_as_label_value_pairs() {
+    let empty = State::unknown("Bench", false);
+    assert!(empty.to_json().contains("\"extra_details\":[]"));
+
+    let mut state = State::unknown("Bench", false);
+    state.extra_details = vec![
+        (Cow::Borrowed("Crystal"), Cow::Borrowed("8 MHz")),
+        (Cow::Borrowed("Sensor"), Cow::Owned("Type \"A\"".into())),
+    ];
+    let json = state.to_json();
+    assert!(
+        json.contains(
+            "\"extra_details\":[{\"label\":\"Crystal\",\"value\":\"8 MHz\"},{\"label\":\"Sensor\",\"value\":\"Type \\\"A\\\"\"}]"
+        ),
+        "{json}"
+    );
+}
+
+#[test]
+fn ui_sources_contain_no_board_names() {
+    let banned = [
+        "ares",
+        "crossfire",
+        "f103",
+        "stm32",
+        "geprc",
+        "f405",
+        "boards/",
+    ];
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for entry in std::fs::read_dir(&src_dir).expect("read ui/src") {
+        let path = entry.expect("entry").path();
+        if path.is_file() {
+            let text = std::fs::read_to_string(&path)
+                .expect("read file")
+                .to_ascii_lowercase();
+            for word in banned {
+                assert!(
+                    !text.contains(word),
+                    "{} must stay generic, found {word:?}",
+                    path.display()
+                );
+            }
+        }
+    }
 }

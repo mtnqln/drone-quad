@@ -18,7 +18,7 @@ if [ "${1-}" = setup ]; then
 fi
 if [ "${1-}" = ui ]; then
     shift
-    exec cargo run --quiet --offline --locked --manifest-path ui/Cargo.toml -- "$@"
+    exec cargo run --quiet --offline --locked -p ui -- "$@"
 fi
 if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 mode=${1-demo}
@@ -107,7 +107,6 @@ if [ "$mode" != demo ]; then
     if [ "$mode" = backtest ]; then exit 0; fi
     echo "Vérification des modules et des interfaces…"
     cargo test --quiet --frozen --workspace
-    cargo test --quiet --offline --locked --manifest-path ui/Cargo.toml
     (
         cd ..
         python3 -B outils/spec.py check

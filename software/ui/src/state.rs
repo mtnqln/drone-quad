@@ -1,6 +1,6 @@
 //! Shared telemetry state and single-function data source interface.
 use drivers::arming::{Reason, ReasonSet};
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 /// One source of live or simulated data for the interface.
 ///
@@ -90,8 +90,16 @@ impl AlarmLevel {
 pub struct Alarm {
     pub level: AlarmLevel,
     pub code: &'static str,
-    pub what: &'static str,
-    pub action: &'static str,
+    pub what: Cow<'static, str>,
+    pub action: Cow<'static, str>,
+}
+
+/// Source-reported staleness: data is missing, silent, stopped, or disconnected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stale {
+    pub title: Cow<'static, str>,
+    pub detail: Cow<'static, str>,
+    pub action: Cow<'static, str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +129,7 @@ impl VerdictKind {
 pub struct Verdict {
     pub kind: VerdictKind,
     pub label: &'static str,
-    pub summary: &'static str,
+    pub summary: Cow<'static, str>,
 }
 
 /// Complete snapshot shown by the UI. Any unknown value is `None`, never `0`.
@@ -129,6 +137,8 @@ pub struct Verdict {
 pub struct State {
     pub source_name: String,
     pub is_demo: bool,
+    /// The program on the board cannot turn a motor: never say that it is ready to fly.
+    pub no_motors: bool,
     pub demo_event: Option<&'static str>,
     pub seq: u64,
     pub time_us: Option<u64>,
@@ -136,7 +146,11 @@ pub struct State {
     pub mode: Option<FlightMode>,
     pub arming_reasons: Option<ReasonSet>,
     /// `[roll, pitch, yaw]` in radians, kernel axes: right, nose down and left are positive.
-    pub attitude_rad: Option<[f32; 3]>,
+    pub attitude_rad: Option<[Option<f32>; 3]>,
+    pub attitude_note: Option<String>,
+    pub stale: Option<Stale>,
+    pub source_alarms: Vec<Alarm>,
+    pub extra_details: Vec<(Cow<'static, str>, Cow<'static, str>)>,
     pub sticks: Option<Sticks>,
     pub radio: Option<RadioLink>,
     /// Normalized motor outputs M1..M4 (`0.0..=1.0`), `None` if unknown.
@@ -166,17 +180,24 @@ fn reason_level(reason: Reason, blocked: bool) -> AlarmLevel {
     }
 }
 
-fn push_reason(alarms: &mut Vec<Alarm>, reason: Reason, blocked: bool) {
-    let info = reason.info();
-    if alarms.iter().any(|a| a.code == info.code) {
+fn push_alarm(alarms: &mut Vec<Alarm>, alarm: Alarm) {
+    if alarms.iter().any(|a| a.code == alarm.code) {
         return;
     }
-    alarms.push(Alarm {
-        level: reason_level(reason, blocked),
-        code: info.code,
-        what: info.sentence,
-        action: info.action,
-    });
+    alarms.push(alarm);
+}
+
+fn push_reason(alarms: &mut Vec<Alarm>, reason: Reason, blocked: bool) {
+    let info = reason.info();
+    push_alarm(
+        alarms,
+        Alarm {
+            level: reason_level(reason, blocked),
+            code: info.code,
+            what: Cow::Borrowed(info.sentence),
+            action: Cow::Borrowed(info.action),
+        },
+    );
 }
 
 fn is_fault_reason(reason: Reason) -> bool {
@@ -191,6 +212,7 @@ impl State {
         Self {
             source_name: source_name.into(),
             is_demo,
+            no_motors: false,
             demo_event: None,
             seq: 0,
             time_us: None,
@@ -198,6 +220,10 @@ impl State {
             mode: None,
             arming_reasons: None,
             attitude_rad: None,
+            attitude_note: None,
+            stale: None,
+            source_alarms: Vec::new(),
+            extra_details: Vec::new(),
             sticks: None,
             radio: None,
             motors: [None; 4],
@@ -220,13 +246,26 @@ impl State {
         let mut alarms = Vec::new();
         let blocked = self.arming == Some(ArmingState::Blocked);
 
+        for alarm in self
+            .source_alarms
+            .iter()
+            .filter(|a| a.level == AlarmLevel::Danger)
+        {
+            push_alarm(&mut alarms, alarm.clone());
+        }
+
         if self.mode == Some(FlightMode::Descent) {
-            alarms.push(Alarm {
-                level: AlarmLevel::Danger,
-                code: "failsafe-descent",
-                what: "Radio link lost in flight — soft descent is active.",
-                action: "Restore the transmitter link or stay clear and disarm once on the ground.",
-            });
+            push_alarm(
+                &mut alarms,
+                Alarm {
+                    level: AlarmLevel::Danger,
+                    code: "failsafe-descent",
+                    what: Cow::Borrowed("Radio link lost in flight — soft descent is active."),
+                    action: Cow::Borrowed(
+                        "Restore the transmitter link or stay clear and disarm once on the ground.",
+                    ),
+                },
+            );
         }
 
         if let Some(reasons) = self.arming_reasons {
@@ -244,8 +283,23 @@ impl State {
         if self.mode == Some(FlightMode::Stop) && self.imu_ok != Some(false) {
             push_reason(&mut alarms, Reason::KernelStop, true);
         }
-        if self.radio.and_then(|r| r.ok) == Some(false) && self.mode != Some(FlightMode::Descent) {
+        let has_radio_alarm = alarms
+            .iter()
+            .chain(self.source_alarms.iter())
+            .any(|a| matches!(a.code, "radio" | "radio-link"));
+        if self.radio.and_then(|r| r.ok) == Some(false)
+            && self.mode != Some(FlightMode::Descent)
+            && !has_radio_alarm
+        {
             push_reason(&mut alarms, Reason::Radio, blocked);
+        }
+
+        for alarm in self
+            .source_alarms
+            .iter()
+            .filter(|a| a.level == AlarmLevel::Warn)
+        {
+            push_alarm(&mut alarms, alarm.clone());
         }
 
         alarms
@@ -253,34 +307,32 @@ impl State {
 
     /// Beginner summary: can I fly, and if not, why.
     pub fn verdict(&self) -> Verdict {
-        let (Some(arming), Some(mode)) = (self.arming, self.mode) else {
-            return Verdict {
-                kind: VerdictKind::Unknown,
-                label: "STATUS UNKNOWN",
-                summary: "Waiting for complete status from the drone. Do not fly.",
-            };
-        };
+        let alarms = self.alarms();
+        let has_source_danger = self
+            .source_alarms
+            .iter()
+            .any(|a| a.level == AlarmLevel::Danger);
 
-        if mode == FlightMode::Descent {
+        if let Some(stale) = &self.stale {
+            let first_danger = alarms.first().filter(|a| a.level == AlarmLevel::Danger);
+            let label = if first_danger.is_some_and(|a| a.code == "motors-image") {
+                "STOPPED — FAULT"
+            } else {
+                "NO LIVE DATA"
+            };
+            let summary = first_danger.map_or_else(|| stale.title.clone(), |a| a.what.clone());
             return Verdict {
-                kind: VerdictKind::Failsafe,
-                label: "FAILSAFE DESCENT",
-                summary: "Radio link lost in flight. Drone is descending slowly.",
+                kind: VerdictKind::Fault,
+                label,
+                summary,
             };
         }
 
-        let alarms = self.alarms();
-        let has_fault = matches!(mode, FlightMode::Stop | FlightMode::Cut)
-            || self.imu_ok == Some(false)
-            || (arming == ArmingState::Blocked
-                && self
-                    .arming_reasons
-                    .is_some_and(|rs| rs.iter().any(is_fault_reason)));
-
-        if has_fault {
-            let summary = alarms
-                .first()
-                .map_or("Motors stopped for safety.", |a| a.what);
+        if has_source_danger {
+            let summary = alarms.first().map_or_else(
+                || Cow::Borrowed("Source reported a critical fault."),
+                |a| a.what.clone(),
+            );
             return Verdict {
                 kind: VerdictKind::Fault,
                 label: "STOPPED — FAULT",
@@ -288,18 +340,69 @@ impl State {
             };
         }
 
-        if arming == ArmingState::Armed && mode == FlightMode::Pilot {
+        let Some(arming) = self.arming else {
             return Verdict {
-                kind: VerdictKind::Flying,
-                label: "FLYING",
-                summary: "Armed and under pilot control.",
+                kind: VerdictKind::Unknown,
+                label: "STATUS UNKNOWN",
+                summary: Cow::Borrowed("Waiting for complete status from the drone. Do not fly."),
+            };
+        };
+
+        if self.mode == Some(FlightMode::Descent) {
+            return Verdict {
+                kind: VerdictKind::Failsafe,
+                label: "FAILSAFE DESCENT",
+                summary: Cow::Borrowed("Radio link lost in flight. Drone is descending slowly."),
+            };
+        }
+
+        let has_fault = matches!(self.mode, Some(FlightMode::Stop | FlightMode::Cut))
+            || self.imu_ok == Some(false)
+            || (arming == ArmingState::Blocked
+                && self
+                    .arming_reasons
+                    .is_some_and(|rs| rs.iter().any(is_fault_reason)));
+
+        if has_fault {
+            let summary = alarms.first().map_or_else(
+                || Cow::Borrowed("Motors stopped for safety."),
+                |a| a.what.clone(),
+            );
+            return Verdict {
+                kind: VerdictKind::Fault,
+                label: "STOPPED — FAULT",
+                summary,
+            };
+        }
+
+        if arming == ArmingState::Armed && matches!(self.mode, Some(FlightMode::Pilot) | None) {
+            if self.no_motors {
+                return Verdict {
+                    kind: VerdictKind::Flying,
+                    label: "ARMED — TEST ONLY",
+                    summary: Cow::Borrowed("This program cannot turn a motor."),
+                };
+            }
+            return if self.mode.is_some() {
+                Verdict {
+                    kind: VerdictKind::Flying,
+                    label: "FLYING",
+                    summary: Cow::Borrowed("Armed and under pilot control."),
+                }
+            } else {
+                Verdict {
+                    kind: VerdictKind::Flying,
+                    label: "ARMED",
+                    summary: Cow::Borrowed("Board reports armed."),
+                }
             };
         }
 
         if !alarms.is_empty() || arming == ArmingState::Blocked {
-            let summary = alarms
-                .first()
-                .map_or("Arming is currently blocked.", |a| a.what);
+            let summary = alarms.first().map_or_else(
+                || Cow::Borrowed("Arming is currently blocked."),
+                |a| a.what.clone(),
+            );
             return Verdict {
                 kind: VerdictKind::CannotArm,
                 label: "CANNOT FLY YET",
@@ -308,22 +411,32 @@ impl State {
         }
 
         let checks_confirmed = arming == ArmingState::Disarmed
-            && mode == FlightMode::Idle
+            && matches!(self.mode, Some(FlightMode::Idle) | None)
             && self.arming_reasons == Some(ReasonSet::EMPTY)
             && self.imu_ok == Some(true)
             && self.radio.and_then(|r| r.ok) == Some(true);
 
-        if checks_confirmed {
+        if checks_confirmed && self.no_motors {
+            Verdict {
+                kind: VerdictKind::Ready,
+                label: "CHECKS OK — TEST ONLY",
+                summary: Cow::Borrowed("This program cannot turn a motor. It cannot fly."),
+            }
+        } else if checks_confirmed {
             Verdict {
                 kind: VerdictKind::Ready,
                 label: "READY TO FLY",
-                summary: "All checks passed. Flip the arm switch with low throttle when clear.",
+                summary: Cow::Borrowed(
+                    "All checks passed. Flip the arm switch with low throttle when clear.",
+                ),
             }
         } else {
             Verdict {
                 kind: VerdictKind::Unknown,
                 label: "STATUS UNKNOWN",
-                summary: "Some safety checks are unknown. Do not fly until confirmed.",
+                summary: Cow::Borrowed(
+                    "Some safety checks are unknown. Do not fly until confirmed.",
+                ),
             }
         }
     }
@@ -370,8 +483,26 @@ impl State {
         push_str(&mut out, verdict.label);
         out.push(',');
         push_key(&mut out, "summary");
-        push_str(&mut out, verdict.summary);
+        push_str(&mut out, &verdict.summary);
         out.push('}');
+
+        out.push(',');
+        push_key(&mut out, "stale");
+        match &self.stale {
+            None => out.push_str("null"),
+            Some(stale) => {
+                out.push('{');
+                push_key(&mut out, "title");
+                push_str(&mut out, &stale.title);
+                out.push(',');
+                push_key(&mut out, "detail");
+                push_str(&mut out, &stale.detail);
+                out.push(',');
+                push_key(&mut out, "action");
+                push_str(&mut out, &stale.action);
+                out.push('}');
+            }
+        }
 
         out.push(',');
         push_key(&mut out, "alarms");
@@ -389,10 +520,10 @@ impl State {
             push_str(&mut out, alarm.code);
             out.push(',');
             push_key(&mut out, "what");
-            push_str(&mut out, alarm.what);
+            push_str(&mut out, &alarm.what);
             out.push(',');
             push_key(&mut out, "action");
-            push_str(&mut out, alarm.action);
+            push_str(&mut out, &alarm.action);
             out.push('}');
         }
         out.push(']');
@@ -425,7 +556,11 @@ impl State {
 
         out.push(',');
         push_key(&mut out, "attitude_rad");
-        push_opt_vec3(&mut out, self.attitude_rad, 4);
+        push_opt_opt_vec3(&mut out, self.attitude_rad, 4);
+
+        out.push(',');
+        push_key(&mut out, "attitude_note");
+        push_opt_str(&mut out, self.attitude_note.as_deref());
 
         out.push(',');
         push_key(&mut out, "sticks");
@@ -523,6 +658,23 @@ impl State {
         push_key(&mut out, "lost_radio");
         push_opt_u32(&mut out, self.lost_radio);
 
+        out.push(',');
+        push_key(&mut out, "extra_details");
+        out.push('[');
+        for (i, (label, value)) in self.extra_details.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push('{');
+            push_key(&mut out, "label");
+            push_str(&mut out, label);
+            out.push(',');
+            push_key(&mut out, "value");
+            push_str(&mut out, value);
+            out.push('}');
+        }
+        out.push(']');
+
         out.push('}');
         out
     }
@@ -606,6 +758,21 @@ fn push_opt_vec3(out: &mut String, v: Option<[f32; 3]>, prec: usize) {
             push_opt_f32(out, Some(b), prec);
             out.push(',');
             push_opt_f32(out, Some(c), prec);
+            out.push(']');
+        }
+    }
+}
+
+fn push_opt_opt_vec3(out: &mut String, v: Option<[Option<f32>; 3]>, prec: usize) {
+    match v {
+        None => out.push_str("null"),
+        Some([a, b, c]) => {
+            out.push('[');
+            push_opt_f32(out, a, prec);
+            out.push(',');
+            push_opt_f32(out, b, prec);
+            out.push(',');
+            push_opt_f32(out, c, prec);
             out.push(']');
         }
     }

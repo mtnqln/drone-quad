@@ -186,6 +186,7 @@ version = "0.1.0"
 dependencies = [
  "backup",
  "drivers",
+ "ui",
 ]
 
 [[package]]
@@ -216,6 +217,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "ui"
+version = "0.1.0"
+dependencies = [
+ "controle",
+ "drivers",
+ "simu",
 ]
 
 [[package]]
