@@ -135,7 +135,7 @@ fn print_group_table(
 ) {
     println!("\n### {title} — `{drone_name}`\n");
     println!(
-        "| Controller | S | S 95% CI vs Present | gust (°) | delay (ms) | over (%) | wobble (rad/s) | dU/ms | crashes (G/S/D/K/L/W/R) |"
+        "| Controller | S | S 95% CI vs Present | gust (°) | delay (ms) | over (%) | wobble (rad/s) | dU/ms | crashes (G/S/D/K/L/W/R/DR) |"
     );
     println!("|---|---:|---|---:|---:|---:|---:|---:|---|");
     for (i, &(label, res)) in kinds.iter().enumerate() {
@@ -147,13 +147,13 @@ fn print_group_table(
         };
         let c = res.crashes_by_group();
         println!(
-            "| {label} | {s:.4} | {ci_str} | {:.3} | {:.2} | {:.2} | {:.4} | {:.4} | {}/{}/{}/{}/{}/{}/{} |",
+            "| {label} | {s:.4} | {ci_str} | {:.3} | {:.2} | {:.2} | {:.4} | {:.4} | {}/{}/{}/{}/{}/{}/{}/{} |",
             res.mean_gust_err(),
             res.mean_delay_ms(),
             res.mean_overshoot_pct(),
             res.mean_wobble(),
             res.mean_motor_act(),
-            c[0], c[1], c[2], c[3], c[4], c[5], c[6],
+            c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
         );
     }
 }

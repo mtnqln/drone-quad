@@ -1,72 +1,63 @@
-# Flight Controller Contest (Final Verdict)
+# Flight Controller Contest — Final Report (Round 3)
 
-**Verdict: NO controller passes all five rules written before the final flights, so nothing changes in `software/vol` yet.** Three facts:
+**Verdict: KEEP `Gains::DEFAULT` active.** The kernel now accepts validated per-drone `controle::Gains` (`Vol::set_gains`/`with_gains`, `Gains::DEFAULT` bit-identical over 84 MB `bits` output, `+2.05` M4F cycles/tick). Round 3 gains passed all 6 contest rules (`-29.3%` to `-32.7%` vs `Present`, beat `Classic` over the whole 95 % CI, `-24.1%` to `-31.4%` motor activity, 12/12 attacks, 29/29 normal takeoff, `night_review > 0.15`), **but broke 4 existing `simu` tests** (plus `drivers/tests/flight.rs` wiring). No existing test was edited.
 
-- **Our kernel with its present gains loses to the classic controller**: total error 15 % (large drone) and 22 % (small drone) lower for the classic one, at 2 kHz.
-- **The same kernel with new gains (`PresentTuned`) wins against the present one by 24 to 32 %**, with less motor activity and no extra cycle. Against the classic controller it is clearly better on the large drone and about equal on the small one at 2 kHz. It is refused for one crash more (6 of 10 against 5) in the fast descent at 8 kHz.
-- **Half of the fast descents of the large drone crash with every controller.** To be understood first: a real weakness, or a test that is too hard.
+**In short:**
 
-The gains were searched in a box, and one stopped at its edge (`angle_kp` = 3.0): a wider search can do better.
+- **Gains are now settings of each drone**, checked at start. Today's values stay active, with identical motor values.
+- **New gains are about 30 % better than today and beat the classic controller on both drones**, with a quarter less motor activity. **Not active:** they fail four present safety tests. One is serious: a wrong propeller is balanced in the air instead of stopped at takeoff.
+- **The fast descents do not crash because of the control.** The simulated pilot brakes too late with a tired battery: a perfect controller hits the ground just as often.
 
-Simulation only for `grand-drone` (440 mm) and `petit-drone` (260 mm). Nothing here proves real flight or comparison with Betaflight (#93). The **classic controller** was written only from public docs and papers; no GPL code (Betaflight, Cleanflight, INAV, ArduPilot, PX4) was read or copied.
+## 1. Why `grand-drone` Fast Descents (`20 → 8 m`) Crash
 
-## Pre-Registered Protocol (Saved Before Final Flights)
+On retired #254 seeds (`0x8000_0000`, `n=40` @ 2 kHz; `0x9000_0000`, `n=10` @ 8 kHz; `examples/diagnose_descent.rs`):
+- **Not a control failure:** all 100 closed-loop crashes are level ground impacts (`max_tilt <= 4.9°`, `0` cuts/stops).
+- **Not pure thrust impossibility:** zero-tilt oracles commanding `0.75` or `1.00` from `t = 0.02 s` crash `0/40` and `0/10`.
+- **Cause:** `Pilote`'s late braking + `0.75` cap compounds with `25%` wash lift loss, battery sag, and `power.curve`. Even noiseless zero-tilt `Oracle-075` crashes **`24/40` (60 %)** @ 2 kHz and **`6/10` (60 %)** @ 8 kHz (e.g. `idx=3`: `avail_075 = 11.40 N < weight = 11.77 N`).
+- **Why #254 `PresentTuned` lost `6/10` vs `5/10` @ 8 kHz (`idx=6`):** `slow_brake` (`tau_down = 2·tau_up`) rectifies motor chatter into phantom lift (`Present`: `|du|=0.0079`, `+0.363 N`; `PresentTuned`: `|du|=0.0032`, `+0.172 N`). Without `slow_brake` or IMU noise, all controllers crash identically.
+- **Added `descent_real` beside unchanged `descent`:** `30 → 20 m`, `Pilote` cap `0.75`, `charge ∈ [0.75, 1.00]`, `curve ∈ [0.00, 0.20]`, `mass ×[0.85, 1.08]`, `thrust ×[0.92, 1.25]` → `0/200` `Oracle-075` fails, `200/200` reach `vz < -2.0 m/s`, `min_z = 8.09 m`.
 
-- **Shell:** all controllers run inside identical `Shell<F, C>` (`no_std`, `f32`, zero alloc, bounded time) matching `controle::Vol<F>` bit-for-bit (`tests/unit_shell.rs`).
-- **Random model:** mass `×[0.85, 1.18]`, inertia `×mass_ratio×[0.85, 1.15]`, thrust `×[0.82, 1.25]`, motor spread `[0.93, 1.00]`, lag `tau_m×[0.6, 1.8]`, `Effects { ground, wash, slow_brake }`, vibration freq `×[0.75, 1.25]` & amp `×[0.5, 2.2]`, `part_rotor∈[0.2, 1.0]`, noise `×[0.5, 2.5]`, biases `±0.01 rad/s` & `±0.15 m/s²`, delay `0–3` ticks (2 kHz), `imu_hz∈{1000, 2000}`, wind `±3 m/s` + `Gusts::STRONG×[0.5, 1.3]`, parasitic torque `±4%` RP / `±3%` yaw, battery `Power::severe(0.45..1.0)` & curve `0..0.6`.
-- **Groups (7):** `gust`, `step`, `descent` (`20→8 m`), `knock`, `low_bat` (`0.79/0.75..0.85`), `weak_motor` (`0.55–0.75`), `late_read` (`1.5–2.0 ms` holds + RPM loss). **Attacks (6):** `atk_thrust_2x`, `atk_thrust_05x` (linear power, `0.85×` mass), `atk_slow_motor` (`2.5×`), `atk_damaged_prop` (`0.50` + `2.5×` vib), `atk_noisy_gyro` (`8×`), `atk_sat_lost`.
-- **Disjoint seeds:** `train=0x1000_0000` (12×4), `choose=0x2000_0000` (16×7), `final=0x8000_0000` (40×7, **used once**), `final_8k=0x9000_0000` (10×7, **used once**), `attack=0xA000_0000` (16×6, **used once**); `--short` uses `0x3500_0000`–`0x3700_0000`. Earlier `0x5000_0000`–`0x7000_0000` were retired before final evaluation after a smoke run touched them at `n=2`. Equal tuning budget: 24 quasi-random + 24 coordinate-refinement evals on `train`, top-4 picked on `choose`.
-- **Score (`Present = 1.000`, lower is better):** `S = 0.35*(gust/b) + 0.25*(delay/b) + 0.20*((over+2)/(b+2)) + 0.20*(wobble/b)`. 4,000 paired bootstrap resamples.
-- **Kept only if:** (1) 95% CI `hi <= -5%` vs `Present` and `S <= Classic` on both drones (2 kHz); (2) crashes `<= Present` in every group (2 & 8 kHz); (3) mean `dU/ms <= Present` (2 & 8 kHz); (4) all 6 attacks: crashes `<= Present` and angle error `<= +15%`; (5) M4F 8 kHz mean `< 21,000` cycles.
+## 2. Round 3 Once-Used Contest Results (`0xB100_0000`..`0xE100_0000`)
 
-## Final Results (`0x8000_0000` / `0x9000_0000` / `0xA000_0000`, Used Once)
+Wider box (`angle_kp [1.5,16]`, `kp [0.04,0.55]`, `ki [0.005,0.45]`, `kd [0.0001,0.008]`, `yaw_kp [0.1,1.0]`, `yaw_ki [0.005,0.35]`), `48+48` evals (`16×4` `TRAIN_REAL`), attack- & safety-gated on `choose` (`24×8` @ 2k, `12×8` @ 8k, `16×6` attacks). Physics-scaled formula (`1/G_rp`, `1/G_yaw`) lost on `choose` (`grand=0.8364`, `petit=1.0564`). Round 2 (`0xB000_0000`..`0xE000_0000`) was retired after `petit` missed `atk_thrust_2x` (`+21.5% > +15%`).
 
-| Controller | Kept? | Grand 2 kHz S (95% CI) | Petit 2 kHz S (95% CI) | Grand 8 kHz S | Petit 8 kHz S | Why rejected |
-|---|---|---|---|---|---|---|
-| **Present** | base | `1.000` (dU `82.9`) | `1.000` (dU `96.8`) | `1.000` (dU `209.4`) | `1.000` (dU `243.5`) | baseline |
-| **PredictorGains** | NO | `+9.9% [+3.2,+17.6]` | `-3.4% [-8.9,+3.2]` | `+29.9%` | `-7.6%` | slow step/over; `descent` 21/20 & 6/5; `atk_slow_motor` 4 crashes (+155%) |
-| **PresentTuned** | **NO** | **`-32.3% [-34.5,-29.8]`** | **`-24.2% [-26.8,-21.2]`** | **`-26.0%`** (dU `99.1`) | **`-21.5%`** (dU `238.4`) | **only** `grand` 8 kHz `descent`: `6` vs `5` crashes (passes all else!) |
-| **Classic** | NO | `-14.9% [-20.0,-9.5]` | `-22.2% [-28.6,-11.9]` | `-13.5%` | `+75.6%` (6 knock) | `low_bat` 1/0, 8k `descent` 6/5, 8k `knock` 6/0, `atk_damaged_prop` 1/0 |
-| **Indi** | NO | `-25.2% [-29.5,-20.0]` | `-7.3% [-12.9,-0.4]` | `-13.7%` (dU `32.9`) | `-1.4%` (dU `14.2`) | `petit` CI `hi > -5%` & worse than Classic; `atk_slow_motor` 6/0 & 1/0 (+271%/+290%) |
-| **IndiAdapt** | NO | `+104.8% [+63.8,+151.0]` | `+172.7% [+106.6,+256.4]` | `+146.5%` | `+235.4%` | tuner picked high `k_rate=81.3` -> wobble; extra knock/slow-motor crashes |
+- **Round 3 candidates:** `grand` `3.45 / 0.16 / 0.28 / 0.0019` (yaw `0.72 / 0.35`); `petit` `3.05 / 0.16 / 0.28 / 0.0016` (yaw `0.85 / 0.35`).
+- **`Classic` (`BEST-0-KNOCK`):** `grand` `5.07/0.117/0.096/0.00321/ff=0.0142`; `petit` `11.40/0.073/0.285/0.00300/ff=0.0053`.
 
-- **Who wins at what (2 kHz final):** gusts: `PredictorGains` (`-32.6%` grand / `-27.6%` petit) and `Indi` (`-30.1%` grand); step delay: `PresentTuned` (`55.7 ms` vs `71.2`) and `Classic` (`29.8 ms` vs `35.5` petit); overshoot: `Indi` (`0.00–0.01%`) and `PresentTuned` (`0.01–0.02%`); descent wobble: `PresentTuned` (`0.015`/`0.028` vs `0.032`/`0.040`); motor activity: `Indi` (`38.3`/`12.5` vs `82.9`/`96.8` dU/ms). `IndiAdapt` triggered fallback on `7/280` grand and `16/280` petit flights (`g_hat/g0 ≈ 0.80–0.82`, `tau_hat ≈ 0.034–0.037 s`).
-- **Tuned gains (`choose`):** `PresentTuned` grand `3.0/0.301/0.077/0.0012` (yaw `0.597/0.154`), petit `3.0/0.169/0.204/0.0029` (yaw `0.555/0.146`); `Classic` grand `6.95/0.126/0.057/0.0060/ff=0.0148`, petit `3.58/0.188/0.188/0.0014/ff=0.0030`; `Indi` shared `3.0/15.0/0.80/40.3 Hz/0.982/27.7`; `IndiAdapt` shared `5.05/81.3/1.14/37.3 Hz/0.790/33.5/mu_g=0.124/mu_tau=0.0021`.
-- **Attacks (`2 kHz`, err Δ% vs Present):** `PresentTuned` passed all 12/12 (`0` extra crashes; grand `-11/-33/-17/-49/-20/+6%`, petit `-6/-36/-25/-42/-18/+8%`). `Indi` excelled on `atk_damaged_prop` (`-82%/-61%`, 0 crashes) and `atk_thrust_05x` (`-49%/-40%`) but broke on `atk_slow_motor` (`+271%/+290%`). `Classic` broke on `petit atk_damaged_prop` (`1/0`).
+| Drone / Rate | `PresentTuned` `S_real` (95 % CI vs `Present`) | 95 % CI vs `Classic` | `Classic` `S_real` | `dU/ms` (`P → PT`) | Crashes (`G/S/D/K/L/W/R/DR`, `P → PT`) |
+|---|---|---|---|---|---|
+| `grand` 2 kHz (`80×8`) | `0.6992` **`-30.08% [-32.61,-27.21]`** | **`-6.30% [-8.60,-4.04]`** | `0.7461` | `83.73 → 63.51` | `0/0/37/0/1/2/0/0` (same) |
+| `grand` 8 kHz (`24×8`) | `0.6729` **`-32.71% [-36.94,-27.78]`** | **`-19.63% [-26.43,-13.88]`** | `0.8372` | `208.56 → 144.96` | `0/0/11/1/0/0/0/0` (same) |
+| `petit` 2 kHz (`80×8`) | `0.7048` **`-29.52% [-33.08,-24.80]`** | **`-42.15% [-49.39,-31.31]`** | `1.2184` | `97.70 → 69.66` | `0/0/0/0/0/0/0/0` (same) |
+| `petit` 8 kHz (`24×8`) | `0.7068` **`-29.32% [-33.45,-23.56]`** | **`-49.39% [-57.69,-40.44]`** | `1.3966` | `240.80 → 165.30` | `0/0/0/0/0/0/0/0` (same) |
 
-## Compute Cost (Bare-Metal `no_std`, Zero Allocation, `f32`)
+- **Attacks (2 kHz, `24×6`):** all 12/12 passed (`grand`: `-25.0/-49.1/-28.7/-54.1/-35.7/+3.9%`, same crashes; `petit`: `-6.9/-49.6/-29.7/-53.4/-20.1/+7.4%`, `0` crashes).
+- **Safety (`0xE100_0000`):** `night_review` `grand=0.1565`, `petit=0.1659`; `wild_takeoff` `29/29` @ 400 & 8 kHz; `prop_loss`, `vols.rs`, `radio_loss`, `hard_landings`, `pure_gust_observer` OK; `knocks` `petit 64/64 & 16/16`, `grand 16/16` @ 8k & `63/64` @ 400 (identical to `Present` `63/64`, same `knock 23`).
+- **`Descent` oracle check:** `0` extra crashes on `Oracle-075`-survivable flights (`grand` `41/80` & `14/24`, `petit` `1/80` & `0/24`).
+- **Why NOT activated (4 existing `simu` tests failed unchanged, plus `drivers`):**
+  1. `wild_takeoff::slow_takeoff_faults_are_still_cut`: `slow_wrong_prop(0)` on `grand` 400 Hz NOT cut (`max_tilt=13.6°, omega=0.3`; `ki=0.28` integrates wrong-prop torque and `angle_kp=3.45` balances it statically).
+  2. `knock::recovery_after_a_knock`: `grand` full-throttle diagonal `18 rad/s` knock hit `115.4°`, lost `11.22 m` (`0.99 s`).
+  3. `motor_limits` (3 tests): `full_throttle_with_yaw` (`4.81°/5.64°` vs `2.9–3.0°`), `low_throttle_active_tilt` (`petit 5.98°`), `near_zero_throttle` (`petit 5.54°`).
+  4. `gust_flights::gusts_never_crash_a_drone_with_a_good_gyro`: hit bound (`tilt=0.343, err=0.069, sat=0.160 s, lost=0`).
+  5. `drivers/tests/flight.rs`: `drivers::Flight` still constructs `Vol::initialiser` (`Gains::DEFAULT`), mismatching `Noyau::new`.
 
-| Controller | M4F Inner / Full 400 Hz (mean) | M4F `.text` | M3 Median [lo..hi] | M3 99% [lo..hi] | M3 Worst [lo..hi] | M3 Stack |
-|---|---:|---:|---:|---:|---:|---:|
-| Present / Predictor / PresentTuned | 2,431 / 4,697 (**2,544**, 12%) | 19,314 B | 18,746..30,492 | 53,287..86,700 | 53,512..87,006 | 784 B |
-| Classic | 3,815 / 5,662 (**3,907**, 19%) | 23,944 B | 61,828..100,701 | 95,542..156,163 | 95,656..156,335 | 1,176 B |
-| Indi | 4,345 / 6,535 (**4,454**, 21%) | 25,234 B | 37,883..61,231 | 72,387..116,996 | 72,589..117,222 | 832 B |
-| IndiAdapt | 6,744 / 8,941 (**6,854**, 33%) | 31,062 B | 62,732..101,816 | 97,288..157,922 | 97,622..158,492 | 1,000 B |
+## 3. Integer Kernel (`software/fixed` Untouched) & Sensitivity
 
-*All fit Cortex-M4F 8 kHz (21,000 cycles; `Classic` bounds its 3-axis loop at 3 trips, `IndiAdapt` bounds `is_model_pinned` at 2). None of the float controllers fit 2 kHz on a 72 MHz Cortex-M3 without FPU (36,000 cycles).*
+Exact split `i32` formulas (`mul_div_i32(x, n, d) = (x / d) * n + (x % d) * n / d`; `0` overflows, `0` mismatches vs `i64` across extremes + 3M random tuples; `examples/fixed_proof.rs`):
+- `grand`: `angle_kp=69/20, kp=4/25, ki=7/25, kd_us=1900 (max_diff=171_053), yaw_kp=18/25, yaw_ki=7/20`. Contest 2k: `S=0.6953` vs `0.6944` `f32` (`lockstep <= 6/2000` counts).
+- `petit`: `angle_kp=61/20, kp=4/25, ki=7/25, kd_us=1600 (max_diff=203_125), yaw_kp=17/20, yaw_ki=7/20`. 90 `crossfire`-style flights: `0` bad, `max_d_ang=0.074°`. Contest 2k: `S=0.7133` vs `0.7129` `f32` (`lockstep <= 5/2000` counts).
 
-## Reproduce & Missing `software/vol` Getters
+Sensitivity where Round 3 gains stay `< 1.000` with `<= Present` crashes (`SENS_BASE = 0xF000_0000`, `8×3=24` flights/pt):
 
-```sh
-cargo run --offline --release --manifest-path software/Cargo.toml -p contest -- --jobs 5
-cargo run --offline --release --manifest-path software/Cargo.toml -p contest -- --short --jobs 5
-python3 -B software/contest/probes/cycles.py
-```
+| Drone / Rate | Thrust (`×` nom) | Motor lag `tau_m` (ms) | Drag (`×`) | Loop delay (ms) |
+|---|---|---|---|---|
+| `grand` 2 kHz | `{0.40–0.65, 1.00–4.00}` (`0.80`: `0/1`) | `[7.5, 100.0]` (`0/0`) | `[0.25, 4.00]` (`0/0`) | **`[0.0, 10.0]`** (`15`: `S=4.56`) |
+| `grand` 8 kHz | `[0.40, 4.00]` (`0/0` on `1.0–4.0`) | `[7.5, 100.0]` (`0/0`) | `[0.25, 4.00]` (`0/0`) | **`[0.0, 10.0]`** (`15`: `S=6.15`) |
+| `petit` 2 kHz | `{0.50–2.00, 3.00}` (`2.5/4.0`: `S=1.05/1.12`) | `[7.5, 100.0]` (`0/0`) | `[0.25, 4.00]` (`0/0`) | **`[0.0, 5.0]`** (`7.5`: `S=2.26`) |
+| `petit` 8 kHz | `{0.50–2.00, 3.00, 4.00}` (`2.5`: `S=1.04`) | `[7.5, 100.0]` (`0/0`) | `[0.25, 4.00]` (`0/0`) | **`[0.0, 5.0]`** (`7.5`: `S=2.50`) |
 
-- **Follow-up issue:** test `PresentTuned`'s gains (and check `grand` 8 kHz `descent` + `vol/tests/night_review.rs` + wild-takeoff cuts) in a dedicated issue — no code was changed here.
-- **Missing public getters in `software/vol` (worked around by mirroring in `src/shell.rs`):** `observer`, `descent`, `safety`, `battery::Battery`, `guard::Guard::{at, check_imu, idle, trip}`, `attitude::EstimateurAttitude::{propager, corriger}`, `cascade::mix_limited`.
+## 4. Cycles, Reproduce & Limits
 
-## What Is Not Proven
-
-- Propeller wash is modeled only as uniform lift loss (`effects.rs`), not turbulent vortex-ring wobble or asymmetric flapping.
-- Rigid-body frame only; drag, motor curve, lag, and noise amplitudes are assumptions.
-- Equal-budget 48-eval search caused `IndiAdapt` (8D) and `Classic` (9D, 8 kHz petit) to pick fragile corners; a real tuner with wider budget or stability margin checks could shift `Indi` and `Classic`.
-- Real-world comparison against Betaflight hardware/firmware belongs to issue #93.
-
-## Sources
-
-- Betaflight public docs (no code read): [DSHOT RPM Filtering](https://betaflight.com/docs/wiki/guides/current/DSHOT-RPM-Filtering), [PID Tuning Tab](https://betaflight.com/docs/wiki/app/pid-tuning-tab), [Feed-Forward 2.0](https://betaflight.com/docs/wiki/guides/current/Feed-Forward-2-0).
-- P. A. Regalia, *IEEE Trans. Signal Process.*, 39(9):2124–2128, 1991 (`10.1109/78.134453`).
-- S. Sieberling, Q. P. Chu, J. A. Mulder, *JGCD*, 33(6):1732–1742, 2010 (`10.2514/1.49978`).
-- E. J. J. Smeur, Q. Chu, G. C. H. E. de Croon, *JGCD*, 39(3):450–461, 2016 (`10.2514/1.G001490`).
-- E. Tal, S. Karaman, *IEEE Trans. Control Syst. Technol.*, 29(3):1203–1218, 2021.
+- **Cortex-M4F 8 kHz (`tick.py`, budget `21,000`):** between `1951 → 1953` (`+2`), full `4223 → 4226` (`+3`), mean `2064.6 → 2066.65` (`+2.05`), worst on time `5300 → 5303`, 20 missed `7566 → 7569`. (No float controller fits 72 MHz Cortex-M3 @ 2 kHz.)
+- **Reproduce:** `cargo run --offline --release -p contest --example {diagnose_descent,diagnose_safety,search_gains,fixed_proof,sensitivity}` · `python3 -B software/contest/probes/cycles.py`
+- **Next step / limits:** keep `angle_kp >= 4.5` or lower `ki` (or stage gains after takeoff confirmation, see #223/#259) to clear `slow_wrong_prop`, `knock.rs`, `motor_limits.rs`, and `gust_flights.rs`. Simulation only: thrust, lag, drag, and wash remain unmeasured (#43); real Betaflight check is #93. No GPL code was read or copied.

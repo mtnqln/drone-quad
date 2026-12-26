@@ -1,7 +1,7 @@
 use crate::{
     attitude::EstimateurAttitude,
     battery::{Battery, BatteryLimits, BatteryStatus},
-    cascade::Cascade,
+    cascade::{Cascade, Gains},
     guard::{Guard, Input, Mode, Request},
     gyro::GyroFilter,
     observer::Observer,
@@ -121,6 +121,22 @@ impl<const F: u32> Vol<F> {
     pub fn with_soft_descent(mut self) -> Self {
         self.garde.descent = Some(Default::default());
         self
+    }
+    /// Sets per-drone cascade PID gains. Accepted only before the first tick while idle.
+    pub fn set_gains(&mut self, gains: Gains) -> Option<()> {
+        if !self.garde.idle() || self.capteurs.precedent.is_some() {
+            return None;
+        }
+        self.pid = Cascade::with_gains(gains)?;
+        Some(())
+    }
+    /// Builder form of [`Self::set_gains`], accepted only before the first tick while idle.
+    pub fn with_gains(mut self, gains: Gains) -> Option<Self> {
+        self.set_gains(gains)?;
+        Some(self)
+    }
+    pub fn gains(&self) -> Gains {
+        self.pid.gains()
     }
     pub fn set_battery(&mut self, limits: BatteryLimits) -> Option<()> {
         self.battery.configure(limits)

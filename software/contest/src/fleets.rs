@@ -20,6 +20,16 @@ pub const SHORT_ATK_BASE: u64 = 0x3700_0000;
 pub const FINAL_BASE: u64 = 0x8000_0000;
 pub const FINAL_8K_BASE: u64 = 0x9000_0000;
 pub const ATTACK_BASE: u64 = 0xA000_0000;
+/// Fresh final seeds for Round 2 (retired after evaluation).
+pub const FINAL2_BASE: u64 = 0xB000_0000;
+pub const FINAL2_8K_BASE: u64 = 0xC000_0000;
+pub const ATTACK2_BASE: u64 = 0xD000_0000;
+pub const SAFETY2_BASE: u64 = 0xE000_0000;
+/// Fresh final seeds for Round 3 (attack-gated on choose; used once).
+pub const FINAL3_BASE: u64 = 0xB100_0000;
+pub const FINAL3_8K_BASE: u64 = 0xC100_0000;
+pub const ATTACK3_BASE: u64 = 0xD100_0000;
+pub const SAFETY3_BASE: u64 = 0xE100_0000;
 
 /// Standard flight duration in microseconds (4.5 s).
 pub const FLIGHT_US: u64 = 4_500_000;
@@ -36,10 +46,12 @@ pub enum Group {
     LowBat,
     WeakMotor,
     LateRead,
+    /// Realistic fast descent (30 -> 20 m, 0% Oracle-075 failures) kept beside `Descent`.
+    DescentReal,
 }
 
 impl Group {
-    pub const ALL: [Group; 7] = [
+    pub const ALL: [Group; 8] = [
         Group::Gust,
         Group::Step,
         Group::Descent,
@@ -47,9 +59,17 @@ impl Group {
         Group::LowBat,
         Group::WeakMotor,
         Group::LateRead,
+        Group::DescentReal,
     ];
 
     pub const TRAIN: [Group; 4] = [Group::Gust, Group::Step, Group::Descent, Group::WeakMotor];
+
+    pub const TRAIN_REAL: [Group; 4] = [
+        Group::Gust,
+        Group::Step,
+        Group::DescentReal,
+        Group::WeakMotor,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -60,6 +80,7 @@ impl Group {
             Group::LowBat => "low_bat",
             Group::WeakMotor => "weak_motor",
             Group::LateRead => "late_read",
+            Group::DescentReal => "descent_real",
         }
     }
 
@@ -263,6 +284,7 @@ impl FlightSpec {
         let seed = flight_seed(drone, base, group as u64, idx);
         let alt_m = match group {
             Group::Descent => 20.0,
+            Group::DescentReal => 30.0,
             Group::Knock => 6.0,
             _ => 3.0,
         };
@@ -318,6 +340,27 @@ impl FlightSpec {
                 // Altitude target at 8.0 m from 20.0 m commands minimum throttle (0.10) immediately,
                 // diving past vz < -1.5 m/s into wash lift loss & slow braking, then catching above ground.
                 pilote.altitude = Some(8.0);
+                descent_window = Some((500_000, 3_500_000));
+            }
+            Group::DescentReal => {
+                // Realistic fast descent (30 -> 20 m, unchanged Pilote 0.75 cap, bounded mass/thrust/pack)
+                // so 100% of flights are survivable by a zero-tilt oracle while hitting full 25% wash loss.
+                let mut ra = Alea::new(melanger(seed ^ 0x4452_4541_4c00_0001));
+                let mass_ratio = ra.entre(0.85, 1.08);
+                essai.physique.masse = drone.masse_totale_kg * mass_ratio;
+                essai.physique.inertie = [
+                    drone.inertie_kg_m2[0] * mass_ratio * ra.entre(0.85, 1.15),
+                    drone.inertie_kg_m2[1] * mass_ratio * ra.entre(0.85, 1.15),
+                    drone.inertie_kg_m2[2] * mass_ratio * ra.entre(0.85, 1.15),
+                ];
+                essai.physique.poussee_max_moteur =
+                    drone.poussee_max_moteur_n * ra.entre(0.92, 1.25);
+                let mut power = Power::severe(ra.entre(0.75, 1.0));
+                power.curve = ra.entre(0.0, 0.20);
+                essai.power = Some(power);
+                pilote = Pilote::new(drone, Some(20.0));
+                pilote.gaz_bas_us = ARM_LOW_US;
+                trim(&mut pilote, essai.power);
                 descent_window = Some((500_000, 3_500_000));
             }
             Group::Knock => {
