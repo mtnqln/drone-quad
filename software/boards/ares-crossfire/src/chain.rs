@@ -61,10 +61,15 @@ impl Jobs {
         }
     }
 
-    fn pop(&mut self) -> Option<Job> {
-        let job = self.jobs[self.first].take()?;
-        self.first = (self.first + 1) % JOBS;
-        Some(job)
+    fn pop_into(&mut self, next: &mut Option<Job>) {
+        let slot = &mut self.jobs[self.first];
+        if slot.is_some() {
+            *next = *slot;
+            *slot = None;
+            self.first = (self.first + 1) % JOBS;
+        } else {
+            *next = None;
+        }
     }
 }
 
@@ -236,20 +241,29 @@ impl Board {
         started
     }
 
+    fn rotate(&self, raw: [i16; 3]) -> [i16; 3] {
+        // Fold the identity case at build time. Board::new still checks the matrix.
+        if IMU_ROTATION == [[1, 0, 0], [0, 1, 0], [0, 0, 1]] {
+            raw
+        } else {
+            self.rotation.apply_i16(raw)
+        }
+    }
+
     /// End of the reading, with the bytes if it worked.
     pub fn complete(&mut self, bytes: Option<[u8; 7]>, io: &mut impl Io) {
         match (self.pending.take(), bytes) {
             // The end of a reading that `run` gave up.
             (None, _) => return,
             (Some((Read::Gyro, date)), Some([a, b, c, d, e, f, _])) => {
-                self.sample.gyro = self.rotation.apply_i16(gyro([a, b, c, d, e, f]));
+                self.sample.gyro = self.rotate(gyro([a, b, c, d, e, f]));
                 self.sample.gyro_valid = true;
                 self.sample.imu_us = date.saturating_sub(GYRO_ODR_US);
                 self.fly(io);
             }
             (Some((Read::Accel, date)), Some(bytes)) => match accel(bytes) {
                 Ok(a) => {
-                    self.sample.accel = self.rotation.apply_i16(a);
+                    self.sample.accel = self.rotate(a);
                     self.sample.accel_valid = true;
                     self.accel_us = date;
                 }
@@ -265,9 +279,20 @@ impl Board {
         self.run(io);
     }
 
+    pub fn has_job(&self) -> bool {
+        self.jobs.jobs[self.jobs.first].is_some()
+    }
+
     /// Next job for the slow part.
     pub fn pop(&mut self) -> Option<Job> {
-        self.jobs.pop()
+        let mut next = None;
+        self.pop_into(&mut next);
+        next
+    }
+
+    /// Copy at most once while interrupts are masked, never on an empty wake.
+    pub fn pop_into(&mut self, next: &mut Option<Job>) {
+        self.jobs.pop_into(next);
     }
 
     /// The answer of the slow part. After a stop no pulse that turns a motor starts. The stop

@@ -17,7 +17,58 @@ fn narrow(x: i64) -> Q {
 }
 // Constants and inputs in millionths, |x| <= 128e6.
 const fn q(x: i32) -> Q {
-    Q(((((x as i64) << 24) + 500000 * x.signum() as i64) / 1_000_000) as i32)
+    // 2^24 / 10^6 = 2^18 / 15625. The remainder times 2^18 fits u32.
+    let a = x.unsigned_abs();
+    let frac = (((a % 15625) << 18) + 7812) / 15625;
+    Q(((((a / 15625) << 18) | frac) as i32).wrapping_mul(x.signum()))
+}
+
+// Truncate toward zero, then saturate. Two quotient digits in base 65536.
+// Normalizing makes the top half of d at least 32768. Ignoring the low
+// half overestimates each digit by at most two. Correct before advancing.
+fn divide(n: i64, d: i32) -> Q {
+    let negative = (n < 0) != (d < 0);
+    let n = n.unsigned_abs();
+    let d = d.unsigned_abs();
+    if (n >> 32) as u32 >= d {
+        return Q(if negative { i32::MIN } else { i32::MAX });
+    }
+    let value = if n <= u32::MAX as u64 {
+        n as u32 / d
+    } else if d <= 65535 {
+        let hi = (n >> 16) as u32;
+        let lo = (hi % d) << 16 | (n as u32 & 65535);
+        ((hi / d) << 16) | (lo / d)
+    } else {
+        let shift = d.leading_zeros();
+        let d = d << shift;
+        let high = (d >> 16).max(1); // Nonzero by normalization. Keep panic code out.
+        let mut rest = n << shift;
+        let mut digit = |bits: u32| {
+            let mut x = ((rest >> (bits + 16)) as u32) / high;
+            let mut product = u64::from(x) * u64::from(d);
+            while product > rest >> bits {
+                x -= 1;
+                product -= u64::from(d);
+            }
+            rest -= product << bits;
+            x
+        };
+        digit(16) << 16 | digit(0)
+    };
+    if negative {
+        Q((value.min(1 << 31) as i32).wrapping_neg())
+    } else {
+        Q(value.min(i32::MAX as u32) as i32)
+    }
+}
+pub(super) fn average(sum: i64, us: u32) -> i32 {
+    if us == 2500 {
+        if let Ok(n) = i32::try_from(sum) {
+            return n / 2500;
+        }
+    }
+    divide(sum, us as i32).0
 }
 impl Add for Q {
     type Output = Self;
@@ -54,7 +105,7 @@ impl Q {
         if den == ZERO {
             return ZERO;
         }
-        narrow((i64::from(self.0) << 24) / i64::from(den.0))
+        divide(i64::from(self.0) << 24, den.0)
     }
     fn wrap(self) -> Self {
         let tau = PI + PI;
@@ -119,7 +170,7 @@ fn advance(angles: [Q; 3], [p, q_rate, w]: [Q; 3], dt: Q) -> Option<([Q; 3], [Q;
     if ct == ZERO || ct.abs() < q(100) {
         return None;
     }
-    let yaw = narrow(i64::from((sr * q_rate + cr * w).0) * i64::from(dt.0) / i64::from(ct.0));
+    let yaw = divide(i64::from((sr * q_rate + cr * w).0) * i64::from(dt.0), ct.0);
     let delta = [p * dt + st * yaw, (cr * q_rate - sr * w) * dt, yaw];
     Some((
         core::array::from_fn(|i| angles[i] + delta[i]),
@@ -330,5 +381,77 @@ impl Observer {
             .ratio(ONE + self.sums[1])
             .max(self.first * q(200000))
             .min(self.first * q(4000000));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gyro_window_average_matches_wide_division() {
+        for us in [2000, 2500, 2501, 5000, 7499] {
+            for x in [
+                0,
+                127000000 * i64::from(us),
+                2147483647,
+                2147483648,
+                2147483649,
+            ] {
+                for n in [x, -x] {
+                    assert_eq!(average(n, us), (n / i64::from(us)) as i32);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exact_conversions_and_division() {
+        let check = |x: i32, d: i32| {
+            let old = ((i64::from(x) << 24) + 500000 * i64::from(x.signum())) / 1_000_000;
+            assert_eq!(q(x).0, old as i32);
+            let n = i64::from(x) << 24;
+            let expected = n.checked_div(i64::from(d)).unwrap_or(0);
+            assert_eq!(Q(x).ratio(Q(d)).0, narrow(expected).0);
+            if d != 0 {
+                for n in [n, i64::from(x) * 125829, i64::from(x)] {
+                    assert_eq!(divide(n, d).0, narrow(n / i64::from(d)).0, "{n} / {d}");
+                }
+            }
+        };
+        let edges = [
+            0,
+            1,
+            -1,
+            15625,
+            -15625,
+            65535,
+            65536,
+            65537,
+            -65537,
+            1 << 24,
+            127999999,
+            -128000000,
+            i32::MIN,
+            i32::MAX,
+        ];
+        for x in edges {
+            for d in edges {
+                check(x, d);
+            }
+        }
+        let mut seed = 252u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as i32
+        };
+        for _ in 0..1_000_000 {
+            check(
+                next() >> (next() as u32 % 28),
+                next() >> (next() as u32 % 28),
+            );
+        }
     }
 }

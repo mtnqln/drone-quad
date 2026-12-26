@@ -203,10 +203,9 @@ pub struct RxByte {
     pub damaged: bool,
 }
 
-/// 64-byte interrupt-fed RX ring buffer (USART SR error mask `0x0F` = PE|FE|NE|ORE, RXNE = `0x20`).
+/// 64-entry interrupt-fed RX ring buffer (USART SR error mask `0x0F` = PE|FE|NE|ORE, RXNE = `0x20`).
 pub struct Ring {
-    bytes: [u8; 64],
-    damaged: u64,
+    bytes: [RxByte; 64],
     head: usize,
     len: usize,
     pub lost: u32,
@@ -221,8 +220,10 @@ impl Default for Ring {
 impl Ring {
     pub const fn new() -> Self {
         Self {
-            bytes: [0; 64],
-            damaged: 0,
+            bytes: [RxByte {
+                byte: 0,
+                damaged: false,
+            }; 64],
             head: 0,
             len: 0,
             lost: 0,
@@ -242,12 +243,11 @@ impl Ring {
     fn store(&mut self, byte: u8, damaged: bool) {
         if self.len == 64 {
             self.lost = self.lost.saturating_add(1);
-            self.damaged |= 1 << ((self.head + 63) % 64);
+            self.bytes[(self.head + 63) % 64].damaged = true;
             return;
         }
         let pos = (self.head + self.len) % 64;
-        self.bytes[pos] = byte;
-        self.damaged = (self.damaged & !(1 << pos)) | (u64::from(damaged) << pos);
+        self.bytes[pos] = RxByte { byte, damaged };
         self.len += 1;
     }
 
@@ -255,10 +255,7 @@ impl Ring {
         if self.len == 0 {
             return None;
         }
-        let item = RxByte {
-            byte: self.bytes[self.head],
-            damaged: (self.damaged >> self.head) & 1 != 0,
-        };
+        let item = self.bytes[self.head];
         self.head = (self.head + 1) % 64;
         self.len -= 1;
         Some(item)

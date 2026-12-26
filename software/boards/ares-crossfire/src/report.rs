@@ -279,6 +279,28 @@ impl Iterator for Line {
     }
 }
 
+/// One byte after a single light job. Never add a line start to a backlog.
+#[derive(Default)]
+pub struct Pace {
+    pending: bool,
+    ready: bool,
+    skipped: bool,
+}
+
+impl Pace {
+    pub fn published(&mut self, accumulating: bool) {
+        // Invalid samples can reset every window. Still report them.
+        self.ready = !self.pending && (accumulating || self.skipped);
+        self.skipped = !self.ready;
+        self.pending = true;
+    }
+
+    pub fn idle(&mut self) -> bool {
+        self.pending = false;
+        core::mem::take(&mut self.ready)
+    }
+}
+
 pub struct Report {
     line: Line,
     next_us: u64,

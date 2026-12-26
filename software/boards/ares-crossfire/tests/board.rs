@@ -314,3 +314,37 @@ fn boot_waits_for_the_sensor_and_for_rest_and_reports_a_dead_one() {
     let failed = (1..1000).find(|ms| boot.poll(&mut mpu, ms * 1000).is_err());
     assert!(failed.unwrap() < 400);
 }
+
+#[test]
+fn ring_matches_a_fifo_across_wraps_and_overruns() {
+    use std::collections::VecDeque;
+    let mut fifo = VecDeque::<RxByte>::new();
+    let mut ring = Ring::new();
+    let mut seed = 252u32;
+    let mut lost = 0;
+    for _ in 0..100_000 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        if seed >> 30 == 0 {
+            assert_eq!(ring.take(), fifo.pop_front());
+        } else {
+            let byte = seed as u8;
+            let status = seed >> 8;
+            ring.receive(status, byte);
+            let damaged = status & 15 != 0;
+            lost += u32::from(damaged);
+            if status & 32 != 0 {
+                if fifo.len() == 64 {
+                    lost += 1;
+                    fifo.back_mut().unwrap().damaged = true;
+                } else {
+                    fifo.push_back(RxByte { byte, damaged });
+                }
+            }
+        }
+        assert_eq!(ring.lost, lost);
+    }
+    for item in fifo {
+        assert_eq!(ring.take(), Some(item));
+    }
+    assert_eq!(ring.take(), None);
+}

@@ -3,6 +3,12 @@
 **Target 2 kHz on Naze32 (STM32F103).** Cleanflight 1.14.1 reported 1005 µs
 on this board. Our 500 µs schedule fits estimates only. No measured speedup.
 
+The current [linked board timing](../boards/ares-crossfire/README.md#processor-budget-at-2-khz-36000-cycles-per-loop)
+includes interrupt work, radio and reporting. The original issue 210 estimates
+below used a different probe and schedule.
+
+### Original estimate
+
 At 72 MHz with asynchronous 400 kHz I²C, six gyro bytes plus three overhead
 bytes take 81 clocks. **202.5 µs gyro + 64.1 µs fast + 10 µs proposed timer
 write budget = 276.6 µs to submission.** Read acceleration separately every
@@ -50,9 +56,20 @@ costs 39618, previously 42540.
 QEMU. Charge 1 + 2 flash waits per instruction, add 3 for memory, 4 for
 branches/long multiplies, 11 for divide and register lists per trace.py.
 Pairs trace saturation with 1 µs jitter, light/full pilot, light/full descent
-and catch-up. Compiler SMLAL, SDIV and UDIV suffice. Wide division stays in
-slow. No float, panic helpers, assembly or RAM tables. Probe 29180 bytes,
-Fast + Slow 776 bytes, Job and Decision 80 bytes each. Board stack unverified.
+and catch-up. With the new code the 2 kHz split probe is 29,984 bytes.
+Its estimates are 4,645 cycles for peak fast, 7,230 for light pilot slow,
+26,669 for full descent slow and 33,506 for late slow. These are QEMU
+instruction weights, separate from the M3 flash model. Both split probes
+pass the checks for float, panic helpers and wide division on the fast path.
+
+Q24 conversion reduces the scale to 262144/15625. Rounding the fractional
+part by adding 7812 is exact because an odd denominator has no half tie.
+The observer divides magnitudes, corrects the two base-65536 quotient digits
+with full products, then restores sign and saturation. A 2500 µs window
+uses a single signed word if the sum fits. The tests compare the old
+integer expressions at the limits and for a million seeded pairs.
+`slow_ref` accepts a borrowed FIFO copy. `accumulating` tells the board when
+it can spread diagnostic work between attitude updates.
 
 From software run `cargo test --offline -p fixed` and
 `cargo test --offline -p simu --test crossfire -- --nocapture`. All i16 inputs

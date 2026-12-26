@@ -49,8 +49,18 @@ pub struct Slow {
 }
 
 impl Slow {
+    /// True between attitude updates, while gyro samples are accumulating.
+    pub fn accumulating(&self) -> bool {
+        self.kernel.elapsed != 0
+    }
+
     /// Run once per queued tick. Repeated jobs are inert. Gaps latch Stop.
     pub fn slow(&mut self, job: Job) -> Option<Decision> {
+        self.slow_ref(&job)
+    }
+
+    /// The caller already owns a copy from the queue.
+    pub fn slow_ref(&mut self, job: &Job) -> Option<Decision> {
         if job.seq <= self.seq {
             return None;
         }
@@ -142,6 +152,7 @@ impl Fast {
     /// Mask the fast interrupt for this move and any resulting stop write.
     /// True means write four zeros immediately, even between fast ticks.
     #[must_use]
+    #[inline(always)]
     pub fn publish(&mut self, d: Decision) -> bool {
         let now = self.previous.map_or(0, |s| s.time_us);
         self.failed |= d.seq != self.published.saturating_add(1)

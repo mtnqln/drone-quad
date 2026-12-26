@@ -423,7 +423,7 @@ impl Kernel {
             };
             if self.elapsed >= period {
                 window = self.elapsed;
-                let rates = self.sum.map(|x| (x / i64::from(window)) as i32);
+                let rates = self.sum.map(|x| observer::average(x, window));
                 let fresh = self.corrected.replace(accel_us) != Some(accel_us);
                 let update = self.observer.update(
                     rates,
