@@ -2,7 +2,7 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 26 December 2026, 15:30. Stopped because the Claude week was 90 % used
+**Last update:** 26 December 2026, evening. Agents are running
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
@@ -14,13 +14,13 @@ That sentence is the approval to start the wave below. Do this:
 
 ## Open work to finish first
 If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
-- **#282, takeoff check that stops healthy motors:** the agent ended without a kernel change. Read its report in the issue and the branch `software/takeoff-check` (worktree `tkcheck`, `build/RESTART.md`), then decide.
-- **#278, better gains:** draft PR 286, do not merge. 16 to 20 % better than today, but refused by its own rule. Measure again when #282 is settled, with new seeds. Seeds `0xB200_0000` are used.
-- **Do not say that we beat Betaflight.** The "classic" rival of the contest was badly tuned: tuned again it wins 3 cases of 4, but fails our knock and motor limit tests. The real Betaflight was never measured (#93).
+- **#282, takeoff check that stops healthy motors:** two studies, kernels unchanged. The second (branch `software/takeoff-check-2`) removes about 96 % of the wrong stops but leaves the motors on longer in 34 ground crashes. Third step by codex: a real check for a drone that tips over on the ground. Then a review by another agent.
+- **#278, better gains:** draft PR 286, do not merge. 16 to 20 % better than today, but refused by its own rule. Branch `software/safe-rival`: best classic controller that passes our safety limits, by a Claude agent. Measure again when #282 is settled, with new seeds.
+- **#291, the real Betaflight** (its PC version, as a black box) in our simulator: Gemini Neon Orchestrator, branch `software/real-rival`. **Do not say that we beat Betaflight:** never measured yet, and the "classic" rival of the contest was badly tuned.
 
 **When the user says "on fait la carte": the real Crossfire board** (they hold the cable and the tweezers; ask before each step):
 1. The user once types `sudo usermod -aG uucp $USER`, then logs out and in.
-2. Propellers off, flight battery unplugged. Read the letter of the chip revision: Y or 1 is good, B or Z: stop and think (`software/boards/ares-crossfire/virtual/README.md`).
+2. Propellers off, flight battery unplugged. The chip is revision X: good (photo of 26 December). A jumper wire with two metal pins joins the BOOT0 holes.
 3. In the MAIN folder, `bash` first: `backup` in this order, see [its README](software/boards/ares-crossfire/backup/README.md): `settings` in normal mode, BOOT0, `identify`, `save`, `check`, power off and on, `check` again, second copy on another disk.
 4. **Stop there.** Writing our program needs a separate yes: image without motors, built from main by `./software/drone crossfire`, which must say GOOD that day (it did on 26 December). The user types the words of the flash tool.
 5. Then `show --page PORT` and steps 1 and 2 of [show](software/boards/ares-crossfire/show/README.md).
@@ -35,8 +35,8 @@ When the user says "launch 3-4 agents". The briefs `build/orchestration/nNUMBER.
 |---|---|---|
 | #282 then #278 | Claude or codex | see above. This is the way to better flight |
 | #263 disturbance observer | any strong one | after #278, against the new gains |
-| #279 desktop window (egui) | Claude or codex | flight screen done, `./software/drone desktop`. Next: settings. Not Mistral: project files |
-| #273 add a drone without touching generic code | any | `outils/spec.py` needs the user's approval |
+| #279 desktop window (egui) | any | flight and settings of the simulated board done, `./software/drone desktop --settings`. Next: the real board, after its first test |
+| #273 add a drone without touching generic code | any | chassis tools done (PR 292). `outils/spec.py` needs the user's approval |
 
 Later: #250 settings on the Crossfire, after the first real test. #265 AI on board, after a prototype that flies. All waves: [roadmap](https://github.com/mtnqln/drone-quad/issues/82).
 
@@ -47,7 +47,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
   - Pro-Tronik AP681 charger, 80 W: replaces the ToolkitRC C3. Nothing is ordered before the motor test.
 - Printing. Allowed now: `motor_test.gcode` (25 min) and the optional plates 3. Strength is checked (#155): small drone body can be printed; large drone: print and test one arm first. Buy and measure one motor before the body of the small drone.
 - Buy the motors, #25. Advice given: small drone Velox V2306 V3 2550 KV, large drone T-Motor AIR2216II (`electronique/releves/2026-12-25-motor-choice.md`). At full throttle the small drone draws 67 to 79 A, over the 39 A of the listed battery: stronger battery or a throttle limit.
-- Mistral Flash works in `vibe` (the user paid 10 EUR). Vibe trains on the content by default: no project file until the user says that it is turned off (Admin panel, Vibe, Privacy).
+- Mistral Flash works in `vibe` (`launchm.sh`). The user turned the training off on 26 December: project files are allowed, no secrets, no safety code.
 - Choose the lowest safety factor of the frame. Advice given: 2. Checked values: large 2.86, small 1.98 (upper deck screws). With a softer infill than assumed, one foot landing: large 1.4 to 1.8.
 - Crossfire: measure the thrust of a motor, then confirm the descent throttle 0.12, and accept that a knock over the gyro range is ignored for 50 ms (#257).
 - Smaller ones: link between the AI and the drone (#29), battery alarm (#64), old Python code (#31), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
