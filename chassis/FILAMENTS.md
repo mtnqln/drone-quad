@@ -1,14 +1,28 @@
 # Filament choice for ELEGOO Neptune 3 Pro
 
-## Advice first (beginner, no enclosure, living room)
-- **Overall:** **Keep ELEGOO PLA+** for rigid frame parts and add **at most 2 spools**: **1 spool of PETG** (~14 €/kg) and **1 spool of TPU 95A** (~18 €/kg). Do not print ABS, ASA, PA, or CF filaments on a stock open Neptune 3 Pro in a living room.
-- **Body / arms (both drones):** Keep **PLA+** (stiffer, easier, matches the 2500 MPa / 1.24 g/cm³ bench assumption). If switched to **PETG**, calculated `f1` drops **−15.7 %** (ISO 527) to **−20.2 %** (ISO 178): grand-drone **72.4–77.2 Hz → 61.0–65.1 Hz** (Young) or **57.8–61.6 Hz** (flex), moving just below the 66–80 Hz hover band (still inside the 43.28–117.32 Hz RPM filter, calculated); petit-drone **46.0 Hz → 38.8 Hz** (Young) or **36.7 Hz** (flex), farther from the 180–220 Hz hover band (calculated). What also gets worse with PETG: more stringing, higher bed temp (70–80 °C vs our 70 °C gcode limit), and lower notched Charpy in Polymaker TDS (2.6 vs 17.1 kJ/m², maker's data).
-- **Motor mounts (50 °C limit in `limits.yaml`):** Use **PETG** (HDT 75 °C at 1.8 MPa, maker's data) if real motors exceed 50 °C. Keep PLA+ only if measured temperature stays ≤ 50 °C (PLA+ HDT is 58 °C at 1.8 MPa, maker's data).
-- **Propeller guards and feet (impact, near people):** **TPU 95A** bends and absorbs shocks instead of shattering (551 % elongation at break, maker's data). PLA+, ASA, and especially CF composites break into stiff/sharp pieces; PETG is more ductile than PLA but still snaps on hard hits (not verified in drop tests).
-- **Upper deck:** Keep **PLA+** (low load, low heat). Use **PETG** only if flight-controller/ESC heat exceeds 50 °C.
+## Advice first: keep the PLA+, buy nothing now
+Our foot, arm and motor seat are **one printed part** on both drones (`arm()`, `bras()` in `frame.py`). So "another filament for the mounts" means the whole body or arm.
+
+| Part | Filament | Why |
+|---|---|---|
+| Body, arms, upper deck | **PLA+** | the stiffest easy one. All our checks use it (2500 MPa) |
+| Same, if a motor base passes 50 °C in the bench test | **PETG**, 14 €/kg | softens at 75 °C instead of 58 °C. Only after the checks below |
+| Propeller guards | **PLA+. Never TPU as designed** | 3.5 mm between guard and propeller, and the guard is clamped under the motor. A soft guard bends into the propeller and lets the motor screws work loose |
+| Feet | PLA+ | part of the arm. A small **TPU** pad under the foot is a possible new part, 18 €/kg |
+
+ABS, ASA, nylon, carbon-filled: **no** with this open printer in a room where people live.
+
+**PETG is not simply "stronger":** elongation at break 8.4 % against 6.3 %, but notched impact 2.6 against 17.1 kJ/m² in the same maker's data. A guard that breaks into pieces stays a risk with both.
+
+**Before a change to PETG**, calculate again:
+- **Vibration:** first frequency 15.7 % lower (tensile modulus) to 20.2 % lower (flexural), as the square root of modulus / density. `grand-drone`: 72.4-77.2 Hz to 61.0-65.1 or 57.8-61.6 Hz, close to its 66-80 Hz hover band but inside the 43-117 Hz speed filter. `petit-drone`: 46.0 Hz to 38.8 or 36.7 Hz, far from its 180-220 Hz band.
+- **Strength:** the bench has PLA+ values only.
+- **Slicer:** `limits.yaml` allows 230 °C nozzle and 70 °C bed. PETG usually needs more: new profile and new limits.
 
 ## ELEGOO Neptune 3 Pro (stock)
 Official ELEGOO pages returned HTTP 429 during this check, so **no spec below is verified on ELEGOO's own page**. Retailer data ([3DJake](https://www.3djake.fr/elegoo/neptune-3-pro)): **260 °C** max nozzle, **100 °C** max bed, **dual-gear direct drive (3:1)**, titanium-alloy throat, **open frame (no enclosure)**. Hot end liner (PTFE vs all-metal), stock nozzle material (brass vs steel), and stock nozzle diameter on ELEGOO's page: **not verified** (our profile `n3pro_plaplus.ini` uses 0.4 mm, 210/60 °C; `limits.yaml` caps gcode at 230/70 °C).
+
+The rows are **Polymaker** and Fiberon products, not the ELEGOO spool of the user: compare the lines with each other, do not use them as our values.
 
 ## Material comparison (maker's data via SpoolScout / Polymaker TDS; FR prices from 3DJake)
 Same ISO test methods for all rigid rows: **ISO 527** (Young's modulus X-Y, tensile X-Y & Z), **ISO 178** (flexural modulus), **ISO 179** (notched Charpy X-Y), **ISO 75** (HDT @ 1.8 / 0.45 MPa), **ISO 1183** (density). TPU uses **ISO 37 / ISO 7619-1**. *Dry* values unless noted.
