@@ -33,6 +33,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "flash"
+version = "0.1.0"
+dependencies = [
+ "backup",
+]
+
+[[package]]
 name = "flight-log"
 version = "0.1.0"
 

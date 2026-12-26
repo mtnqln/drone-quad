@@ -2,7 +2,7 @@
 //! ROM bootloader: ST AN3155 Rev 22, sections 3.1 to 3.4. Settings: MSP version 1.
 
 /// Smallest and largest read. The length is sent as `N, !N`, which looks like a command:
-/// 68 bytes would be `43 BC`, the erase command. So only the lengths 256, 16 and 2 exist.
+/// 68 bytes would be `43 BC`, the erase command. So only the lengths 256, 16, 12 and 2 exist.
 pub const BLOCK: usize = 256;
 pub const FLASH: u32 = 0x0800_0000;
 /// 512 Kbytes, the largest STM32F103 accepted here.
@@ -17,6 +17,8 @@ pub enum Place {
     Flash(u16),
     /// RM0008 Rev 21, section 30.1.1: size in Kbytes.
     FlashSize,
+    /// RM0008 section 30.2.
+    UniqueId,
     /// PM0075 Rev 2, table 8: read protection is in the first two bytes.
     Options,
 }
@@ -26,6 +28,7 @@ impl Place {
         match self {
             Self::Flash(_) => BLOCK,
             Self::FlashSize => 2,
+            Self::UniqueId => 12,
             Self::Options => 16,
         }
     }
@@ -41,6 +44,7 @@ impl Place {
                 FLASH + u32::from(block) * BLOCK as u32
             }
             Self::FlashSize => 0x1FFF_F7E0,
+            Self::UniqueId => 0x1FFF_F7E8,
             Self::Options => 0x1FFF_F800,
         }
     }

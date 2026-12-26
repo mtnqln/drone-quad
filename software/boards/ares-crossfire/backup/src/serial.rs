@@ -45,6 +45,10 @@ impl SerialPort {
                 _ => format!("Cannot open {path}: {e}"),
             })
         })?;
+        Self::from_file(port, path, mode)
+    }
+
+    pub fn from_file(port: File, path: &str, mode: Mode) -> Result<Self, Error> {
         let flag = if cfg!(target_os = "macos") {
             "-f"
         } else {
