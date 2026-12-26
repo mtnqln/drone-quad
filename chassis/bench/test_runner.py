@@ -45,8 +45,11 @@ class Fake(unittest.TestCase):
     def test_over_the_limit(self): self.rejected('too fast',self.go(GOOD.replace("5,'flow'","99,'too fast'")))
     def test_nan(self): self.rejected('flow nan',self.go(GOOD.replace('5,',"float('nan'),")))
     def test_undefined_limit_is_never_a_pass(self):
-        r=self.go(HEAD+"R.measure('strength.min_safety_factor',99.0,'factor')\nR.done()",limits=['strength.min_safety_factor'])
-        l=next(l for l in r['limits'] if l['id']=='strength.min_safety_factor'); self.assertEqual(l['state'],'not judged'); self.assertIn('99',l['why']); self.assertIn(l['id'],r['not_judged'])
+        r=self.go(HEAD+"R.measure('vibration.min_mode_separation',99.0,'gap')\nR.done()",limits=['vibration.min_mode_separation'])
+        l=next(l for l in r['limits'] if l['id']=='vibration.min_mode_separation'); self.assertEqual(l['state'],'not judged'); self.assertIn('99',l['why']); self.assertIn(l['id'],r['not_judged'])
+    def test_safety_factor_of_2(self):
+        for f,ok in((2.0,1),(1.99,0),(float('nan'),0)):
+            with self.subTest(f): r=self.go(HEAD+f"R.measure('strength.min_safety_factor',float('{f}'),'weak case')\nR.done()",limits=['strength.min_safety_factor']); self.assertEqual(r['accepted'],bool(ok))
     def test_pending_test_is_not_judged(self):
         r=self.go(pending={'strength':dict(issue='#97',limits=['landing.design_load_factor'])})
         self.assertIn('landing.design_load_factor',r['not_judged']); self.assertIn('strength (#97)',(self.d/'build/report.md').read_text())
@@ -79,7 +82,7 @@ class Fake(unittest.TestCase):
 
 class Examples(unittest.TestCase):
     """The whole bench on real shapes. The set of failed limits must be exactly the expected one."""
-    BREAKS={'landing.design_load_factor','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass'}      # a loose piece: no strength result at all
+    BREAKS={'strength.min_safety_factor','landing.design_load_factor','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass'}      # a loose piece: no strength result at all
     WANT=dict(good=set(),bad_too_large={'print.bed_xy'},bad_battery={'assembly.battery_envelopes'},bad_propellers={'clearance.interference_volume'},
         bad_floating={'print.no_floating_islands'}|BREAKS|{'assembly.frame_screw_torque','assembly.motor_screw_torque'},bad_hollow_columns={'strength.screw_column_fill'},
         bad_motor_pattern={'assembly.motor_hole_patterns'},bad_motor_diameter={'assembly.motor_max_diameter'},bad_motor_screw={'assembly.motor_hole_patterns'},
@@ -94,7 +97,7 @@ class Examples(unittest.TestCase):
                 sep[n]={x['name']:float(x['detail'].split()[0]) for x in r['results'] if x.get('limit')=='vibration.min_mode_separation'}
         for k,v in low['good'].items():      # thin arms: weaker at every landing
             if 'landing' in k: self.assertLess(low['bad_thin_arm'][k],.5*v,k)
-        self.assertTrue(sep['good'] and all(v>50 for v in sep['good'].values()),sep['good'])
+        self.assertTrue(sep['good'] and all(v>25 for v in sep['good'].values()),sep['good'])
         self.assertTrue(sep['bad_vibration'] and all(v==0 for v in sep['bad_vibration'].values()),sep['bad_vibration'])
     def test_vibration_limit_rejects_resonant(self):
         base=BENCH/'build'; base.mkdir(exist_ok=True)

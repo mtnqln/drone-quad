@@ -182,7 +182,7 @@ def self_test(doc):
         ("unknown proof", lambda d: find_in(d, "strength.material_around_module_holes").update(proof="guess")),
         ("missing source file", lambda d: find_in(d, "strength.material_around_module_holes")["source"][0].update(file="missing/file.md")),
         ("empty source section", lambda d: find_in(d, "strength.material_around_module_holes")["source"][0].update(section="")),
-        ("a_definir has a value", lambda d: find_in(d, "strength.min_safety_factor").update(value={"grand-drone": 2.0, "petit-drone": 2.0})),
+        ("a_definir has a value", lambda d: find_in(d, "vibration.min_mode_separation").update(value={"grand-drone": 2.0, "petit-drone": 2.0})),
         ("non a_definir null value", lambda d: find_in(d, "strength.material_around_module_holes").update(value=None)),
         ("value missing a drone", lambda d: find_in(d, "strength.material_around_module_holes")["value"].pop("petit-drone")),
         ("version on another limit", lambda d: find_in(d, "print.max_flow").update(versions={"petit-drone/25xx": 99})),

@@ -125,9 +125,14 @@ def clamp_area(shapes,x,y,z,head):
         best=max(best,area)
     return best
 def clamping(M,R):
-    """Average pressure under the head or washer at the largest torque allowed. The area comes from the CAD: holes and slots are left out."""
+    """Average pressure under the head or washer at the largest torque allowed. The area comes from the CAD: holes and slots are left out.
+    A declared torque above the limit refuses the design."""
     for c in M.s['clamps']:
-        T=min(R.limit(c['limit']),c.get('torque',math.inf)); force=T*1000/(FRICTION*c['screw']); shapes=M.d.parts[c['part']].placed
+        limit=R.limit(c['limit']); declared=c.get('torque')
+        if declared is not None and declared>limit:
+            yield f'clamping, {c["name"]}',0.,f'declared torque {declared:g} N.m above the limit {limit:g} N.m',c['limit']
+            continue
+        T=declared if declared is not None else limit; force=T*1000/(FRICTION*c['screw']); shapes=M.d.parts[c['part']].placed
         worst=min((clamp_area(shapes,x,y,c['z'],c['head']) for x,y in c['at']),default=0.)
         f=PLASTIC['strength'][0]*worst/force; yield f'clamping, {c["name"]}',f,f'{force:.0f} N on {worst:.1f} mm2 at {T:g} N.m',c['limit']
 def main():

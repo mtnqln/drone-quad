@@ -193,12 +193,12 @@ def format_table(rows,screened_log,sort_by='mass'):
         '',
         '> [!WARNING]',
         '> - **No automatic winner is picked** on not-judged limits.',
-        '> - **Strength safety factors are NOT JUDGED** (`strength.min_safety_factor` is `a_definir`; strength test fixed in #155, plastic properties are `hypothese`).',
+        '> - **Strength safety factors below 2 are refused** (decision 0009). The plastic properties are `hypothese`.',
         '> - **Vibration separation is NOT JUDGED** (`vibration.min_mode_separation` is `a_definir`).',
         '> - Values marked `*` are `hypothese` (assumptions: PLA+ mechanical properties, hardware mass, 20 EUR/kg filament price).',
         '',
         '## Ranked table',
-        '| Rank | Architecture | Verdict | Mass (g) | T/W | Safety min (not judged)* | First mode (not judged)* | Print time | Repair 1 arm (g / time / ~EUR*) | Modules |',
+        '| Rank | Architecture | Verdict | Mass (g) | T/W | Safety min (at least 2)* | First mode (not judged)* | Print time | Repair 1 arm (g / time / ~EUR*) | Modules |',
         '|---|---|---|---|---|---|---|---|---|---|',
     ]
     for i,r in enumerate(rows,1):
@@ -222,7 +222,6 @@ def format_table(rows,screened_log,sort_by='mass'):
         '- PLA+ Young modulus (2500 MPa), tensile/inter-layer strength (45 / 20 MPa), density (1.24 g/cm3): `hypothese`, not measured.',
         '- Hardware mass (screws/nuts): `hypothese`.',
         '- Repair EUR estimate: `hypothese` (20 EUR/kg PLA+); repair filament mass (g) and print time are computed from CAD/slicer.',
-        '- Strength test fixed in #155; `strength.min_safety_factor` is still `a_definir` (not judged).',
     ]
     return '\n'.join(lines)+'\n'
 

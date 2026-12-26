@@ -8,7 +8,7 @@ Status words: `mesure`, `calcule`, `exigence`, `hypothese`, `a_definir`. A resul
 ## strength
 | ID | Rule | Value | Unit | Status | Proof |
 |---|---|---|---|---|---|
-| strength.min_safety_factor | Structural load cases reach the agreed minimum safety factor. | *not verified* | - | a_definir | calculation |
+| strength.min_safety_factor | Structural load cases reach a safety factor of 2. | 2 / 2 | - | exigence | calculation |
 | strength.material_around_module_holes | Keep at least 3.0 mm around every M3 module hole. | 3.0 / 3.0 | mm | calcule | calculation |
 | strength.screw_column_fill | Print full-density material in at least 85 % of each screw column. | 85 / 85 | % | calcule | print |
 | strength.motor_base_temperature | Keep the printed motor base at or below 50 °C. | 50 / 50 | °C | hypothese | real test |
@@ -65,7 +65,7 @@ Status words: `mesure`, `calcule`, `exigence`, `hypothese`, `a_definir`. A resul
 |---|---|---|---|---|---|
 | assembly.motor_hole_patterns | Motor mount accepts the listed hole-spacing patterns. | [16,19] / [16,19],[16,16] | mm | calcule | calculation |
 | assembly.motor_max_diameter | Motors no larger than the stated maximum diameter. | 36 / 29 | mm | calcule | calculation |
-| assembly.frame_screw_torque | Do not exceed the stated arm-bolt or upper-deck screw torque. | 0.25 / 0.2 | N·m | calcule | calculation |
+| assembly.frame_screw_torque | Do not exceed the stated arm-bolt or upper-deck screw torque. | 0.25 / 0.19 | N·m | calcule | calculation |
 | assembly.motor_screw_torque | Motor screws tightened to no more than the stated torque. | 0.12 / 0.12 | N·m | calcule | calculation |
 | assembly.motor_screw_engagement_min | Motor screws engage at least 3 mm into motor threads. | 3 / 3 | mm | calcule | calculation |
 | assembly.motor_screw_engagement_max | Motor screw engagement at most 4 mm, not touching windings. | 4 / 4 | mm | calcule | calculation |
@@ -87,7 +87,7 @@ Current calculated results: safety factor 9 / 5.6 under motor load; safety facto
 - Bed adhesion and print failures on the actual printer.
 
 ## Open questions for the user
-1. What minimum safety factor is required for structural load cases? No number is written in the project.
+1. *Answered:* the minimum safety factor is 2, [decision 0009](../../partage/decisions/0009-chassis-safety-factor.md).
 2. What drop height must survive, or is "no drop survival" accepted with soft pads? Both current designs break around 5 cm on a hard floor.
 3. What minimum separation is required between first mode and motor band, or are RPM filters and dampers enough?
 4. What is the real motor thread depth (requests 0001 and 0005 are open)? The 3 to 4 mm engagement is not verified against real motors.

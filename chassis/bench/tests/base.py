@@ -7,10 +7,12 @@ HERE = Path(__file__).resolve()
 POST, HOLE = 7.0, 3.4
 POSTS = [(x, y) for x in (-35, 35) for y in (-35, 35)]
 BASE = dict(
-    motor=[80, 80], arm=26, thick=5.5, bay=42, bay_h=2.0,
+    motor=[80, 80], arm=32, thick=6.5, bay=42, bay_h=2.0,
     camera_z=8.1, prop=127.0, stack_z=-27.5, front_x=0.0,
     engage=3.5, components=200.0, thrust=500.0, motor_thrust=12.0,
     post_head=5.5, motor_head=5.5,
+    post_torque=None,           # declared torque for post screws (None: not declared, use the limit)
+    motor_torque=None,          # declared torque for motor screws (None: not declared, use the limit)
     mount_margin=None,          # front M3 pair: distance from hole edge to +X plate edge
     hole_span=None,             # front M3 pair: spacing along Y (40 mm is valid for petit-drone)
     overhang=None,              # [angle_deg, width_mm, height_mm] sloped ledge on -X plate edge
@@ -91,10 +93,12 @@ def adapter(**change):
             centre_with_front=150,
             clamps=[
                 dict(name='post screws', part='frame', z=POST, at=POSTS, screw=3,
-                     head=c['post_head'], limit='assembly.frame_screw_torque'),
+                     head=c['post_head'], limit='assembly.frame_screw_torque',
+                     **({'torque': c['post_torque']} if c['post_torque'] is not None else {})),
                 dict(name='motor screws', part='frame', z=0,
                      at=[(x + a, y + b) for x, y, _ in seats for a, b in ((8, 0), (-8, 0), (0, 8), (0, -8))],
-                     screw=3, head=c['motor_head'], limit='assembly.motor_screw_torque'),
+                     screw=3, head=c['motor_head'], limit='assembly.motor_screw_torque',
+                     **({'torque': c['motor_torque']} if c['motor_torque'] is not None else {})),
             ],
         )
         pairs = [((x, -35), (x, 35)) for x in (-35, 35)]
