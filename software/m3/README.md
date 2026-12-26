@@ -74,7 +74,9 @@ the choices above are our reading of it. Code in RAM is not modelled: all code p
 
 ## Not counted, to measure on the real board
 
-- Interrupts, DMA on the same memory, peripheral access. Sleep, interrupt masking, barriers and exclusive access are refused as unknown.
+- Interrupts, DMA on the same memory, peripheral access. `Machine` refuses sleep, interrupt masking and barriers as unknown.
+  `Cpu::with` accepts a model of the peripherals and of the core around it ([`src/system.rs`](src/system.rs)): exceptions, NVIC, SysTick, masks,
+  sleep, cycle counter. The [virtual board](../boards/ares-crossfire/virtual/README.md) uses it. Exclusive access stays refused.
 - The real count, with the cycle counter of the core (`DWT_CYCCNT`), of the same function on the same inputs. It must fall between the bounds.
 - That the flash really runs with 2 wait states and its prefetch on, and the core revision (r1p1 is an assumption).
 - "Worst seen" is not a worst case: only the given inputs are covered.

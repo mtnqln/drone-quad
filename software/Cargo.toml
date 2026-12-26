@@ -1,5 +1,5 @@
 [workspace]
-members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "fixed", "boards/ares-crossfire/backup", "boards/ares-crossfire/flash", "boards/ares-crossfire/show", "m3", "contest", "ui", "research"]
+members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "fixed", "boards/ares-crossfire/backup", "boards/ares-crossfire/flash", "boards/ares-crossfire/show", "m3", "contest", "ui", "research", "boards/ares-crossfire/virtual"]
 exclude = ["boards/geprc-f405", "boards/ares-crossfire"]
 resolver = "2"
 
@@ -9,3 +9,9 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The virtual board runs millions of instructions, also in the tests.
+[profile.dev.package.m3]
+opt-level = 3
+[profile.dev.package.virtual]
+opt-level = 3

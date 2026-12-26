@@ -1,0 +1,13 @@
+[package]
+name = "virtual"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Runs the compiled image of the Ares Crossfire board on the PC, on a model of its chip"
+
+[lib]
+name = "virtual_board"
+
+[dependencies]
+m3 = { path = "../../../m3" }
+show = { path = "../show" }
