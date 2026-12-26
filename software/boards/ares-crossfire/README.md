@@ -11,8 +11,8 @@ drift of the internal clock: a crystal up to 5 % too fast could still pass, and 
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| `ares-crossfire` | 56,740 B, 87 % of 64 KiB | 1,212 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
-| `ares-crossfire-motors` | 57,352 B, 88 % | 1,212 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
+| `ares-crossfire` | 56,852 B, 87 % of 64 KiB | 1,212 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 57,448 B, 88 % | 1,212 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
 The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 

@@ -272,7 +272,7 @@ impl App {
     }
 
     fn rx(&self, tick: u64) -> Vec<RxByte> {
-        if tick % FRAME != 0 || self.mute {
+        if !tick.is_multiple_of(FRAME) || self.mute {
             return vec![];
         }
         let arm = if tick > 2060 && self.arm { 2000 } else { 1000 };
