@@ -1,4 +1,4 @@
-use controle::cascade::{mix, Cascade};
+use controle::cascade::{mix, Cascade, Gains};
 
 #[test]
 fn quad_x_signs_and_limits() {
@@ -283,4 +283,241 @@ fn priority_mix_invariants_across_full_grid_and_edges() {
     assert!(mix(0.5, [f32::NAN, 0.0, 0.0]).is_none());
     assert!(mix(0.5, [0.0, f32::NEG_INFINITY, 0.0]).is_none());
     assert_eq!(mix(-0.0, [-0.0, -0.0, -0.0]), Some([0.0; 4]));
+}
+
+#[test]
+fn gains_validation_and_custom_reset_preserve_gains() {
+    let def = Gains::DEFAULT;
+    assert!(def.valid());
+    assert_eq!(def, Gains::default());
+    assert_eq!(Cascade::default().gains(), def);
+
+    let custom = Gains {
+        angle_kp: 6.0,
+        kp: 0.18,
+        ki: 0.08,
+        kd: 0.002,
+        yaw_kp: 0.35,
+        yaw_ki: 0.09,
+    };
+    assert!(custom.valid());
+    let mut pid = Cascade::with_gains(custom).expect("valid custom gains");
+    assert_eq!(pid.gains(), custom);
+
+    let out_custom = pid
+        .step([0.1, -0.05, 0.2], [0.; 2], [0.; 3], 0.4, 0.0025)
+        .unwrap();
+    let mut def_pid = Cascade::default();
+    let out_def = def_pid
+        .step([0.1, -0.05, 0.2], [0.; 2], [0.; 3], 0.4, 0.0025)
+        .unwrap();
+    assert_ne!(out_custom, out_def);
+
+    // Reset clears integrator and derivative history, never the configured gains.
+    pid.reset();
+    assert_eq!(pid.gains(), custom);
+    let out_after_reset = pid
+        .step([0.1, -0.05, 0.2], [0.; 2], [0.; 3], 0.4, 0.0025)
+        .unwrap();
+    assert_eq!(out_after_reset, out_custom);
+
+    // Boundary values stay valid.
+    for g in [
+        Gains {
+            angle_kp: 0.5,
+            kp: 0.01,
+            ki: 0.0,
+            kd: 0.0,
+            yaw_kp: 0.02,
+            yaw_ki: 0.0,
+        },
+        Gains {
+            angle_kp: 20.0,
+            kp: 1.0,
+            ki: 1.0,
+            kd: 0.05,
+            yaw_kp: 2.0,
+            yaw_ki: 1.0,
+        },
+    ] {
+        assert!(g.valid());
+        assert!(Cascade::with_gains(g).is_some());
+    }
+
+    // Invalid (non-finite, negative, below min, above max) values are refused on every field.
+    let bad_values = [
+        Gains {
+            angle_kp: f32::NAN,
+            ..def
+        },
+        Gains {
+            angle_kp: f32::INFINITY,
+            ..def
+        },
+        Gains {
+            angle_kp: f32::NEG_INFINITY,
+            ..def
+        },
+        Gains {
+            angle_kp: 0.49,
+            ..def
+        },
+        Gains {
+            angle_kp: 20.01,
+            ..def
+        },
+        Gains { kp: 0.009, ..def },
+        Gains { kp: 1.01, ..def },
+        Gains {
+            kp: f32::NAN,
+            ..def
+        },
+        Gains { ki: -0.001, ..def },
+        Gains { ki: 1.01, ..def },
+        Gains {
+            ki: f32::INFINITY,
+            ..def
+        },
+        Gains { kd: -0.0001, ..def },
+        Gains { kd: 0.051, ..def },
+        Gains {
+            kd: f32::NAN,
+            ..def
+        },
+        Gains {
+            yaw_kp: 0.019,
+            ..def
+        },
+        Gains {
+            yaw_kp: 2.01,
+            ..def
+        },
+        Gains {
+            yaw_kp: f32::NEG_INFINITY,
+            ..def
+        },
+        Gains {
+            yaw_ki: -0.001,
+            ..def
+        },
+        Gains {
+            yaw_ki: 1.01,
+            ..def
+        },
+        Gains {
+            yaw_ki: f32::NAN,
+            ..def
+        },
+    ];
+    for bad in bad_values {
+        assert!(!bad.valid(), "expected invalid: {bad:?}");
+        assert!(Cascade::with_gains(bad).is_none(), "expected None: {bad:?}");
+    }
+}
+
+#[test]
+fn default_gains_match_default_cascade_bit_for_bit() {
+    let mut a = Cascade::default();
+    let mut b = Cascade::with_gains(Gains::DEFAULT).unwrap();
+    for k in 0..200 {
+        let f = k as f32 * 0.01;
+        let t = [0.2 * f.sin(), -0.15 * f.cos(), 0.8 * (f * 0.7).sin()];
+        let ang = [0.1 * f.cos(), -0.08 * f.sin()];
+        let g = [0.3 * f.sin(), -0.25 * f.cos(), 0.5 * (f * 0.5).cos()];
+        let thr = 0.05 + 0.85 * ((k % 100) as f32 / 100.0);
+        let ma = a.step(t, ang, g, thr, 0.0025).unwrap();
+        let mb = b.step(t, ang, g, thr, 0.0025).unwrap();
+        for i in 0..4 {
+            assert_eq!(ma[i].to_bits(), mb[i].to_bits());
+        }
+    }
+}
+
+#[test]
+fn winning_gains_keep_descent_motor_floor_above_15_percent() {
+    use controle::{
+        battery::BatteryLimits,
+        guard::{Mode, Request},
+        Mesures, Profil, Vol,
+    };
+    let sets = [
+        (
+            "grand-drone",
+            Gains {
+                angle_kp: 3.45,
+                kp: 0.16,
+                ki: 0.28,
+                kd: 0.0019,
+                yaw_kp: 0.72,
+                yaw_ki: 0.35,
+            },
+        ),
+        (
+            "petit-drone",
+            Gains {
+                angle_kp: 3.05,
+                kp: 0.16,
+                ki: 0.28,
+                kd: 0.0016,
+                yaw_kp: 0.85,
+                yaw_ki: 0.35,
+            },
+        ),
+    ];
+    for (name, gains) in sets {
+        assert!(gains.valid(), "{name}");
+        let profil = Profil {
+            gaz_descente: 0.26,
+            drag: 0.13,
+            angles: [0.; 3],
+            frequence: 68.,
+            bande: None,
+        };
+        let mut v = Vol::<400>::initialiser(profil)
+            .unwrap()
+            .with_gains(gains)
+            .unwrap();
+        v.set_battery(BatteryLimits::GRAND_DRONE).unwrap();
+        let live_m = |t: u64| Mesures {
+            temps_us: t,
+            imu_us: t,
+            gyro: [(t % 251) as f32 * 0.0002; 3],
+            accel: [0., 0., 9.81],
+            rpm: None,
+            aide_demandee: false,
+        };
+        let req = |enabled: bool, throttle: f32| Request {
+            age_us: 0,
+            enabled,
+            axes: [0.; 3],
+            throttle,
+        };
+        let ripple = |base: f32, step: u64| base + if step.is_multiple_of(2) { 0.0 } else { 0.005 };
+        let dt = 2500u64;
+        let mut t = 0u64;
+        assert_eq!(
+            v.pas_battery(live_m(t), Some(req(true, 0.0)), None, Some(12.2))
+                .mode,
+            Mode::Pilot
+        );
+        for step in 1..=(400 * 10) {
+            t += dt;
+            v.pas_battery(
+                live_m(t),
+                Some(req(true, 0.8)),
+                None,
+                Some(ripple(9.2, step)),
+            );
+        }
+        let mut min_m = f32::INFINITY;
+        for step in 1..=400 {
+            t += dt;
+            let out = v.pas_battery(live_m(t), None, None, Some(ripple(9.5, step)));
+            assert_eq!(out.mode, Mode::Descent, "{name}");
+            for m in out.moteurs {
+                min_m = min_m.min(m);
+            }
+        }
+        assert!(min_m > 0.15, "{name}: min_m={min_m}");
+    }
 }

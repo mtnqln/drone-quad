@@ -1,5 +1,7 @@
 # Flight gains study, round 2 — staged `c8` after takeoff confirmation (issue 216)
 
+> **Replaced by [`software/contest/README.md`](../contest/README.md) (Round 3).** The flight kernel now takes validated per-drone `controle::Gains` (bit-identical `Gains::DEFAULT`, `+2.05` M4F cycles). Unstaged Round 3 gains (`grand`: `3.45/0.16/0.28/0.0019`, yaw `0.72/0.35`; `petit`: `3.05/0.16/0.28/0.0016`, yaw `0.85/0.35`) passed all 6 pre-registered contest rules (`-29.3%` to `-32.7%` vs `Present`, beat `Classic`, 12/12 attacks, 29/29 normal takeoff, `night_review > 0.15`), but were **not activated** because they failed 4 existing `simu` tests (`wild_takeoff::slow_wrong_prop`, `knock.rs`, `motor_limits.rs`, `gust_flights.rs`) plus `drivers/tests/flight.rs` wiring.
+
 **Decision: KEEP the present gains** (`4.5 / 0.12 / 0.04 / 0.003`; yaw `0.25 / 0.05 / 0.0`).
 
 Staged `c8` (`8.0 / 0.09 / 0.20 / 0.0015`, 0.25 s linear ramp after `safety.confirmed()`, integral carried over, reset on disarm/re-arm/trip) solves every round-1 blocker: **identical takeoff cuts (68/68)**, **0/24 margin shrinks**, **lower motor activity in 40/40 fleets**, **better pure gusts (`-0.4 %`)**, and **15–21 % less confirmed tracking/`gust_mix` error**. It is **not adopted now** because two concrete blockers fail under the strict rule:

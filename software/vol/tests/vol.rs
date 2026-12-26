@@ -678,3 +678,73 @@ fn a_stuck_rail_also_stops_at_arming_throttle() {
         }
     }
 }
+
+#[test]
+fn vol_gains_only_settable_at_start_and_survive_disarm() {
+    use controle::Gains;
+    let custom = Gains {
+        angle_kp: 6.5,
+        kp: 0.16,
+        ki: 0.06,
+        kd: 0.002,
+        yaw_kp: 0.30,
+        yaw_ki: 0.07,
+    };
+    let mut v = Vol::<400>::initialiser(profil())
+        .unwrap()
+        .with_gains(custom)
+        .expect("custom gains accepted at start");
+    assert_eq!(v.gains(), custom);
+
+    // Invalid gains refused before first tick and leave existing gains intact.
+    let bad = Gains {
+        kp: f32::NAN,
+        ..custom
+    };
+    assert!(v.set_gains(bad).is_none());
+    assert_eq!(v.gains(), custom);
+    assert!(Vol::<400>::initialiser(profil())
+        .unwrap()
+        .with_gains(bad)
+        .is_none());
+
+    // After first tick, set_gains is refused even while idle.
+    v.pas(m(0), Some(r()), None);
+    assert!(v.set_gains(Gains::DEFAULT).is_none());
+    assert_eq!(v.gains(), custom);
+
+    // Arm, disarm, re-arm: gains remain intact.
+    let mut off = r();
+    off.enabled = false;
+    let mut arm = raised();
+    arm.axes = [0.2, -0.1, 0.3];
+    v.pas(m(2500), Some(arm), None);
+    assert!(v.set_gains(Gains::DEFAULT).is_none());
+    v.pas(m(5000), Some(off), None);
+    assert_eq!(v.gains(), custom);
+    v.pas(m(7500), Some(r()), None);
+    let out_custom = v.pas(m(10000), Some(arm), None);
+
+    // Bit-exact match between plain Vol and explicit Gains::DEFAULT.
+    let mut a = Vol::<400>::initialiser(profil()).unwrap();
+    let mut b = Vol::<400>::initialiser(profil())
+        .unwrap()
+        .with_gains(Gains::DEFAULT)
+        .unwrap();
+    let mut out_def = None;
+    for (t, req) in [
+        (0, r()),
+        (2500, arm),
+        (5000, off),
+        (7500, r()),
+        (10000, arm),
+    ] {
+        let sa = a.pas(m(t), Some(req), None);
+        let sb = b.pas(m(t), Some(req), None);
+        for i in 0..4 {
+            assert_eq!(sa.moteurs[i].to_bits(), sb.moteurs[i].to_bits());
+        }
+        out_def = Some(sa);
+    }
+    assert_ne!(out_custom.moteurs, out_def.unwrap().moteurs);
+}

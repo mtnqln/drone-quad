@@ -2,7 +2,7 @@
 //! `partage/interfaces/software.yaml` and `partage/interfaces/petit-drone/software.yaml`.
 //! They are simulation assumptions, not bench measurements.
 
-use controle::{battery::BatteryLimits, Profil};
+use controle::{battery::BatteryLimits, Gains, Profil};
 
 #[cfg(not(any(feature = "grand-drone", feature = "petit-drone")))]
 compile_error!("enable exactly one feature: `grand-drone` or `petit-drone`");
@@ -49,6 +49,14 @@ pub const BATTERY: BatteryLimits = BatteryLimits::GRAND_DRONE;
 
 #[cfg(not(feature = "grand-drone"))]
 pub const BATTERY: BatteryLimits = BatteryLimits::PETIT_DRONE;
+
+/// Per-drone cascade PID gains. Kept at `Gains::DEFAULT`: Round 3 winning gains
+/// failed 4 existing `simu` tests (see `software/contest/README.md`).
+#[cfg(feature = "grand-drone")]
+pub const GAINS: Gains = Gains::DEFAULT;
+
+#[cfg(not(feature = "grand-drone"))]
+pub const GAINS: Gains = Gains::DEFAULT;
 
 pub const DRONE: &str = CURRENT.name;
 

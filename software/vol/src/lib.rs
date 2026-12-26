@@ -22,6 +22,7 @@ mod observer;
 pub mod rate;
 pub mod safety;
 
+pub use cascade::Gains;
 use notch::RpmNotch;
 use rate::RateController;
 

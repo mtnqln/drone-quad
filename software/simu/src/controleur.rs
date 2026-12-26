@@ -106,6 +106,10 @@ impl<const F: u32> Noyau<F> {
         n.vol.set_battery(limits)?;
         Some(n)
     }
+    pub fn with_gains(mut self, gains: controle::Gains) -> Option<Self> {
+        self.vol.set_gains(gains)?;
+        Some(self)
+    }
     pub fn battery(&self) -> BatteryStatus {
         self.vol.battery()
     }

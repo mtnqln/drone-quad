@@ -23,10 +23,10 @@ pub struct PairedCi {
     pub win_share: f64,
 }
 
-/// Flight results grouped by the 7 standard contest groups.
+/// Flight results grouped by the 8 standard contest groups.
 #[derive(Clone, Debug, Default)]
 pub struct DroneGroupResults {
-    pub by_group: [Vec<FlightResult>; 7],
+    pub by_group: [Vec<FlightResult>; 8],
 }
 
 impl DroneGroupResults {
@@ -46,7 +46,7 @@ impl DroneGroupResults {
         &self.by_group[g.index()]
     }
 
-    pub fn crashes_by_group(&self) -> [usize; 7] {
+    pub fn crashes_by_group(&self) -> [usize; 8] {
         std::array::from_fn(|i| self.by_group[i].iter().filter(|r| r.crashed).count())
     }
 
@@ -68,6 +68,10 @@ impl DroneGroupResults {
 
     pub fn mean_wobble(&self) -> f64 {
         mean_of(self.group(Group::Descent), |r| r.wobble_rad_s)
+    }
+
+    pub fn mean_wobble_real(&self) -> f64 {
+        mean_of(self.group(Group::DescentReal), |r| r.wobble_rad_s)
     }
 
     pub fn mean_motor_act_gust(&self) -> f64 {
@@ -198,7 +202,7 @@ fn composite_from_means(cand: [f64; 4], base: [f64; 4]) -> f64 {
         + 0.20 * (cand[3] / base[3].max(1e-9))
 }
 
-/// Pre-registered composite score `S` (lower is better; `Present = 1.000`).
+/// Pre-registered composite score `S` using `Group::Descent` (lower is better; `Present = 1.000`).
 pub fn composite_score_point(cand: &DroneGroupResults, base: &DroneGroupResults) -> f64 {
     composite_from_means(
         [
@@ -214,6 +218,129 @@ pub fn composite_score_point(cand: &DroneGroupResults, base: &DroneGroupResults)
             base.mean_wobble(),
         ],
     )
+}
+
+/// Composite score `S` using `Group::DescentReal` wobble (zero oracle crashes).
+pub fn composite_score_point_real(cand: &DroneGroupResults, base: &DroneGroupResults) -> f64 {
+    composite_from_means(
+        [
+            cand.mean_gust_err(),
+            cand.mean_delay_ms(),
+            cand.mean_overshoot_pct(),
+            cand.mean_wobble_real(),
+        ],
+        [
+            base.mean_gust_err(),
+            base.mean_delay_ms(),
+            base.mean_overshoot_pct(),
+            base.mean_wobble_real(),
+        ],
+    )
+}
+
+/// Paired bootstrap 95% CI of composite score change `100 * (S - 1.0)` using `Group::DescentReal`.
+pub fn composite_bootstrap_real(
+    cand: &DroneGroupResults,
+    base: &DroneGroupResults,
+    seed: u64,
+) -> PairedCi {
+    composite_bootstrap_group(cand, base, Group::DescentReal, seed)
+}
+
+/// Paired bootstrap 95% CI of `100 * (S(cand) / S(base) - 1.0)` using `Group::DescentReal`.
+pub fn composite_ratio_bootstrap_real(
+    cand: &DroneGroupResults,
+    other: &DroneGroupResults,
+    base: &DroneGroupResults,
+    seed: u64,
+) -> PairedCi {
+    let sc = composite_score_point_real(cand, base);
+    let so = composite_score_point_real(other, base);
+    let gust_c = cand.group(Group::Gust);
+    let gust_o = other.group(Group::Gust);
+    let gust_b = base.group(Group::Gust);
+    let step_c = cand.group(Group::Step);
+    let step_o = other.group(Group::Step);
+    let step_b = base.group(Group::Step);
+    let desc_c = cand.group(Group::DescentReal);
+    let desc_o = other.group(Group::DescentReal);
+    let desc_b = base.group(Group::DescentReal);
+    let ng = gust_c.len().min(gust_o.len()).min(gust_b.len());
+    let ns = step_c.len().min(step_o.len()).min(step_b.len());
+    let nd = desc_c.len().min(desc_o.len()).min(desc_b.len());
+    if ng == 0 || ns == 0 || nd == 0 {
+        return PairedCi::default();
+    }
+    let mut rng = Alea::new(seed);
+    let mut draws = Vec::with_capacity(BOOTSTRAP_RESAMPLES);
+    let mut wins = 0usize;
+    for _ in 0..BOOTSTRAP_RESAMPLES {
+        let (mut gc, mut go, mut gb) = (0.0, 0.0, 0.0);
+        for _ in 0..ng {
+            let j = rng.parmi(ng);
+            gc += gust_c[j].gust_err_deg;
+            go += gust_o[j].gust_err_deg;
+            gb += gust_b[j].gust_err_deg;
+        }
+        let (mut dc, mut d_o, mut db) = (0.0, 0.0, 0.0);
+        let (mut oc, mut oo, mut ob) = (0.0, 0.0, 0.0);
+        for _ in 0..ns {
+            let j = rng.parmi(ns);
+            dc += step_c[j].delay_ms;
+            d_o += step_o[j].delay_ms;
+            db += step_b[j].delay_ms;
+            oc += step_c[j].overshoot_pct;
+            oo += step_o[j].overshoot_pct;
+            ob += step_b[j].overshoot_pct;
+        }
+        let (mut wc, mut wo, mut wb) = (0.0, 0.0, 0.0);
+        for _ in 0..nd {
+            let j = rng.parmi(nd);
+            wc += desc_c[j].wobble_rad_s;
+            wo += desc_o[j].wobble_rad_s;
+            wb += desc_b[j].wobble_rad_s;
+        }
+        let b_arr = [
+            gb / ng as f64,
+            db / ns as f64,
+            ob / ns as f64,
+            wb / nd as f64,
+        ];
+        let s_c = composite_from_means(
+            [
+                gc / ng as f64,
+                dc / ns as f64,
+                oc / ns as f64,
+                wc / nd as f64,
+            ],
+            b_arr,
+        );
+        let s_o = composite_from_means(
+            [
+                go / ng as f64,
+                d_o / ns as f64,
+                oo / ns as f64,
+                wo / nd as f64,
+            ],
+            b_arr,
+        );
+        if s_c <= s_o {
+            wins += 1;
+        }
+        draws.push(100.0 * (s_c - s_o) / s_o.max(1e-12));
+    }
+    draws.sort_unstable_by(f64::total_cmp);
+    let lo_idx = (0.025 * BOOTSTRAP_RESAMPLES as f64) as usize;
+    let hi_idx = ((0.975 * BOOTSTRAP_RESAMPLES as f64) as usize).min(BOOTSTRAP_RESAMPLES - 1);
+    PairedCi {
+        n: ng + ns + nd,
+        mean_base: so,
+        mean_cand: sc,
+        rel_pct: 100.0 * (sc - so) / so.max(1e-12),
+        ci_lo: draws[lo_idx],
+        ci_hi: draws[hi_idx],
+        win_share: wins as f64 / BOOTSTRAP_RESAMPLES as f64,
+    }
 }
 
 /// Paired bootstrap 95% CI of relative percent change `100 * (cand - base) / base`.
@@ -287,13 +414,26 @@ pub fn composite_bootstrap(
     base: &DroneGroupResults,
     seed: u64,
 ) -> PairedCi {
-    let s_point = composite_score_point(cand, base);
+    composite_bootstrap_group(cand, base, Group::Descent, seed)
+}
+
+fn composite_bootstrap_group(
+    cand: &DroneGroupResults,
+    base: &DroneGroupResults,
+    descent_group: Group,
+    seed: u64,
+) -> PairedCi {
+    let s_point = if descent_group == Group::DescentReal {
+        composite_score_point_real(cand, base)
+    } else {
+        composite_score_point(cand, base)
+    };
     let gust_c = cand.group(Group::Gust);
     let gust_b = base.group(Group::Gust);
     let step_c = cand.group(Group::Step);
     let step_b = base.group(Group::Step);
-    let desc_c = cand.group(Group::Descent);
-    let desc_b = base.group(Group::Descent);
+    let desc_c = cand.group(descent_group);
+    let desc_b = base.group(descent_group);
 
     let ng = gust_c.len().min(gust_b.len());
     let ns = step_c.len().min(step_b.len());

@@ -75,15 +75,77 @@ pub fn mix(throttle: f32, effort: [f32; 3]) -> Option<[f32; 4]> {
     mix_limited(throttle, effort).map(|(m, _)| m)
 }
 
-#[derive(Default)]
+/// Per-drone cascade PID gains, validated at start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gains {
+    pub angle_kp: f32,
+    pub kp: f32,
+    pub ki: f32,
+    pub kd: f32,
+    pub yaw_kp: f32,
+    pub yaw_ki: f32,
+}
+
+impl Gains {
+    /// Today's default gains, kept bit-for-bit identical.
+    pub const DEFAULT: Self = Self {
+        angle_kp: 4.5,
+        kp: 0.12,
+        ki: 0.04,
+        kd: 0.003,
+        yaw_kp: 0.25,
+        yaw_ki: 0.05,
+    };
+
+    /// Checks that every gain is finite and inside safe limits.
+    pub fn valid(&self) -> bool {
+        (0.5..=20.0).contains(&self.angle_kp)
+            && (0.01..=1.0).contains(&self.kp)
+            && (0.0..=1.0).contains(&self.ki)
+            && (0.0..=0.05).contains(&self.kd)
+            && (0.02..=2.0).contains(&self.yaw_kp)
+            && (0.0..=1.0).contains(&self.yaw_ki)
+    }
+}
+
+impl Default for Gains {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 pub struct Cascade {
+    gains: Gains,
     integral: [f32; 3],
     previous: Option<[f32; 3]>,
 }
 
+impl Default for Cascade {
+    fn default() -> Self {
+        Self {
+            gains: Gains::DEFAULT,
+            integral: [0.; 3],
+            previous: None,
+        }
+    }
+}
+
 impl Cascade {
+    pub fn with_gains(gains: Gains) -> Option<Self> {
+        gains.valid().then_some(Self {
+            gains,
+            integral: [0.; 3],
+            previous: None,
+        })
+    }
+
+    pub fn gains(&self) -> Gains {
+        self.gains
+    }
+
     pub fn reset(&mut self) {
-        *self = Self::default();
+        self.integral = [0.; 3];
+        self.previous = None;
     }
 
     /// Roll and pitch targets (rad) and yaw rate target (rad/s).
@@ -119,17 +181,18 @@ impl Cascade {
         dt: f32,
         hz: f32,
     ) -> Option<[f32; 4]> {
+        let g = self.gains;
         let mut next_i = [0.; 3];
         let mut effort = [0.; 3];
         for axis in 0..3 {
             let (rate, kp, ki, kd) = if axis == 2 {
-                (target[2], 0.25, 0.05, 0.)
+                (target[2], g.yaw_kp, g.yaw_ki, 0.)
             } else {
                 (
-                    (4.5 * (target[axis] - tilt[axis])).clamp(-4., 4.),
-                    0.12,
-                    0.04,
-                    0.003,
+                    (g.angle_kp * (target[axis] - tilt[axis])).clamp(-4., 4.),
+                    g.kp,
+                    g.ki,
+                    g.kd,
                 )
             };
             let error = rate - gyro[axis];

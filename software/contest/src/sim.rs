@@ -353,7 +353,10 @@ impl MetricsAcc {
             }
         }
 
-        if self.group == Some(Group::Descent) && !avant.au_sol && avant.vitesse[2] < -1.5 {
+        if matches!(self.group, Some(Group::Descent | Group::DescentReal))
+            && !avant.au_sol
+            && avant.vitesse[2] < -1.5
+        {
             let [wx, wy, wz] = avant.omega;
             self.wobble_sq += (wx * wx + wy * wy + wz * wz) / 3.0;
             self.wobble_n += 1;
@@ -443,7 +446,9 @@ impl MetricsAcc {
             0.0
         };
 
-        let wobble_rad_s = if self.group == Some(Group::Descent) && self.wobble_n > 0 {
+        let wobble_rad_s = if matches!(self.group, Some(Group::Descent | Group::DescentReal))
+            && self.wobble_n > 0
+        {
             (self.wobble_sq / self.wobble_n as f64).sqrt()
         } else {
             0.0
