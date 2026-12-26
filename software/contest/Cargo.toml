@@ -1,0 +1,20 @@
+[package]
+name = "contest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pre-registered flight controller contest: classic controller, INDI, adaptive INDI, and baselines."
+
+[features]
+default = ["std"]
+std = ["dep:simu", "dep:m3"]
+
+[dependencies]
+controle = { path = "../vol" }
+simu = { path = "../simu", optional = true }
+m3 = { path = "../m3", optional = true }
+
+[[bin]]
+name = "contest"
+path = "src/main.rs"
+required-features = ["std"]
