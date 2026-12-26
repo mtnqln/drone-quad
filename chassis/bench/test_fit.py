@@ -1,7 +1,8 @@
 """Assembly in the drone: parts, modules, batteries, central stack, motors, propellers, module holes."""
 import itertools,math,sys,numpy as np,cadquery as cq
-from common import Report,current,text
+from common import Report,current,text,spec
 from test_parts import solids,mesh
+import motors
 NOISE=.01    # mm3, error of the volume calculation
 def volume(a,b):
     t=0
@@ -73,5 +74,8 @@ def main():
         for a,b in m.pairs: R.measure('modules.hole_pattern',round(math.dist(a,b),6),f'{m.part}: hole pair {text(a)} / {text(b)}')
         R.measure('strength.material_around_module_holes',around(shape,pts,m.z,m.diameter/2),f'{m.part}: material around module holes',.02)
     R.measure('modules.front_cog_x',d.front_module_x,'front module centre of gravity')
+    depth=motors.motor(R.drone,spec)['thread_depth']      # only the real motor can prove it, but it is never silent
+    if depth is None: R.write(dict(name='motor thread depth',ok=None,detail='not measured on the real motor: a screw too long destroys the winding',limit='assembly.motor_thread_depth'))
+    else: R.measure('assembly.motor_thread_depth',depth[0],f'motor thread depth ({depth[1]})')
     return R.done()
 if __name__=='__main__': sys.exit(main())

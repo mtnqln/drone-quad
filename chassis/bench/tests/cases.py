@@ -22,7 +22,7 @@ NEVER_FAIL = {
     'strength.motor_base_temperature': 'proof=real test, no bench test checks it (always not judged)',
     'landing.min_survivable_drop_height': 'status=a_definir, proof=real test, test_strength.py hardcodes ok=None',
     'vibration.min_mode_separation': 'status=a_definir, value=null in limits.yaml (bad_vibration.py is accepted)',
-    'assembly.motor_thread_depth': 'status=a_definir, value=null, proof=real test, no bench test checks it',
+    'assembly.motor_thread_depth': 'status=a_definir, value=null, proof=real test, test_fit.py always prints that it is not judged',
 }
 
 # Structural couplings and blind spots observed in the active checks.
@@ -30,7 +30,7 @@ NOTES = [
     'mass.max_battery_mass uses the exact same min(land(0), land(1)) >= 1 check as landing.design_load_factor; the bench never reads a design battery mass.',
     'modules.front_max_mass checks land(1) >= 1, so it can never fail without also failing landing.design_load_factor and mass.max_battery_mass.',
     'print.max_overhang_angle and print.max_overhang_area share one boolean in test_parts.py; neither can fail without the other.',
-    'assembly.frame_screw_torque and assembly.motor_screw_torque test clamping stress at min(limit, torque); a higher declared torque is clamped, not rejected, so only small bearing area fails them.',
+    'assembly.frame_screw_torque and assembly.motor_screw_torque test clamping stress and reject a declared torque above the limit.',
     'print.bed_z > 280 mm aborts PrusaSlicer under default max_print_height=280 (crashing gcode/mass/print); passing --max-print-height 300 lets both test_parts and test_gcode reject cleanly on print.bed_z.',
 ]
 
@@ -126,6 +126,14 @@ PAIRS = [
          bad=dict(engage=4.1), good=dict(engage=4.0),
          want=frozenset({'assembly.motor_screw_engagement_max'}),
          note='4.1 mm vs 4.0 mm screw engagement (limit <= 4 mm)'),
+    Pair('assembly.frame_screw_torque',
+         bad=dict(post_torque=0.3), good=dict(post_torque=0.19),
+         want=frozenset({'assembly.frame_screw_torque', 'strength.min_safety_factor'}),
+         note='declared torque 0.3 vs 0.19 N.m (limit <= 0.19 for petit-drone): above the limit, refused'),
+    Pair('assembly.motor_screw_torque',
+         bad=dict(motor_torque=0.2), good=dict(motor_torque=0.12),
+         want=frozenset({'assembly.motor_screw_torque', 'strength.min_safety_factor'}),
+         note='declared torque 0.2 vs 0.12 N.m (limit <= 0.12): above the limit, refused'),
     Pair('strength.min_safety_factor',
          bad=dict(thick=5.5, arm=26), good=dict(thick=7.0, arm=30),
          want=frozenset({'strength.min_safety_factor'}),

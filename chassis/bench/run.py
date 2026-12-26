@@ -20,7 +20,7 @@ GCODE=['print.bed_xy','print.bed_z','print.nozzle_diameter','print.max_flow','pr
 COMMON={
  'parts':dict(cmd=[BENCH/'test_parts.py'],limits=['print.bed_xy','print.bed_z','print.max_overhang_area','print.max_overhang_angle']),
  'fit':dict(cmd=[BENCH/'test_fit.py'],limits=['clearance.camera_ground','clearance.interference_volume','clearance.propeller_diameter','clearance.esc_stack_envelope','assembly.battery_envelopes',
-    'assembly.motor_hole_patterns','assembly.motor_max_diameter','assembly.motor_screw_engagement_min','assembly.motor_screw_engagement_max','modules.hole_pattern','modules.front_cog_x','strength.material_around_module_holes']),
+    'assembly.motor_hole_patterns','assembly.motor_max_diameter','assembly.motor_screw_engagement_min','assembly.motor_screw_engagement_max','assembly.motor_thread_depth','modules.hole_pattern','modules.front_cog_x','strength.material_around_module_holes']),
  'mass':dict(cmd=[BENCH/'test_mass.py'],limits=['mass.thrust_to_weight'],after='gcode'),
  'print':dict(cmd=[BENCH/'print/test_print.py'],limits=['print.min_wall_thickness'],after='gcode'),
  'strength':dict(cmd=[BENCH/'strength/test_strength.py'],limits=['strength.min_safety_factor','landing.design_load_factor','landing.min_survivable_drop_height','mass.max_battery_mass','modules.center_max_mass','modules.front_max_mass',

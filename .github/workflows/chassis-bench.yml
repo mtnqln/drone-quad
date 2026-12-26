@@ -1,0 +1,43 @@
+name: chassis bench
+on:
+  pull_request:
+    paths:
+      - "chassis/bench/**"
+      - "!chassis/bench/**/*.md"
+      - "chassis/commun/**"
+      - ".github/workflows/chassis-bench.yml"
+permissions:
+  contents: read
+concurrency:
+  group: chassis-bench-${{ github.head_ref }}
+  cancel-in-progress: true
+jobs:
+  bench:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The bench itself: bad designs must be refused, for the right reason. About 3 hours of processor in total, so only when the bench changes.
+          - { name: bad designs, run: python3 -B chassis/bench/test_runner.py }
+          - { name: limits, run: python3 -B chassis/bench/tests/run.py }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # Libraries of the CAD kernel, the mesher and the slicer.
+      - run: sudo apt-get update -q && sudo apt-get install -qy libgtk-3-0t64 libglu1-mesa libegl1 libopengl0 libgl1 libxft2 libxcursor1 libxinerama1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/cad-tools
+            !build/cad-tools/cache
+            !build/cad-tools/tmp
+          key: cad-tools-${{ hashFiles('chassis/tools.sh', 'chassis/requirements.lock', 'chassis/bench/strength/requirements.lock') }}
+      - run: ./chassis/tools.sh
+      - name: Test
+        run: |
+          PATH="$(./chassis/tools.sh --path):$PATH"
+          ${{ matrix.run }}

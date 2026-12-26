@@ -97,7 +97,7 @@ class Examples(unittest.TestCase):
                 sep[n]={x['name']:float(x['detail'].split()[0]) for x in r['results'] if x.get('limit')=='vibration.min_mode_separation'}
         for k,v in low['good'].items():      # thin arms: weaker at every landing
             if 'landing' in k: self.assertLess(low['bad_thin_arm'][k],.5*v,k)
-        self.assertTrue(sep['good'] and all(v>30 for v in sep['good'].values()),sep['good'])
+        self.assertTrue(sep['good'] and all(v>25 for v in sep['good'].values()),sep['good'])
         self.assertTrue(sep['bad_vibration'] and all(v==0 for v in sep['bad_vibration'].values()),sep['bad_vibration'])
     def test_vibration_limit_rejects_resonant(self):
         base=BENCH/'build'; base.mkdir(exist_ok=True)

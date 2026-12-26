@@ -162,20 +162,25 @@ def thrust_3s(m):
 
 
 def motor(drone, spec, m=None):
-    """The motor used by the bench: {name, diameter, pattern, mass:(g, status)|None, thrust:(g, status)|None}. spec: function of bench/common.py."""
+    """The motor used by the bench: {name, diameter, pattern, mass:(g, status)|None, thrust:(g, status)|None, thread_depth:(mm, status)|None}. spec: function of bench/common.py."""
     active = m is None
     m = m or family(drone)['motors'][0]
     if m.get('interface'):
         S = lambda n: spec(drone, 'electronique', 'moteur.' + n)
-        return dict(name=m['name'], diameter=S('diametre')[0], pattern=S('entraxes_fixation')[0], mass=S('masse'), thrust=S('poussee_max'))
+        try:
+            td = S('profondeur_filetage')
+        except (ValueError, KeyError):
+            td = None      # not measured
+        return dict(name=m['name'], diameter=S('diametre')[0], pattern=S('entraxes_fixation')[0], mass=S('masse'), thrust=S('poussee_max'), thread_depth=td)
     st = m.get('status') or {}
     mass = (m['mass'], st.get('mass', 'hypothese')) if m.get('mass') is not None else None
     thrust = (thrust_3s(m), st.get('thrust', 'hypothese')) if 'bench' in m else None
+    td = (m['thread_depth'], st.get('thread_depth', 'hypothese')) if m.get('thread_depth') is not None else None
     if active:
         missing = [k for k, v in (('diameter', m.get('diameter')), ('pattern', m.get('pattern')), ('mass', mass)) if v is None]
         if missing:
             raise ValueError(f'{m["name"]}: cannot accept a design, not verified (a_definir): {", ".join(missing)}')
-    return dict(name=m['name'], diameter=m['diameter'], pattern=m['pattern'], mass=mass, thrust=thrust)
+    return dict(name=m['name'], diameter=m['diameter'], pattern=m['pattern'], mass=mass, thrust=thrust, thread_depth=td)
 
 
 def main():
@@ -204,6 +209,7 @@ def main():
                     ok = 'not verified, no thrust found'
                 mass_txt = f'{r["mass"][0]:g}' if r['mass'] is not None else 'not verified'
                 print(f'| {d} | {v} | {m["name"]} | {mass_txt} | {newton(s[0]) if s else "not verified"} | {newton(full[1]) + f" at {full[0]:g} V" if full else "not verified"} | {ok} |')
+    print('\nNot judged when a motor has no measured `thread_depth`: the screws may touch its winding.')
 
 
 if __name__ == '__main__':

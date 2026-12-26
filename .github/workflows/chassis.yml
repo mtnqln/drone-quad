@@ -30,12 +30,9 @@ jobs:
               python3 -B chassis/commun/test_motors.py
               python3 -B -m unittest discover -s outils
               ./chassis/thrust-stand/build.sh
-          # Every version of each drone, with the published files compared.
+          # Every version of each drone.
           - { name: large drone, run: ./chassis/motors.sh grand-drone 28xx && python3 -B chassis/bench/run.py grand-drone }
           - { name: small drone, run: ./chassis/motors.sh petit-drone 25xx && ./chassis/motors.sh petit-drone 20xx && python3 -B chassis/bench/run.py petit-drone }
-          # Bad designs must be refused, for the right reason.
-          - { name: bad designs, run: python3 -B chassis/bench/test_runner.py }
-          - { name: limits, run: python3 -B chassis/bench/tests/run.py }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

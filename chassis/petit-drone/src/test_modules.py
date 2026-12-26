@@ -79,7 +79,9 @@ if 'interf' in Q:
         A=[vol(cyl([p],RT,-P['seat_t'],-P['seat_t']+.1),cor)/.1 for p in V[:4]]; chk(f'head seating area {n} >= 6 mm2',min(A)>=6,f'{min(A):.1f} to {max(A):.1f} mm2')
     e=L1-P['seat_t']-ZG; e2=L2-P['seat_t']; E0,E1=R.limit('assembly.motor_screw_engagement_min'),R.limit('assembly.motor_screw_engagement_max'); chk('engagement in motor',E0<=round(e,6)<=E1 and E0<=round(e2,6)<=E1,f"{e:.1f} mm with guards (length {L1}), {e2:.1f} mm without (length {L2})")
     libre('motors / body+guards',mot,struct); libre('disks / body+guards+modules+camera',comp([hel,hel0]),comp([struct,et,col,vet2,so,cam(0)]))
-    print('     radial blade-to-guard clearance (plan) 3.5 mm ; guard z=0..8, blade z=%.1f..%.1f'%(ZG+MH+DZ[0],ZG+MH+DZ[1]))
+    # Radial gap between the propeller discs and the guard ring (above the spokes, z>4), on the real shapes. 3.5 mm: design value of protection() in frame.py
+    ring=tm(pro).sample(400000,seed=6); gap=float(cKDTree(ring[ring[:,2]>4][:,:2]).query(tm(hel).sample(150000,seed=5)[:,:2])[0].min())
+    chk('blade to guard, 3.5 mm',abs(gap-3.5)<=.2,f'{gap:.2f} mm; guard z=0..8, blade z={ZG+MH+DZ[0]:.1f}..{ZG+MH+DZ[1]:.1f}')
     for k in bat: libre(f'battery {k}+strap / body+modules+underside hardware',comp([bat[k],san[k]]),comp([cor,so,vso,piv,vet,m.monte_cam(be),cam(0)]))
     for n,v in vc.items():
         libre(f'{n}: hardware / body+battery+strap',v,comp([cor,bat['80x38x30'],san['80x38x30']]))

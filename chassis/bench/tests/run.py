@@ -127,8 +127,11 @@ def main():
         return 1
 
     work = []
+    seen = {}
     for p in selected + patched:
         tag = p.limit.replace('.', '_') + ('_patched' if p.patch_limit else '')
+        seen[tag] = seen.get(tag, 0) + 1
+        if seen[tag] > 1: tag = f'{tag}_{seen[tag]}'   # several pairs for one limit: unique output dir
         work.append((f'{tag}__bad', 'bad', p, p.bad))
         work.append((f'{tag}__good', 'good', p, p.good))
 
