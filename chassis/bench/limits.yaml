@@ -6,13 +6,13 @@ limits:
   # Strength
   - id: strength.min_safety_factor
     group: strength
-    rule: "Every structural load case shall reach the minimum safety factor agreed before design."
-    value: null
+    rule: "Every structural load case shall reach a safety factor of 2."
+    value: {grand-drone: 2, petit-drone: 2}
     comparison: ">="
     unit: "-"
-    status: a_definir
+    status: exigence
     source:
-      - file: partage/decisions/0007-chassis-test-bench.md
+      - file: partage/decisions/0009-chassis-safety-factor.md
         section: Decision
     proof: calculation
   - id: strength.material_around_module_holes
@@ -379,8 +379,8 @@ limits:
     proof: calculation
   - id: assembly.frame_screw_torque
     group: assembly
-    rule: "Do not exceed 0.25 N·m on the large arm bolts or 0.2 N·m on the small upper-deck screws."
-    value: {grand-drone: 0.25, petit-drone: 0.2}
+    rule: "Do not exceed 0.25 N·m on the large arm bolts or 0.19 N·m on the small upper-deck screws."
+    value: {grand-drone: 0.25, petit-drone: 0.19}
     comparison: "<="
     unit: "N·m"
     status: calcule

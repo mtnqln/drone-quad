@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve()
 POST, HOLE = 7.0, 3.4
 POSTS = [(x, y) for x in (-35, 35) for y in (-35, 35)]
 BASE = dict(
-    motor=[80, 80], arm=26, thick=5.5, bay=42, bay_h=2.0,
+    motor=[80, 80], arm=32, thick=6.5, bay=42, bay_h=2.0,
     camera_z=8.1, prop=127.0, stack_z=-27.5, front_x=0.0,
     engage=3.5, components=200.0, thrust=500.0, motor_thrust=12.0,
     post_head=5.5, motor_head=5.5,

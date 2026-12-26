@@ -39,7 +39,7 @@ class RankingAndRules(unittest.TestCase):
     def test_table_contains_required_columns_and_caveats(self):
         rows=compare.rank_rows([fake_row('onepiece',mass=130,repair_g=130),fake_row('bolted',mass=155,repair_g=22)])
         md=compare.format_table(rows,[dict(arch='onepiece',variant='bad',ok=False,stage='analytical',reasons=['bed_xy > 225'])])
-        for must in ('Mass','Safety','Print time','Repair','Modules','#155','not judged','hypothese','user chooses'):
+        for must in ('Mass','Safety','Print time','Repair','Modules','0009','not judged','hypothese','user chooses'):
             self.assertIn(must.lower(),md.lower(),f'missing {must!r} in table')
         self.assertIn('bed_xy > 225',md)
     def test_extract_metrics_from_report_and_gcode(self):
@@ -48,11 +48,11 @@ class RankingAndRules(unittest.TestCase):
             (d/'plateau_1.gcode').write_text('; estimated printing time (normal mode) = 2h 30m 0s\n; total filament used [g] = 120.5\n')
             (d/'plateau_2.gcode').write_text('; estimated printing time (normal mode) = 4h 0m 0s\n; total filament used [g] = 80.0\n')
             report=dict(design='fake',drone='petit-drone',accepted=True,seconds=42.0,failures=[],
-                not_judged=['strength.min_safety_factor','vibration.min_mode_separation'],limits=[{}]*35,
+                not_judged=['vibration.min_mode_separation'],limits=[{}]*35,
                 results=[
                     dict(test='mass',name='thrust to weight at 650 g (not measured: thrust)',ok=True,detail='3.077 -, limit >= 2',limit='mass.thrust_to_weight'),
-                    dict(test='strength',name='5 g landing on 1 foot',ok=None,detail='2.45 -',limit='strength.min_safety_factor'),
-                    dict(test='strength',name='4 motors',ok=None,detail='6.10 -',limit='strength.min_safety_factor'),
+                    dict(test='strength',name='5 g landing on 1 foot',ok=True,detail='2.45 -, limit >= 2',limit='strength.min_safety_factor'),
+                    dict(test='strength',name='4 motors',ok=True,detail='6.10 -, limit >= 2',limit='strength.min_safety_factor'),
                     dict(test='vibration',name='without modules',ok=None,detail='115.2 Hz',limit='vibration.min_mode_separation'),
                     dict(test='vibration',name='modes, without modules',ok=None,detail='f1=48.3 Hz (PLA+ 43.2-52.9 Hz), all: 48.3',limit=None),
                     dict(test='fit',name='body: hole pair -35x-35 / -35x35',ok=True,detail='70 mm, limit in [70, 40]',limit='modules.hole_pattern'),

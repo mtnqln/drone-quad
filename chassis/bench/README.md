@@ -66,7 +66,7 @@ A version prints another mount, so three limits may have their own value in `lim
 
 **Plastic,** all `hypothese`, nothing measured: 2500 MPa stiffness, 45 MPa in the layers, 20 MPa between them (from `VERIFICATION.md`). Added here: shear between layers 20/√3 = 11.5 MPa (von Mises rule), Poisson 0.35, side force = 0.5 x vertical force (ratio of the large drone's hard landing), screw friction 0.2. As in `VERIFICATION.md`, the 2 mm³ with the highest stress are left out.
 
-**Verdict:** `strength.min_safety_factor` has no value, so the factors are reported and not judged. The 5 g landing limit is judged: the design is rejected if the plastic breaks before 5 g (factor below 1). Factor 1 has no margin.
+**Verdict:** the design is rejected if any factor is below 2, [decision 0009](../../partage/decisions/0009-chassis-safety-factor.md), landing at 5 g and pressure under the screw heads included.
 
 **Not calculated:** drop (no height, floor or contact time in the project), motor torque, bolt tension in the thin plates, contact between plates and arms away from the screws, strength of the modules and guards, fatigue, heat.
 

@@ -14,11 +14,10 @@ python3 -B chassis/bench/tests/run.py print.bed_z     # one or more limit ids
 
 ## Limits that can NEVER fail today (real `limits.yaml`)
 
-Five of the 35 limits in `limits.yaml` can never reject a design on the common bench today. `clearance.camera_ground` is judged only when the design has a camera: the platform comes later, a frame only needs the module holes (`modules.hole_pattern`):
+Four of the 35 limits in `limits.yaml` can never reject a design on the common bench today. `clearance.camera_ground` is judged only when the design has a camera: the platform comes later, a frame only needs the module holes (`modules.hole_pattern`):
 
 | Limit | Why it can never fail |
 |---|---|
-| `strength.min_safety_factor` | `status: a_definir`, `value: null`. `test_strength.py` reports factors, `Report.measure()` marks them `not judged`. Verified separately with a patched `limits.yaml` (`2.0`). |
 | `vibration.min_mode_separation` | `status: a_definir`, `value: null`. `bad_vibration.py` is accepted on the real `limits.yaml` (tested with a patched `limits.yaml` in `test_runner.py`). |
 | `landing.min_survivable_drop_height` | `status: a_definir`, `value: null`, `proof: real test`, and `test_strength.py` hardcodes `ok=None`. |
 | `strength.motor_base_temperature` | `proof: real test` (`50 °C`), no bench test checks it. |
@@ -35,5 +34,5 @@ Five of the 35 limits in `limits.yaml` can never reject a design on the common b
 ## Coverage of all 35 limits
 
 - **12 limits** already covered in `chassis/bench/examples/` (`test_runner.py` and `print/unit.py`): `print.bed_xy`, `assembly.battery_envelopes`, `clearance.interference_volume`, `print.no_floating_islands`, `strength.screw_column_fill`, `assembly.motor_hole_patterns`, `assembly.motor_max_diameter`, `print.min_wall_thickness`, `landing.design_load_factor`, `mass.max_battery_mass`, `modules.center_max_mass`, `modules.front_max_mass`.
-- **18 active limits** completed here in `cases.py` (each with a bad design just beyond the limit and a good design just inside): `clearance.camera_ground` (7.9 and 8.1 mm for the small drone), `strength.material_around_module_holes`, `mass.thrust_to_weight`, `clearance.propeller_diameter`, `clearance.esc_stack_envelope`, `print.bed_z`, `print.nozzle_diameter`, `print.max_overhang_angle`, `print.max_overhang_area`, `print.max_flow`, `print.max_hotend_temperature`, `print.max_bed_temperature`, `modules.hole_pattern`, `modules.front_cog_x`, `assembly.frame_screw_torque`, `assembly.motor_screw_torque`, `assembly.motor_screw_engagement_min`, `assembly.motor_screw_engagement_max`.
-- **5 limits** that can never fail today (listed above; `strength.min_safety_factor` is also verified with a patched `limits.yaml`).
+- **19 active limits** completed here in `cases.py` (each with a bad design just beyond the limit and a good design just inside): `clearance.camera_ground` (7.9 and 8.1 mm for the small drone), `strength.material_around_module_holes`, `mass.thrust_to_weight`, `clearance.propeller_diameter`, `clearance.esc_stack_envelope`, `print.bed_z`, `print.nozzle_diameter`, `print.max_overhang_angle`, `print.max_overhang_area`, `print.max_flow`, `print.max_hotend_temperature`, `print.max_bed_temperature`, `modules.hole_pattern`, `modules.front_cog_x`, `assembly.frame_screw_torque`, `assembly.motor_screw_torque`, `assembly.motor_screw_engagement_min`, `assembly.motor_screw_engagement_max`, `strength.min_safety_factor`.
+- **4 limits** that can never fail today (listed above).

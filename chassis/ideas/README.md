@@ -29,6 +29,7 @@ Ranked by printed `mass` among `ACCEPTED` designs (6 of 35 limits not judged for
 
 ## Limits and caveats
 - **No automatic winner:** the bench ranks ACCEPTED designs on a judged-compatible computed metric (`mass` by default); the user chooses the next version.
-- **Not judged:** `strength.min_safety_factor` (strength test fixed in #155, threshold still `a_definir`), `vibration.min_mode_separation` (`a_definir`), and `clearance.camera_ground` (no camera mount yet) are never used to rank.
+- **Since decision 0009 (2026-12-26) the bench refuses a strength factor below 2:** `bolted` and `tubes` (`light`) below are now refused, `onepiece` needs a run with 0.19 N·m on its upper deck screws. The table shows the results before this decision.
+- **Not judged:** `vibration.min_mode_separation` (`a_definir`), and `clearance.camera_ground` (no camera mount yet) are never used to rank.
 - **Assumptions (`hypothese`):** PLA+ mechanical properties and density, hardware mass, and the 20 EUR/kg filament price estimate (marked `*`).
 - **Tests:** `python3 -B chassis/bench/test_compare.py`.
