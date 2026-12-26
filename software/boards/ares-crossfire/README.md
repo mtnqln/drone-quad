@@ -75,17 +75,20 @@ Counted on the PC with the linked image with motors and six simulated flights. H
 
 "Motors" is the last pulse that turns a motor. After it, the pads send stop pulses or stay low. **What the ESC does without pulses is *not verified*.**
 The watchdog resets the board 5.6 to 11.2 ms after the last feed. It is fed only after a motor pulse with a healthy kernel.
+The times of the dead parts are the worst over a fault at every µs of two ticks, to the end of the last pulse ([`attack3.rs`](tests/attack3.rs)).
 
 | Fault in flight | Motors | Then | Seen on the PC |
 |---|---|---|---|
 | One or two lost readings, error or stuck bus | go on | | flies on |
 | Interrupts blocked up to 1.1 ms, or the slow part up to 2 ms | go on | | flies on |
 | Interrupts blocked 1.1 to 2 ms | go on, or stop when the acceleration is 2.5 ms old | stays stopped until the switch is off | 1 to 2 of 5 stop |
-| Gyro, acceleration or bus dead, sensor reset | 3 ms | watchdog. If the sensor comes back first: no reset, stopped until the switch is off | 1.9 ms |
+| Gyro, acceleration or bus dead, sensor reset | 3 ms | watchdog. If the sensor comes back first: no reset, stopped until the switch is off | 2.4 ms |
 | Pilot switches off | next fast part after the second S-BUS frame, even if the slow part is blocked | can arm again | 1 ms after the frame |
 | Stop decided by the slow part | no new turning pulse, the running one ends in 0.25 ms. Stop pulse at once or at the next tick | stays stopped until the switch is off | same |
-| Slow part blocked | 3 ms | watchdog | 2.3 ms |
-| Fast part, timer or DMA interrupt blocked | no new pulse, the running one ends in 0.25 ms | watchdog | 0 |
+| Slow part or main program blocked | 3 ms | watchdog | 2.6 ms |
+| Fast part, or both interrupts of the chain, blocked | no new pulse, the running one ends in 0.25 ms | watchdog | 0 |
+| Timer dead alone | 1 ms, at most one more pulse | watchdog | 0.5 ms |
+| Interrupt of the DMA dead alone | 3 ms, as a dead bus | watchdog | 2.4 ms |
 | Panic, HardFault, unknown interrupt | pins low first, in a few µs. A running pulse is cut. Then the reason goes to the PC | watchdog | not tested |
 | Crystal stops | clock monitor, then as a panic. The running pulse can grow, see below | watchdog | not tested |
 | Motor timer blocked | no new pulse | watchdog | 0 |
