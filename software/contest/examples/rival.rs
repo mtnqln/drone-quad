@@ -89,11 +89,7 @@ const CLASSIC: [Free; 3] = [
     (14, 20.0, 120.0, false),
     (15, 60.0, 180.0, false),
 ];
-const STICK: [Free; 3] = [
-    (8, 0.0, 0.08, false),
-    (9, 0.0, 1.0, false),
-    (16, 0.3, 5.0, true),
-];
+const STICK: [Free; 1] = [(8, 0.0, 0.03, false)];
 
 /// What a search may change.
 struct Shape {
@@ -126,12 +122,7 @@ fn shape(name: &str, d: usize) -> Shape {
         4.6467, 0.1326, 0.23067, 0.0021163, 0.0, 95.8, 125.64, 0.32566, 0.25949,
     ]);
     let rivals = vec![first, OLD_CLASSIC[d], FREE[d], like_ours, half, FREE[1 - d]];
-    let stick = LabParams {
-        stick_ff: 0.03,
-        model_i: 1.0,
-        ref_hz: 3.0,
-        ..NEW[d]
-    };
+    let stick = |stick_ff| LabParams { stick_ff, ..NEW[d] };
     match name {
         "ours" => Shape {
             base: NEW[d],
@@ -139,11 +130,11 @@ fn shape(name: &str, d: usize) -> Shape {
             free: with(&[]),
             known: vec![NEW[d], NEW[1 - d]],
         },
-        "stick" | "quick" => Shape {
-            base: stick,
+        "stick" => Shape {
+            base: NEW[d],
             staged: true,
             free: with(&STICK),
-            known: vec![stick],
+            known: [0.0, 0.003, 0.006, 0.01].map(stick).to_vec(),
         },
         "classic" | "even-classic" | "staged-classic" => Shape {
             base: LabParams {
@@ -154,7 +145,7 @@ fn shape(name: &str, d: usize) -> Shape {
             free: with(&CLASSIC),
             known: rivals,
         },
-        _ => panic!("ours, stick, quick, classic, even-classic or staged-classic"),
+        _ => panic!("ours, stick, classic, even-classic or staged-classic"),
     }
 }
 
@@ -257,9 +248,6 @@ fn search(d: usize, name: &str, budget: usize, free: bool) {
                 let more = r.total_crashes().saturating_sub(today.total_crashes());
                 score += 0.5 * composite_score_point_real(&r, today);
                 l += 0.2 * more as f64 + 5.0 * (act - 0.95).max(0.0);
-                if name == "quick" {
-                    l += (rise(&r) / rise(today) - 1.1).max(0.0);
-                }
             }
             l += score;
             if free {
