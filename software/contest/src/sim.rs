@@ -5,6 +5,7 @@ use crate::{
     fleets::{FlightSpec, Group, KnockSpec, LateReadSpec, StepEdge},
     hard::{warm_up, Later, Setup},
     indi::{DronePrior, IndiAdaptLaw, IndiLaw, IndiParams},
+    lab::{LabLaw, LabParams},
     present::{predictor_gains, present, CascadeGains, TunedCascadeLaw},
     shell::{ControlLaw, Shell},
 };
@@ -47,6 +48,8 @@ pub enum ControllerKind {
     IndiAdapt(IndiParams),
     /// The real kernel of `software/vol`, with its two stages of gains.
     Kernel(Setup),
+    /// The law with switches of issue 278. With `true`, today's gains fly first and after a knock.
+    Lab(LabParams, bool),
 }
 
 impl ControllerKind {
@@ -59,6 +62,7 @@ impl ControllerKind {
             ControllerKind::Indi(_) => "Indi",
             ControllerKind::IndiAdapt(_) => "IndiAdapt",
             ControllerKind::Kernel(_) => "Kernel",
+            ControllerKind::Lab(..) => "Lab",
         }
     }
 }
@@ -97,6 +101,7 @@ impl ControllerKind {
         match self {
             Self::Kernel(s) => Any(Box::new(s.kernel::<F>(drone, angles))),
             Self::Classic(p) => shell::<F, _>(drone, angles, ClassicLaw::new(*p)),
+            Self::Lab(p, staged) => shell::<F, _>(drone, angles, LabLaw::new(*p, *staged)),
             Self::PresentTuned(g) => shell::<F, _>(drone, angles, TunedCascadeLaw::new(*g)),
             _ => shell::<F, _>(drone, angles, present()),
         }
@@ -744,6 +749,9 @@ fn dispatch_law<const F: u32>(spec: &FlightSpec, kind: ControllerKind) -> Flight
         }
         ControllerKind::Classic(p) => {
             run_with_law::<F, _>(spec, ClassicLaw::new(p), |_| (false, 0, 1.0, 0.0))
+        }
+        ControllerKind::Lab(p, staged) => {
+            run_with_law::<F, _>(spec, LabLaw::new(p, staged), |_| (false, 0, 0.0, 0.0))
         }
         ControllerKind::Indi(p) => {
             let prior = drone_prior(spec.essai.drone, F);

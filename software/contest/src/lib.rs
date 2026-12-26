@@ -7,6 +7,7 @@
 
 pub mod classic;
 pub mod indi;
+pub mod lab;
 pub mod math;
 pub mod present;
 pub mod shell;
@@ -15,6 +16,8 @@ pub mod shell;
 pub mod fleets;
 #[cfg(feature = "std")]
 pub mod hard;
+#[cfg(feature = "std")]
+pub mod judge;
 #[cfg(feature = "std")]
 pub mod safety_gate;
 #[cfg(feature = "std")]

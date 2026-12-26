@@ -49,6 +49,9 @@ pub struct LawInput {
 pub trait ControlLaw {
     fn reset(&mut self);
     fn step(&mut self, inp: &LawInput) -> Option<[f32; 4]>;
+    /// Once per attitude window after `step`, as `Vol` does for its second stage of gains:
+    /// takeoff check over, pilot in command, angles, gyro, throttle and window (us).
+    fn stage(&mut self, _ok: bool, _pilot: bool, _a: [f32; 3], _g: [f32; 3], _t: f32, _us: u32) {}
 }
 
 const ACCEL_RAIL: f32 = 156.9;
@@ -967,6 +970,7 @@ struct Safety {
     spiral_us: u32,
     blocked_us: u32,
     diagonal_us: u32,
+    corner_us: u32,
     spin_us: u32,
     rp_peak2: f32,
     yaw_peak: f32,
@@ -995,6 +999,7 @@ impl Default for Safety {
             spiral_us: 0,
             blocked_us: 0,
             diagonal_us: 0,
+            corner_us: 0,
             spin_us: 0,
             rp_peak2: 0.,
             yaw_peak: 0.,
@@ -1089,6 +1094,7 @@ impl Safety {
         self.spiral_us = 0;
         self.blocked_us = 0;
         self.diagonal_us = 0;
+        self.corner_us = 0;
         self.spin_us = 0;
         self.rp_peak2 = 0.;
         self.flip_us = 0;
@@ -1149,6 +1155,7 @@ impl Safety {
             self.spiral_us = 0;
             self.blocked_us = 0;
             self.diagonal_us = 0;
+            self.corner_us = 0;
             self.spin_us = 0;
             self.rp_peak2 = 0.;
             self.tumble_us = [0; 3];
@@ -1230,12 +1237,28 @@ impl Safety {
             } else {
                 self.diagonal_us = 0;
             }
+            if throttle > BLOCKED_THROTTLE
+                && (BLOCKED_GYRO..=3.).contains(&or0)
+                && (BLOCKED_GYRO..=3.).contains(&or1)
+                && target[0].abs() <= 0.04
+                && target[1].abs() <= 0.04
+                && angles[0] * gyro[0] > 0.
+                && angles[1] * gyro[1] > 0.
+            {
+                self.corner_us += dt_us;
+                if self.corner_us >= 70_000 {
+                    return self.trip(CutReason::Blocked);
+                }
+            } else {
+                self.corner_us = self.corner_us.saturating_sub(dt_us);
+            }
             let yaw_ok =
                 or2 < 0.35 && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.10 && dz.abs() < 0.10));
             let no_timers = (self.runaway_us[0]
                 | self.runaway_us[1]
                 | self.runaway_us[2]
                 | self.spiral_us
+                | self.corner_us
                 | self.blocked_us)
                 == 0;
             let healthy = throttle > 0.15
@@ -1256,7 +1279,12 @@ impl Safety {
 
             if throttle > TAKEOFF_THROTTLE {
                 let rp_rate2 = gyro[0] * gyro[0] + gyro[1] * gyro[1];
-                self.rp_peak2 += dt * 100. * (rp_rate2 - self.rp_peak2);
+                let held = self.runaway_us[0]
+                    .max(self.runaway_us[1])
+                    .max(self.spiral_us);
+                if held == 0 || held >= RP_OPP_HOLD_US {
+                    self.rp_peak2 += dt * 100. * (rp_rate2 - self.rp_peak2);
+                }
                 self.rp_peak2 = self.rp_peak2.max(rp_rate2);
                 let diverging = max_tilt >= RP_TILT_MIN && rp_rate2 >= 0.9 * self.rp_peak2;
                 let e0 = angles[0] - target[0];
@@ -1973,6 +2001,9 @@ impl<const F: u32, C: ControlLaw> Shell<F, C> {
                     self.law.reset();
                     [0.; 4]
                 } else {
+                    let ok = self.safety.takeoff_confirmed;
+                    let pilot = d.mode == Mode::Pilot;
+                    self.law.stage(ok, pilot, angles, g, throttle, w_us);
                     out
                 }
             } else {
