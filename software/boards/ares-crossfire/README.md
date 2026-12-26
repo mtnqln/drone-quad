@@ -166,10 +166,6 @@ On STM32F103 (ST RM0008 §3.4.2, PM0075 §2.4.1), if RDP is enabled on the stock
 
 ## Flashing and going back
 
-- **Write the default (no-motors) image first:**
-  ```sh
-  arm-none-eabi-objcopy -O binary ../../target/thumbv7m-none-eabi/release/ares-crossfire ares-crossfire.bin
-  stm32flash -w ares-crossfire.bin -v /dev/ttyUSB0
-  ```
-  Unbridge `BOOT0` and reset, then do the checks of the next section before any `motors` image.
-- **Restore the original firmware:** bridge `BOOT0`, reset, and run `stm32flash -w backup/saved/original.bin -v /dev/ttyUSB0`, then unbridge `BOOT0` and reset.
+Only with [`flash`](flash/README.md), after a checked [backup](backup/README.md). It compares the board with the backup before it erases,
+and puts the original back. Other tools skip these checks and can lose the original firmware.
+Write the image without motors first, then do the checks of this page before any `motors` image.
