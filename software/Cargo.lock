@@ -7,6 +7,15 @@ name = "backup"
 version = "0.1.0"
 
 [[package]]
+name = "contest"
+version = "0.1.0"
+dependencies = [
+ "controle",
+ "m3",
+ "simu",
+]
+
+[[package]]
 name = "controle"
 version = "0.1.0"
 
