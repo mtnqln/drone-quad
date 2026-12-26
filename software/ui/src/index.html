@@ -3,1357 +3,1162 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Drone Flight Status</title>
+<title>Drone status</title>
 <style nonce="__CSP_NONCE__">
 :root {
-  color-scheme: light dark;
-  --bg: #f3f5f8;
-  --surface: #ffffff;
-  --surface-alt: #edf1f6;
-  --border: #cfd7e3;
-  --ink: #0f172a;
-  --muted: #475569;
-  --ok-bg: #e7f6ee;
-  --ok-border: #1b7f4d;
-  --ok-ink: #0d5231;
-  --fly-bg: #e7f1fd;
-  --fly-border: #175cd3;
-  --fly-ink: #103f91;
-  --warn-bg: #fef4e2;
-  --warn-border: #b55d00;
-  --warn-ink: #7a3b00;
-  --danger-bg: #fdebec;
-  --danger-border: #c11f2b;
-  --danger-ink: #84121b;
-  --unknown-bg: #eef1f5;
-  --unknown-border: #64748b;
-  --unknown-ink: #334155;
-  --demo-bg: #1e293b;
-  --demo-ink: #f8fafc;
-  --accent: #175cd3;
-  --bar-bg: #dde3ec;
-  --bar-fill: #175cd3;
-  --front: #0d7a5f;
-  --rear: #475569;
-  --grid: #cbd5e1;
-  --radius: 12px;
+  color-scheme: dark;
+  --bg: #0c0e11;
+  --panel: #13171c;
+  --panel-2: #181d23;
+  --line: #2a313a;
+  --text: #e6e9ec;
+  --muted: #8b95a1;
+  --btn: #1a2027;
+  --btn-hover: #222a33;
+  --good: #7fc8a0;
+  --warning: #d9b36c;
+  --stop: #e08585;
+  --unknown: #a7b2bf;
+  --settings: #8fb8de;
+  --accent: var(--unknown);
+  --on-accent: #0c0e11;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0d1219;
-    --surface: #151c26;
-    --surface-alt: #1c2533;
-    --border: #2e3b4e;
-    --ink: #f1f5f9;
-    --muted: #9fb0c6;
-    --ok-bg: #102a1f;
-    --ok-border: #2fb373;
-    --ok-ink: #7ae8b2;
-    --fly-bg: #11233c;
-    --fly-border: #4c93ff;
-    --fly-ink: #9bc5ff;
-    --warn-bg: #2e200c;
-    --warn-border: #e59422;
-    --warn-ink: #ffd080;
-    --danger-bg: #321318;
-    --danger-border: #f0525c;
-    --danger-ink: #ffa8ae;
-    --unknown-bg: #1b222d;
-    --unknown-border: #7c8ea6;
-    --unknown-ink: #cbd5e1;
-    --demo-bg: #f59e0b;
-    --demo-ink: #111827;
-    --accent: #60a5fa;
-    --bar-bg: #243041;
-    --bar-fill: #4c93ff;
-    --front: #34d399;
-    --rear: #94a3b8;
-    --grid: #2b384b;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef1f5;
+  --panel: #ffffff;
+  --panel-2: #f4f6f9;
+  --line: #d3dae3;
+  --text: #131920;
+  --muted: #536170;
+  --btn: #e9eef4;
+  --btn-hover: #dde5ee;
+  --good: #176b43;
+  --warning: #7a4f00;
+  --stop: #b3261e;
+  --unknown: #4e5b6a;
+  --settings: #1f5f99;
+  --accent: var(--unknown);
+  --on-accent: #ffffff;
 }
+body[data-state="good"] { --accent: var(--good); }
+body[data-state="warning"] { --accent: var(--warning); }
+body[data-state="stop"] { --accent: var(--stop); }
+body[data-state="unknown"] { --accent: var(--unknown); }
+body[data-settings="on"] { --accent: var(--settings); }
 
-:root[data-theme="dark"] {
-  --bg: #0d1219;
-  --surface: #151c26;
-  --surface-alt: #1c2533;
-  --border: #2e3b4e;
-  --ink: #f1f5f9;
-  --muted: #9fb0c6;
-  --ok-bg: #102a1f;
-  --ok-border: #2fb373;
-  --ok-ink: #7ae8b2;
-  --fly-bg: #11233c;
-  --fly-border: #4c93ff;
-  --fly-ink: #9bc5ff;
-  --warn-bg: #2e200c;
-  --warn-border: #e59422;
-  --warn-ink: #ffd080;
-  --danger-bg: #321318;
-  --danger-border: #f0525c;
-  --danger-ink: #ffa8ae;
-  --unknown-bg: #1b222d;
-  --unknown-border: #7c8ea6;
-  --unknown-ink: #cbd5e1;
-  --demo-bg: #f59e0b;
-  --demo-ink: #111827;
-  --accent: #60a5fa;
-  --bar-bg: #243041;
-  --bar-fill: #4c93ff;
-  --front: #34d399;
-  --rear: #94a3b8;
-  --grid: #2b384b;
-}
-
-*, *::before, *::after { box-sizing: border-box; }
-
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; }
 body {
-  margin: 0;
+  min-height: 100vh;
   background: var(--bg);
-  color: var(--ink);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
-  line-height: 1.45;
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
 }
+button, summary, input, select { font: inherit; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
 
-.app {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 14px 14px 28px;
+#app {
+  width: 100%;
+  min-height: 100vh;
+  padding: 16px 14px 28px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  align-items: center;
 }
-
-.topbar {
+.cluster {
+  width: min(100%, 1020px);
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: clamp(14px, 2.2vw, 22px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 18px;
+  padding: clamp(16px, 3vw, 28px);
+}
+.settings-card {
+  width: min(100%, 860px);
+  max-width: 100%;
+}
+/* The flight state may be a demo: never beside the settings of a board. */
+body[data-settings="on"] #flight-view { display: none; }
+
+.top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 14px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
 }
-
 .source-group {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
 }
-
+.name {
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .badge {
   display: inline-flex;
   align-items: center;
-  font-weight: 800;
-  font-size: 0.85rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 2px solid transparent;
-}
-
-.badge-demo {
-  background: var(--demo-bg);
-  color: var(--demo-ink);
-}
-
-.badge-live-source {
-  background: var(--fly-bg);
-  color: var(--fly-ink);
-  border-color: var(--fly-border);
-}
-
-.source-name {
-  font-weight: 700;
-  font-size: 1rem;
-}
-
-.event-pill {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--surface-alt);
-  padding: 3px 10px;
+  min-height: 25px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
-
-.top-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.badge-demo {
+  color: var(--text);
+  border-color: var(--muted);
 }
-
 .stream-pill {
-  font-size: 0.85rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 2px solid var(--unknown-border);
-  background: var(--unknown-bg);
-  color: var(--unknown-ink);
-}
-
-.stream-pill[data-fresh="live"] {
-  border-color: var(--ok-border);
-  background: var(--ok-bg);
-  color: var(--ok-ink);
-}
-
-.stream-pill[data-fresh="stale"] {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-}
-
-.theme-btn {
-  appearance: none;
-  background: var(--surface-alt);
-  color: var(--ink);
-  border: 2px solid var(--border);
-  border-radius: 8px;
-  padding: 5px 12px;
-  font-size: 0.9rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.theme-btn:hover, .theme-btn:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.stale-banner {
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-  border: 3px solid var(--danger-border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stale-banner[hidden] { display: none; }
-
-.stale-title {
-  font-size: clamp(1.2rem, 3vw, 1.6rem);
-  font-weight: 900;
-  letter-spacing: 0.02em;
-}
-
-.stale-detail {
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.is-stale .card {
-  opacity: 0.65;
-}
-
-.verdict-card {
-  border-radius: var(--radius);
-  border: 3px solid var(--unknown-border);
-  background: var(--unknown-bg);
-  color: var(--unknown-ink);
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.verdict-card[data-kind="ready"] {
-  background: var(--ok-bg);
-  border-color: var(--ok-border);
-  color: var(--ok-ink);
-}
-
-.verdict-card[data-kind="flying"] {
-  background: var(--fly-bg);
-  border-color: var(--fly-border);
-  color: var(--fly-ink);
-}
-
-.verdict-card[data-kind="cannot-arm"] {
-  background: var(--warn-bg);
-  border-color: var(--warn-border);
-  color: var(--warn-ink);
-}
-
-.verdict-card[data-kind="failsafe"],
-.verdict-card[data-kind="fault"] {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  color: var(--danger-ink);
-}
-
-.verdict-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.verdict-label {
-  font-size: clamp(1.7rem, 4.4vw, 2.7rem);
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  line-height: 1.1;
-  margin: 0;
-}
-
-.verdict-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.state-tag {
-  font-size: 0.9rem;
-  font-weight: 800;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 2px solid currentColor;
-  text-transform: uppercase;
-}
-
-.verdict-summary {
-  margin: 0;
-  font-size: clamp(1.05rem, 2.4vw, 1.35rem);
-  font-weight: 600;
-}
-
-.alarms-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.alarms-list[hidden] { display: none; }
-
-.alarm-item {
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: 10px;
-  border: 2px solid var(--warn-border);
-  border-left-width: 8px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.alarm-item[data-level="danger"] {
-  border-color: var(--danger-border);
-}
-
-.alarm-item:first-child[data-level="danger"] {
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-  border-width: 3px;
-  border-left-width: 12px;
-  padding: 16px 18px;
-}
-
-.alarm-item:first-child[data-level="danger"] .alarm-what {
-  font-size: clamp(1.25rem, 3.2vw, 1.7rem);
-}
-
-.alarm-item:first-child[data-level="danger"] .alarm-action,
-.alarm-item:first-child[data-level="danger"] .alarm-action strong {
-  color: var(--danger-ink);
-}
-
-.attitude-note {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--muted);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
-  text-align: center;
-}
-
-.attitude-note[hidden] { display: none; }
-
-.alarm-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.alarm-tag {
-  font-size: 0.8rem;
-  font-weight: 900;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  border: 1px solid var(--warn-border);
-}
-
-.alarm-item[data-level="danger"] .alarm-tag {
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-  border-color: var(--danger-border);
-}
-
-.alarm-what {
-  font-size: clamp(1rem, 2.2vw, 1.2rem);
-  font-weight: 800;
-}
-
-.alarm-action {
-  font-size: clamp(0.95rem, 2vw, 1.1rem);
-  color: var(--ink);
-}
-
-.alarm-action strong {
-  color: var(--muted);
-  font-weight: 800;
-  margin-right: 4px;
-}
-
-.main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: 14px;
-}
-
-@media (max-width: 820px) {
-  .main-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.card {
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.card-title {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.drone-stage {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  min-height: 230px;
-  background: var(--surface-alt);
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-#drone-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.angles-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.metric-box {
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  text-align: center;
-}
-
-.metric-label {
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.metric-value {
-  font-size: clamp(1.1rem, 2.5vw, 1.4rem);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.unknown-val {
-  color: var(--muted);
-  font-style: italic;
-  font-weight: 700;
-}
-
-.radio-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  background: var(--surface-alt);
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.radio-strip[data-state="ok"] {
-  border-color: var(--ok-border);
-  background: var(--ok-bg);
-}
-
-.radio-strip[data-state="lost"] {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
-}
-
-.radio-status {
-  font-size: 1.05rem;
-  font-weight: 900;
-}
-
-.radio-nums {
-  font-size: 0.95rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.sticks-wrap {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.stick-card {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
 }
-
-.stick-box {
-  position: relative;
-  width: 100%;
-  max-width: 150px;
-  aspect-ratio: 1 / 1;
-  background: var(--surface-alt);
-  border: 2px solid var(--border);
-  border-radius: 10px;
-}
-
-.stick-cross-h, .stick-cross-v {
-  position: absolute;
-  background: var(--border);
-}
-
-.stick-cross-h { left: 8%; right: 8%; top: 50%; height: 1px; }
-.stick-cross-v { top: 8%; bottom: 8%; left: 50%; width: 1px; }
-
-.stick-dot {
-  position: absolute;
-  width: 18px;
-  height: 18px;
+.stream-pill::before {
+  content: "";
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--accent);
-  border: 3px solid var(--surface);
-  box-shadow: 0 0 0 2px var(--accent);
-  transform: translate(-50%, -50%);
-  left: 50%;
-  top: 50%;
+  border: 1px solid var(--muted);
+  background: transparent;
 }
-
-.stick-dot[hidden] { display: none; }
-
-.stick-unknown {
-  position: absolute;
-  inset: 0;
+.stream-pill[data-fresh="live"]::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.top-actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  color: var(--text);
+  background: var(--btn);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   font-size: 0.9rem;
-  font-weight: 800;
-  color: var(--muted);
-  font-style: italic;
-}
-
-.stick-unknown[hidden] { display: none; }
-
-.stick-caption {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--muted);
+  cursor: pointer;
   text-align: center;
 }
+.btn:hover { background: var(--btn-hover); border-color: var(--muted); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.btn-primary:hover { background: var(--accent); border-color: var(--accent); filter: brightness(1.05); }
+.hint {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
 
-.switches-row {
+#flight-view { flex: 1; }
+.dash {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 150px;
+  grid-template-areas: "left centre right";
+  align-items: center;
+  gap: clamp(12px, 2.5vw, 26px);
+  min-width: 0;
+}
+.gauge-wrap { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: 0.78rem; }
+.gauge-left { grid-area: left; }
+.gauge-right { grid-area: right; }
+.gauge { width: 130px; max-width: 32vw; height: auto; }
+.gauge .ring { fill: none; stroke: var(--line); stroke-width: 2; }
+.gauge .ring-in { fill: none; stroke: var(--line); stroke-dasharray: 2 7; }
+.gauge .tick { stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.gauge .hub { fill: var(--muted); }
+.gauge .dot { fill: var(--accent); }
+.readouts {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px 18px;
+  padding: 12px 6px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.ro { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ro:last-child { justify-self: end; }
+.ro .label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); }
+.ro .num { display: flex; align-items: center; gap: 7px; font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ro svg { width: 19px; height: 19px; flex: none; color: var(--muted); }
+.stage {
+  flex: 1;
+  grid-area: centre;
+  min-width: 0;
+  min-height: clamp(280px, 44vh, 480px);
+  padding: clamp(8px, 2vh, 18px) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 1.6vh, 14px);
+  text-align: center;
+}
+.drone-wrap {
+  width: clamp(150px, 23vmin, 230px);
+  max-width: 100%;
+  aspect-ratio: 8 / 5;
+  opacity: 0.92;
+}
+#drone-canvas { display: block; width: 100%; height: 100%; }
+.state-icon {
+  width: clamp(30px, 5vmin, 44px);
+  height: auto;
+  color: var(--accent);
+  flex: none;
+}
+.word {
+  margin: 0;
+  max-width: 100%;
+  color: var(--accent);
+  font-size: clamp(2rem, 6.5vw, 4rem);
+  line-height: 1.05;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.action {
+  margin: 0;
+  max-width: 34ch;
+  font-size: clamp(1rem, 2.4vw, 1.35rem);
+  line-height: 1.38;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+body[data-alarm="true"] .stage {
+  min-height: clamp(360px, 62vh, 640px);
+  gap: clamp(14px, 2.4vh, 22px);
+}
+body[data-alarm="true"] .state-icon { width: clamp(38px, 7vmin, 56px); }
+body[data-alarm="true"] .word {
+  max-width: 18ch;
+  font-size: clamp(2.35rem, 11.5vmin, 7.2rem);
+  line-height: 1.02;
+}
+body[data-alarm="true"] .action {
+  max-width: 28ch;
+  font-size: clamp(1.25rem, 4.4vmin, 2rem);
+  font-weight: 600;
+}
+
+.details, .expert-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  padding: 0 16px;
+}
+.details > summary,
+.expert-panel > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 0;
+  font-size: 0.94rem;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.details > summary::-webkit-details-marker,
+.expert-panel > summary::-webkit-details-marker { display: none; }
+.details > summary:hover .toggle-hint,
+.expert-panel > summary:hover .toggle-hint { color: var(--text); }
+.toggle-hint {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 0 18px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.details-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 16px 28px;
+  min-width: 0;
 }
-
-.switch-pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 2px solid var(--border);
-  background: var(--surface-alt);
+.group { min-width: 0; }
+.group-wide { grid-column: 1 / -1; }
+.group h2, .group h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.72rem;
   font-weight: 700;
-  font-size: 0.9rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
-
-.switch-state {
-  font-weight: 900;
-  padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--unknown-border);
-  background: var(--unknown-bg);
-  color: var(--unknown-ink);
-}
-
-.switch-state[data-on="true"] {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-}
-
-.switch-state[data-on="false"] {
-  border-color: var(--ok-border);
-  background: var(--ok-bg);
-  color: var(--ok-ink);
-}
-
-.motors-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.motor-row {
+.kv-grid {
+  margin: 0;
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 74px;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+.kv-grid > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.kv-grid dt { color: var(--muted); flex: 0 1 auto; }
+.kv-grid dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.kv-unknown { color: var(--muted); font-weight: 500; }
+.motors-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+}
+.motor {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) 55px;
   align-items: center;
   gap: 8px;
+  font-size: 0.8rem;
 }
-
-.motor-name {
-  font-size: 0.9rem;
-  font-weight: 800;
+.kv-grid.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
 }
-
+.motor-name { color: var(--muted); }
 .motor-track {
-  height: 16px;
-  background: var(--bar-bg);
-  border-radius: 6px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
   overflow: hidden;
-  border: 1px solid var(--border);
 }
-
 .motor-track[data-unknown="true"] {
-  border-style: dashed;
+  background: transparent;
+  border: 1px dashed var(--line);
 }
-
 .motor-fill {
   height: 100%;
-  width: 0%;
-  background: var(--bar-fill);
-  transition: width 45ms linear;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.18s linear;
 }
-
 .motor-pct {
   text-align: right;
-  font-weight: 800;
-  font-size: 0.95rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-
-.expert-panel {
-  background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.expert-summary {
+.alarm-list {
   list-style: none;
-  cursor: pointer;
-  padding: 14px 16px;
-  font-size: 1.05rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--surface-alt);
-  user-select: none;
-}
-
-.expert-summary::-webkit-details-marker { display: none; }
-
-.expert-toggle-hint {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--muted);
-}
-
-.expert-body {
-  padding: 16px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-  border-top: 2px solid var(--border);
-}
-
-.expert-group {
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.expert-group h3 {
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.kv {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 0.92rem;
-}
-
-.kv-k { color: var(--muted); font-weight: 600; }
-.kv-v { font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
-
-.footer {
-  text-align: center;
-  font-size: 0.85rem;
-  color: var(--muted);
-  font-weight: 600;
-  padding-top: 4px;
-}
-
-@media (max-width: 440px) {
-  .app { padding: 10px 10px 20px; gap: 10px; }
-  .card { padding: 12px; }
-  .verdict-card { padding: 14px; }
-  .motor-row { grid-template-columns: 96px minmax(0, 1fr) 66px; }
-  .motor-name { font-size: 0.82rem; }
-}
-[hidden] { display: none !important; }
-
-/* The flight state is a demo: hide it beside the settings of a board. */
-body[data-settings="on"] .source-group,
-body[data-settings="on"] #stream-pill,
-body[data-settings="on"] #stale-banner,
-body[data-settings="on"] #verdict-card,
-body[data-settings="on"] .main-grid,
-body[data-settings="on"] #expert-panel { display: none !important; }
-.settings-card { gap: 12px; }
-.settings-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.settings-card .card-title { margin: 0; }
-.settings-badge {
-  display: inline-flex;
-  align-items: center;
-  font-weight: 800;
-  font-size: 0.85rem;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 2px solid var(--unknown-border);
-  background: var(--unknown-bg);
-  color: var(--unknown-ink);
-}
-.settings-badge[data-kind="simulated"] {
-  border-color: var(--fly-border);
-  background: var(--fly-bg);
-  color: var(--fly-ink);
-}
-.settings-badge[data-kind="serial_unverified"] {
-  border-color: var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-}
-.settings-lead { margin: 0; color: var(--muted); font-weight: 600; }
-.settings-banner {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-  border: 2px solid var(--warn-border);
-  border-left-width: 8px;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-weight: 600;
-}
-.settings-line {
-  font-weight: 700;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  overflow-wrap: anywhere;
-}
-.settings-alert {
-  border: 2px solid var(--border);
-  border-left-width: 8px;
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-weight: 700;
-  background: var(--surface-alt);
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.settings-alert[data-kind="info"] { border-color: var(--fly-border); background: var(--fly-bg); color: var(--fly-ink); }
-.settings-alert[data-kind="ok"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-ink); }
-.settings-alert[data-kind="warn"], .settings-alert[data-kind="danger"] {
-  border-color: var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-}
-.settings-alert[data-kind="warn"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-ink); }
-.settings-unknown {
-  border: 3px solid var(--danger-border);
-  background: var(--danger-bg);
-  color: var(--danger-ink);
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-weight: 700;
-}
-.settings-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.settings-busy { font-weight: 700; color: var(--muted); }
-.btn {
-  appearance: none;
-  min-height: 44px;
-  padding: 9px 14px;
-  border-radius: 9px;
-  border: 2px solid var(--border);
-  background: var(--surface-alt);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 800;
-  cursor: pointer;
-}
-.btn:hover { border-color: var(--accent); }
-.btn:focus-visible { border-color: var(--accent); outline: 3px solid var(--accent); outline-offset: 2px; }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
-.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
-.settings-summary-line { display: flex; flex-wrap: wrap; gap: 8px; }
-.settings-pill {
-  display: inline-flex;
-  align-items: center;
-  font-size: 0.86rem;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 2px solid var(--unknown-border);
-  background: var(--unknown-bg);
-  color: var(--unknown-ink);
-}
-.settings-pill[data-kind="ok"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-ink); }
-.settings-pill[data-kind="info"] { border-color: var(--fly-border); background: var(--fly-bg); color: var(--fly-ink); }
-.settings-pill[data-kind="warn"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-ink); }
-.settings-pill[data-kind="danger"] { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-ink); }
-.settings-arming, .settings-memory {
-  font-size: 0.92rem;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
-  overflow-wrap: anywhere;
-}
-.settings-guide, .settings-review {
-  border-top: 2px solid var(--border);
-  padding-top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.settings-guide h3, .settings-review h3 { margin: 0; font-size: 1.05rem; font-weight: 800; }
-.settings-help { margin: 0; color: var(--muted); font-weight: 600; }
-.settings-step {
-  background: var(--surface-alt);
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.settings-step-progress {
-  font-size: 0.85rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-.settings-fieldset {
-  border: 0;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.alarm-item {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warning);
+  border-radius: 8px;
+  padding: 9px 11px;
+  background: var(--panel);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.alarm-item[data-level="danger"] { border-left-color: var(--stop); }
+.alarm-top { display: flex; flex-wrap: wrap; gap: 7px; align-items: baseline; }
+.alarm-tag { color: var(--muted); font-weight: 700; font-size: 0.72rem; letter-spacing: 0.07em; }
+.alarm-what { font-weight: 600; }
+.alarm-action { margin-top: 3px; color: var(--muted); }
+.alarm-action strong { color: var(--text); }
+
+.alert {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+  background: var(--panel-2);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.alert[data-kind="danger"] { border-left-color: var(--stop); }
+.alert[data-kind="warn"] { border-left-color: var(--warning); }
+.alert[data-kind="ok"] { border-left-color: var(--good); }
+.settings-top { align-items: flex-start; }
+.settings-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 3vw, 1.8rem);
+  font-weight: 800;
+}
+.settings-head-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+#settings-title-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.settings-card .top { min-width: 0; }
+#settings-board-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.settings-lead, .settings-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.87rem;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.settings-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.settings-memory, .settings-arming {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+#settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.unknown-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.unknown-box p { margin: 0; }
+.settings-guide, .settings-review {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 2vw, 18px);
+  min-width: 0;
+}
+.step-progress {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.settings-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 11px;
 }
-.settings-question { font-size: 1.1rem; font-weight: 800; padding: 0; }
-.settings-now { margin: 0; font-weight: 700; color: var(--muted); }
+.settings-question {
+  padding: 0;
+  font-size: clamp(1.35rem, 3.5vw, 2rem);
+  line-height: 1.15;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.settings-now { margin: 0; color: var(--muted); font-size: 0.86rem; }
 .settings-choice {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
+  gap: 12px;
+  min-height: 56px;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
   cursor: pointer;
 }
-.settings-choice:hover { border-color: var(--accent); }
-.settings-choice:focus-within { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
-.settings-choice input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); flex: none; }
-.settings-choice-main { display: flex; flex-direction: column; gap: 2px; }
-.settings-choice-label { font-weight: 800; }
-.settings-choice-detail { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
-.settings-input-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-choice:hover { border-color: var(--muted); }
+.settings-choice:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.settings-choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.settings-choice-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.settings-choice-label { font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+.settings-choice-detail { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.settings-input-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .settings-number {
-  width: 8rem;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 2px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 1.05rem;
+  width: min(100%, 260px);
+  min-height: 52px;
+  padding: 8px 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 1.4rem;
   font-weight: 700;
 }
-.settings-number:focus-visible { border-color: var(--accent); outline: 3px solid var(--accent); outline-offset: 1px; }
-.settings-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.change-item {
-  background: var(--surface-alt);
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
+.step-actions {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
-.change-name { font-weight: 800; }
-.change-help { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
-.change-values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 800; }
-.change-old { color: var(--muted); }
-.change-new { color: var(--ink); }
-.change-unit { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
-.expert-settings { margin-top: 4px; }
-.expert-settings-list { display: flex; flex-direction: column; gap: 10px; }
-.expert-setting {
-  background: var(--surface);
-  border: 2px solid var(--border);
+.step-actions .btn {
+  min-height: 48px;
+  padding: 11px 18px;
+  font-size: 0.98rem;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.step-actions .btn-primary { flex: 1 1 auto; }
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  min-width: 0;
+}
+.review-item {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  background: var(--panel-2);
 }
-.expert-setting-top {
+.review-item[data-changed="true"] { border-color: var(--accent); }
+.review-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+.review-name { font-size: 0.86rem; font-weight: 700; overflow-wrap: anywhere; }
+.review-tag {
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.review-values {
+  margin-top: 3px;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 12px;
+  gap: 4px 6px;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
 }
-.expert-setting-name { font-weight: 800; font-size: 1rem; }
-.expert-setting-now { font-weight: 700; color: var(--muted); overflow-wrap: anywhere; }
-.expert-setting-help { margin: 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
-.expert-setting-control { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.expert-field {
+.review-old { color: var(--muted); }
+.review-arrow { color: var(--muted); }
+.review-new { font-weight: 600; }
+.review-unit { color: var(--muted); font-size: 0.75rem; }
+.expert-panel { margin-top: 2px; }
+.expert-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 0.82rem;
-  font-weight: 700;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--line);
+}
+.expert-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.expert-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.expert-setting-top {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.expert-setting-name { font-size: 0.88rem; font-weight: 700; overflow-wrap: anywhere; }
+.expert-setting-now { color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.expert-setting-help, .expert-setting-accepts {
+  margin: 0;
   color: var(--muted);
+  font-size: 0.77rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.expert-setting-control { display: flex; flex-wrap: wrap; gap: 9px; min-width: 0; }
+.expert-field {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
 }
 .expert-field input, .expert-field select {
-  min-height: 44px;
+  width: 100%;
   min-width: 0;
-  padding: 6px 8px;
+  min-height: 40px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  border: 2px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 0.94rem;
 }
-.expert-field input[type="number"] { width: 6rem; }
-.expert-field select { max-width: 100%; }
-.expert-field input:focus-visible, .expert-field select:focus-visible {
-  border-color: var(--accent);
-  outline: 3px solid var(--accent);
-  outline-offset: 1px;
-}
-.expert-setting-accepts { margin: 0; font-size: 0.82rem; color: var(--muted); }
+.expert-field input[type="number"] { max-width: 100%; }
+.settings-busy-text { margin: 0; color: var(--muted); font-size: 0.88rem; }
 
-@media (max-width: 440px) {
-  .settings-head { align-items: flex-start; }
-  .settings-nav .btn { flex: 1 1 auto; }
-  .expert-field input[type="number"] { width: 5rem; }
+.word.long { font-size: clamp(1.5rem, 4vw, 2.4rem); max-width: 24ch; line-height: 1.15; }
+body[data-alarm="true"] .drone-wrap,
+body[data-alarm="true"] .gauge-wrap,
+body[data-alarm="true"] .readouts { display: none; }
+body[data-alarm="true"] .dash { display: flex; }
+#settings-step { display: flex; flex-direction: column; gap: 18px; }
+#settings-step .step-progress, #settings-review-title { margin: 0; }
+#settings-review-title { outline-offset: 6px; }
+#settings-board-kind { align-self: flex-start; }
+@media (max-width: 520px) { .step-actions .btn { flex: 1 1 40%; } .step-actions .btn-primary { flex: 1 1 100%; order: -1; } }
+body[data-alarm="true"] .word.long { font-size: clamp(1.9rem, 8vmin, 4.2rem); }
+
+@media (max-width: 720px) {
+  .dash { grid-template-columns: 1fr 1fr; grid-template-areas: "centre centre" "left right"; }
+  .stage { min-height: 0; }
+  .gauge { width: 104px; }
+  .details-grid { grid-template-columns: 1fr; }
+  .kv-grid.two-col { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .motors-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  #app { padding: 10px 8px 20px; }
+  .cluster { border-radius: 14px; padding: 14px 12px; }
+  .details, .expert-panel { padding: 0 12px; }
+  .step-actions .btn { flex: 1 1 100%; }
+  .review-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 420px) {
+  .review-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-item { padding: 7px 7px; }
+  .review-name { font-size: 0.78rem; }
+  .review-values { font-size: 0.76rem; }
+  .review-tag { font-size: 0.58rem; }
+  .step-actions .btn { min-height: 46px; padding: 10px 12px; }
 }
 </style>
 </head>
 <body data-settings="__SETTINGS_MODE__">
 <div class="app" id="app">
-  <header class="topbar">
-    <div class="source-group">
-      <span class="badge badge-demo" id="source-badge">WAITING</span>
-      <span class="source-name" id="source-name">Connecting to local server...</span>
-      <span class="event-pill" id="demo-event" hidden></span>
+  <div class="cluster flight-view" id="flight-view">
+    <header class="top">
+      <div class="source-group">
+        <span class="badge badge-demo" id="source-badge" hidden>DEMO</span>
+        <span class="name" id="source-name">Waiting for data</span>
+        <span class="stream-pill" id="stream-pill" data-fresh="waiting">No data</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn" id="theme-btn">Light theme</button>
+        <button type="button" class="btn" id="settings-btn" aria-controls="settings-hint" aria-expanded="false">Settings</button>
+      </div>
+    </header>
+    <p class="hint" id="settings-hint" hidden>To change settings, start ./software/drone ui --settings</p>
+    <main class="dash">
+      <figure class="gauge-wrap gauge-left">
+        <svg class="gauge" id="gauge-left" viewBox="0 0 120 120" role="img" aria-label="Left stick unknown">
+          <circle class="ring" cx="60" cy="60" r="52"/>
+          <circle class="ring-in" cx="60" cy="60" r="41"/>
+          <line class="tick" x1="60" y1="8" x2="60" y2="18"/>
+          <line class="tick" x1="112" y1="60" x2="102" y2="60"/>
+          <line class="tick" x1="60" y1="112" x2="60" y2="102"/>
+          <line class="tick" x1="8" y1="60" x2="18" y2="60"/>
+          <circle class="hub" cx="60" cy="60" r="2.5"/>
+          <circle class="dot" id="dot-left" cx="60" cy="60" r="9" hidden/>
+        </svg>
+        <figcaption id="cap-left">Left: unknown</figcaption>
+      </figure>
+      <div class="stage" aria-live="polite">
+        <div class="drone-wrap">
+          <canvas id="drone-canvas" role="img" aria-label="Drone tilt unknown"></canvas>
+        </div>
+        <svg class="state-icon" id="icon-good" viewBox="0 0 48 48" aria-hidden="true" hidden>
+          <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3.5"/>
+          <path d="M14 24.5 L21 31.5 L34 17.5" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <svg class="state-icon" id="icon-warn" viewBox="0 0 48 48" aria-hidden="true" hidden>
+          <path d="M24 5 L45 41 L3 41 Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="M24 18 V29" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="24" cy="35" r="2.4" fill="currentColor"/>
+        </svg>
+        <svg class="state-icon" id="icon-stop" viewBox="0 0 48 48" aria-hidden="true" hidden>
+          <path d="M43.4 32 L32 43.4 L16 43.4 L4.6 32 L4.6 16 L16 4.6 L32 4.6 L43.4 16 Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/>
+          <rect x="17" y="17" width="14" height="14" rx="2.5" fill="currentColor"/>
+        </svg>
+        <svg class="state-icon" id="icon-unknown" viewBox="0 0 48 48" aria-hidden="true">
+          <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3.5"/>
+          <path d="M15 24 H33" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+        </svg>
+        <h1 class="word" id="state-word">No data</h1>
+        <p class="action" id="state-action">Check the cable, then reload the page. Do not fly.</p>
+      </div>
+      <figure class="gauge-wrap gauge-right">
+        <svg class="gauge" id="gauge-right" viewBox="0 0 120 120" role="img" aria-label="Right stick unknown">
+          <circle class="ring" cx="60" cy="60" r="52"/>
+          <circle class="ring-in" cx="60" cy="60" r="41"/>
+          <line class="tick" x1="60" y1="8" x2="60" y2="18"/>
+          <line class="tick" x1="112" y1="60" x2="102" y2="60"/>
+          <line class="tick" x1="60" y1="112" x2="60" y2="102"/>
+          <line class="tick" x1="8" y1="60" x2="18" y2="60"/>
+          <circle class="hub" cx="60" cy="60" r="2.5"/>
+          <circle class="dot" id="dot-right" cx="60" cy="60" r="9" hidden/>
+        </svg>
+        <figcaption id="cap-right">Right: unknown</figcaption>
+      </figure>
+    </main>
+    <div class="readouts" role="group" aria-label="Status values">
+      <div class="ro">
+        <span class="label">Battery</span>
+        <span class="num">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="7" width="17" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <rect x="20.5" y="10" width="2" height="4" rx="1" fill="currentColor"/>
+            <rect x="4.5" y="9.5" width="8" height="5" rx="1" fill="currentColor"/>
+          </svg>
+          <span id="ro-battery">unknown</span>
+        </span>
+      </div>
+      <div class="ro">
+        <span class="label">Radio</span>
+        <span class="num">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20 v-4 M9.5 20 v-8 M15 20 v-12 M20.5 20 v-16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <span id="ro-radio">unknown</span>
+        </span>
+      </div>
+      <div class="ro">
+        <span class="label">Time on</span>
+        <span class="num">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M12 7.5 V12 L15 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="ro-time">unknown</span>
+        </span>
+      </div>
     </div>
-    <div class="top-controls">
-      <span class="stream-pill" id="stream-pill" data-fresh="waiting">CONNECTING</span>
-      <button type="button" class="theme-btn" id="theme-btn">Dark theme</button>
-    </div>
-  </header>
-
-  <section class="card settings-card" id="settings-card" hidden aria-labelledby="settings-title">
-    <div class="settings-head">
-      <h2 class="card-title" id="settings-title">Drone Settings</h2>
-      <span class="settings-badge" id="settings-board-kind">Board: not read</span>
-    </div>
-    <p class="settings-lead">Change settings without typing commands. You will see the old and new values and confirm them before saving to the board memory.</p>
-    <div class="settings-banner" id="settings-unverified" hidden>
-      <strong>Not verified on real hardware.</strong> This serial settings path uses the same code as setup --port, but it has not been tested on a real flight controller yet.
-    </div>
-    <div class="settings-line" id="settings-board-line">Board: not read yet.</div>
-    <div class="settings-alert" id="settings-status" role="status" aria-live="polite" hidden></div>
-    <div class="settings-alert" id="settings-error" role="alert" hidden></div>
-    <div class="settings-unknown" id="settings-unknown" hidden>
-      <strong>Values unknown.</strong>
-      <span id="settings-unknown-text">Values unknown. Nothing on this page is shown as saved. Read the board again before changing anything.</span>
-    </div>
-    <div class="settings-toolbar">
-      <button type="button" class="btn" id="settings-read">Read board again</button>
-      <span class="settings-busy" id="settings-busy" role="status" hidden></span>
-    </div>
-    <div class="settings-alert" id="settings-unsupported" role="status" hidden>
-      <strong>No settings editor yet.</strong>
-      <span id="settings-unsupported-text">This board has no settings editor yet. No fields are shown because there is nothing to edit.</span>
-    </div>
+    <details class="details" id="details">
+      <summary><span>Details</span><span class="toggle-hint" id="details-hint">Open</span></summary>
+      <div class="details-body">
+        <div class="details-grid">
+          <section class="group" aria-labelledby="group-state">
+            <h2 id="group-state">State</h2>
+            <dl class="kv-grid">
+              <div><dt>Arming</dt><dd id="arming-tag">Unknown</dd></div>
+              <div><dt>Mode</dt><dd id="mode-tag">Unknown</dd></div>
+              <div><dt>Verdict</dt><dd id="verdict-label">Unknown</dd></div>
+              <div><dt>Checks</dt><dd id="verdict-summary">Unknown</dd></div>
+              <div><dt>Sensor</dt><dd id="imu-badge">Unknown</dd></div>
+              <div><dt>Battery</dt><dd id="battery-short">Unknown</dd></div>
+              <div><dt>Roll</dt><dd id="val-roll">Unknown</dd></div>
+              <div><dt>Pitch</dt><dd id="val-pitch">Unknown</dd></div>
+              <div><dt>Yaw</dt><dd id="val-yaw">Unknown</dd></div>
+              <div id="attitude-note-row" hidden><dt>Attitude note</dt><dd id="attitude-note"></dd></div>
+            </dl>
+          </section>
+          <section class="group" aria-labelledby="group-links">
+            <h2 id="group-links">Links and controls</h2>
+            <dl class="kv-grid">
+              <div><dt>Radio link</dt><dd id="radio-status">Unknown</dd></div>
+              <div><dt>Signal</dt><dd id="radio-nums">Unknown</dd></div>
+              <div><dt>Left stick</dt><dd id="stick-left-cap">Unknown</dd></div>
+              <div><dt>Right stick</dt><dd id="stick-right-cap">Unknown</dd></div>
+              <div><dt>Arm switch</dt><dd><span id="sw-arm">Unknown</span></dd></div>
+              <div><dt>Assist switch</dt><dd><span id="sw-assist">Unknown</span></dd></div>
+              <div id="demo-event-row" hidden><dt>Demo event</dt><dd id="demo-event"></dd></div>
+            </dl>
+          </section>
+          <section class="group group-wide" aria-labelledby="group-motors">
+            <h2 id="group-motors">Motors</h2>
+            <div class="motors-grid">
+              <div class="motor">
+                <span class="motor-name">M1 rear-right</span>
+                <div class="motor-track" id="mtrack-0" data-unknown="true"><div class="motor-fill" id="mfill-0"></div></div>
+                <span class="motor-pct" id="mpct-0">Unknown</span>
+              </div>
+              <div class="motor">
+                <span class="motor-name">M2 front-right</span>
+                <div class="motor-track" id="mtrack-1" data-unknown="true"><div class="motor-fill" id="mfill-1"></div></div>
+                <span class="motor-pct" id="mpct-1">Unknown</span>
+              </div>
+              <div class="motor">
+                <span class="motor-name">M3 rear-left</span>
+                <div class="motor-track" id="mtrack-2" data-unknown="true"><div class="motor-fill" id="mfill-2"></div></div>
+                <span class="motor-pct" id="mpct-2">Unknown</span>
+              </div>
+              <div class="motor">
+                <span class="motor-name">M4 front-left</span>
+                <div class="motor-track" id="mtrack-3" data-unknown="true"><div class="motor-fill" id="mfill-3"></div></div>
+                <span class="motor-pct" id="mpct-3">Unknown</span>
+              </div>
+            </div>
+          </section>
+          <section class="group group-wide" aria-labelledby="group-raw">
+            <h2 id="group-raw">Raw numbers</h2>
+            <dl class="kv-grid two-col">
+              <div><dt id="ex-loop-name">Loop time</dt><dd id="ex-loop">Unknown</dd></div>
+              <div><dt>Worst loop time</dt><dd id="ex-loop-max">Unknown</dd></div>
+              <div><dt>Target period</dt><dd id="ex-loop-target">Unknown</dd></div>
+              <div><dt>Lost sensor readings</dt><dd id="ex-lost-imu">Unknown</dd></div>
+              <div><dt>Lost radio frames</dt><dd id="ex-lost-radio">Unknown</dd></div>
+              <div><dt>IMU health</dt><dd id="ex-imu">Unknown</dd></div>
+              <div><dt>Gyro X (roll)</dt><dd id="ex-gx">Unknown</dd></div>
+              <div><dt>Gyro Y (pitch)</dt><dd id="ex-gy">Unknown</dd></div>
+              <div><dt>Gyro Z (yaw)</dt><dd id="ex-gz">Unknown</dd></div>
+              <div><dt>Accel X / Y / Z</dt><dd id="ex-acc">Unknown</dd></div>
+              <div><dt>Altitude</dt><dd id="ex-alt">Unknown</dd></div>
+              <div><dt>Drone clock</dt><dd id="ex-clock">Unknown</dd></div>
+              <div><dt>Sample / stream rate</dt><dd id="ex-rate">Unknown</dd></div>
+              <div><dt>Refusal codes</dt><dd id="ex-codes">Unknown</dd></div>
+            </dl>
+          </section>
+          <section class="group group-wide" id="stale-group" aria-labelledby="group-stale" hidden>
+            <h2 id="group-stale">Data status</h2>
+            <dl class="kv-grid">
+              <div><dt>Problem</dt><dd id="stale-title">Unknown</dd></div>
+              <div><dt>Detail</dt><dd id="stale-detail">Unknown</dd></div>
+              <div><dt>What to do</dt><dd id="stale-action">Unknown</dd></div>
+            </dl>
+          </section>
+          <section class="group group-wide" id="alarms-group" aria-labelledby="group-alarms" hidden>
+            <h2 id="group-alarms">Open alerts</h2>
+            <ul class="alarm-list" id="alarms-list"></ul>
+          </section>
+          <section class="group group-wide" id="ex-extra-group" aria-labelledby="group-extra" hidden>
+            <h2 id="group-extra">Source details</h2>
+            <dl class="kv-grid two-col" id="ex-extra-list"></dl>
+          </section>
+        </div>
+      </div>
+    </details>
+  </div>
+  <section class="cluster settings-card" id="settings-card" hidden aria-labelledby="settings-title">
+    <header class="top settings-top">
+      <div class="settings-head-main">
+        <h1 class="settings-title" id="settings-title">Settings</h1>
+        <div id="settings-title-row">
+          <span class="badge" id="settings-board-kind">Board: not read</span>
+          <p id="settings-board-line">Board: not read yet.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn" id="settings-theme-btn">Light theme</button>
+      </div>
+    </header>
+    <p class="alert" id="settings-unverified" hidden>Serial settings path — not verified on real hardware.</p>
+    <div class="alert" id="settings-status" role="status" aria-live="polite" hidden></div>
+    <div class="alert" id="settings-error" role="alert" hidden></div>
+    <p class="settings-busy-text" id="settings-busy" role="status" hidden></p>
     <div id="settings-content" hidden>
       <div class="settings-summary-line">
-        <span class="settings-pill" id="settings-connection">Connection: unknown</span>
-        <span class="settings-pill" id="settings-phase">Settings: unknown</span>
+        <span class="pill" id="settings-connection">Connection: unknown</span>
+        <span class="pill" id="settings-phase">Settings: unknown</span>
+        <span class="pill" id="settings-arming" hidden></span>
+        <span class="pill" id="settings-memory" hidden></span>
       </div>
-      <div class="settings-arming" id="settings-arming" hidden></div>
-      <div class="settings-memory" id="settings-memory" hidden></div>
-
-      <section class="settings-guide" id="settings-guide" aria-labelledby="settings-guide-title">
-        <h3 id="settings-guide-title">Guided setup</h3>
-        <p class="settings-help" id="settings-guide-intro">One question at a time. You can skip any question and change more settings in the expert list below.</p>
-        <div class="settings-step" id="settings-step">
-          <div class="settings-step-progress" id="settings-step-progress">Question 1 of 4</div>
+      <section class="settings-guide" id="settings-guide" aria-label="Guided settings questions">
+        <div id="settings-step">
+          <h2 class="step-progress" id="settings-step-progress">Question 1 of 4</h2>
           <div id="settings-step-body"></div>
-          <div class="settings-nav">
+          <div class="step-actions">
             <button type="button" class="btn" id="settings-back">Back</button>
-            <button type="button" class="btn" id="settings-skip">Skip this question</button>
+            <button type="button" class="btn" id="settings-skip">Skip</button>
             <button type="button" class="btn btn-primary" id="settings-next">Next question</button>
           </div>
         </div>
       </section>
-
       <section class="settings-review" id="settings-review" hidden aria-labelledby="settings-review-title">
-        <h3 id="settings-review-title" tabindex="-1">Check old and new values</h3>
-        <p class="settings-help" id="settings-review-help">Check the old and new values before confirming. Nothing is saved to board memory yet.</p>
-        <ul class="change-list" id="settings-changes"></ul>
-        <div class="settings-nav">
-          <button type="button" class="btn btn-primary" id="settings-confirm">Confirm changes</button>
+        <h2 class="settings-question" id="settings-review-title" tabindex="-1">Check all values</h2>
+        <p class="settings-help" id="settings-review-help">All values are shown. Confirm only if they are right for the drone.</p>
+        <ul class="review-list" id="settings-changes"></ul>
+        <div class="step-actions">
+          <button type="button" class="btn" id="settings-review-back">Back to questions</button>
+          <button type="button" class="btn btn-primary" id="settings-confirm">Confirm values</button>
           <button type="button" class="btn btn-primary" id="settings-save" hidden>Save to board memory</button>
         </div>
       </section>
-
-      <details class="expert-panel expert-settings" id="settings-expert">
-        <summary class="expert-summary">
-          <span>Expert settings — all 16 settings</span>
-          <span class="expert-toggle-hint" id="settings-expert-hint">Open</span>
+      <details class="expert-panel" id="settings-expert">
+        <summary>
+          <span>All settings</span>
+          <span class="toggle-hint" id="settings-expert-hint">Open</span>
         </summary>
         <div class="expert-body">
-          <p class="settings-help">For advanced users. Change only what you understand; wrong wiring or sensor values can flip the drone.</p>
+          <p class="settings-help">Change individual values only if you know them. Allowed values are listed with each field.</p>
           <div class="expert-settings-list" id="settings-expert-list"></div>
-          <div class="settings-nav">
-            <button type="button" class="btn btn-primary" id="settings-expert-apply">Apply expert changes for review</button>
-            <button type="button" class="btn" id="settings-expert-reset">Reset expert fields to board values</button>
+          <div class="step-actions">
+            <button type="button" class="btn btn-primary" id="settings-expert-apply">Review changes</button>
+            <button type="button" class="btn" id="settings-expert-reset">Reset fields</button>
           </div>
         </div>
       </details>
     </div>
-  </section>
-
-  <section class="stale-banner" id="stale-banner" role="alert" hidden>
-    <div class="stale-title" id="stale-title">DATA IS OLD — STREAM STOPPED</div>
-    <div class="stale-detail" id="stale-detail">No live update received. Do not trust the readings below.</div>
-  </section>
-
-  <section class="verdict-card" id="verdict-card" data-kind="unknown" aria-live="polite">
-    <div class="verdict-header">
-      <h1 class="verdict-label" id="verdict-label">STATUS UNKNOWN</h1>
-      <div class="verdict-meta">
-        <span class="state-tag" id="arming-tag">Arming: Unknown</span>
-        <span class="state-tag" id="mode-tag">Mode: Unknown</span>
-      </div>
+    <div class="unknown-box" id="settings-unknown" hidden>
+      <p id="settings-unknown-text">Values unknown. Nothing is shown as saved. Read the board again.</p>
+      <button type="button" class="btn" id="settings-read">Read board again</button>
     </div>
-    <p class="verdict-summary" id="verdict-summary">Waiting for data from the drone. Do not fly.</p>
-    <ul class="alarms-list" id="alarms-list" hidden></ul>
-  </section>
-
-  <main class="main-grid">
-    <section class="card">
-      <h2 class="card-title">
-        <span>3D Drone Attitude</span>
-        <span id="imu-badge">Sensor: Unknown</span>
-      </h2>
-      <div class="drone-stage">
-        <canvas id="drone-canvas" aria-label="3D view of the drone tilt"></canvas>
-      </div>
-      <div class="attitude-note" id="attitude-note" hidden></div>
-      <div class="angles-row">
-        <div class="metric-box">
-          <div class="metric-label">Roll</div>
-          <div class="metric-value" id="val-roll">Unknown</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Pitch (nose)</div>
-          <div class="metric-value" id="val-pitch">Unknown</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Yaw</div>
-          <div class="metric-value" id="val-yaw">Unknown</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2 class="card-title">
-        <span>Radio, Sticks &amp; Motors</span>
-        <span id="battery-short">Battery: Unknown</span>
-      </h2>
-
-      <div class="radio-strip" id="radio-strip" data-state="unknown">
-        <span class="radio-status" id="radio-status">Radio: Unknown</span>
-        <span class="radio-nums" id="radio-nums">Signal: Unknown · Age: Unknown</span>
-      </div>
-
-      <div class="sticks-wrap">
-        <div class="stick-card">
-          <div class="stick-box">
-            <div class="stick-cross-h"></div>
-            <div class="stick-cross-v"></div>
-            <div class="stick-dot" id="stick-left-dot" hidden></div>
-            <div class="stick-unknown" id="stick-left-unk">Unknown</div>
-          </div>
-          <div class="stick-caption" id="stick-left-cap">Throttle / Yaw: Unknown</div>
-        </div>
-        <div class="stick-card">
-          <div class="stick-box">
-            <div class="stick-cross-h"></div>
-            <div class="stick-cross-v"></div>
-            <div class="stick-dot" id="stick-right-dot" hidden></div>
-            <div class="stick-unknown" id="stick-right-unk">Unknown</div>
-          </div>
-          <div class="stick-caption" id="stick-right-cap">Pitch / Roll: Unknown</div>
-        </div>
-      </div>
-
-      <div class="switches-row">
-        <div class="switch-pill">
-          <span>Arm switch</span>
-          <span class="switch-state" id="sw-arm">Unknown</span>
-        </div>
-        <div class="switch-pill">
-          <span>Assist switch</span>
-          <span class="switch-state" id="sw-assist">Unknown</span>
-        </div>
-      </div>
-
-      <div class="motors-grid">
-        <div class="motor-row">
-          <span class="motor-name">M1 Rear-Right</span>
-          <div class="motor-track" id="mtrack-0" data-unknown="true"><div class="motor-fill" id="mfill-0"></div></div>
-          <span class="motor-pct" id="mpct-0">Unknown</span>
-        </div>
-        <div class="motor-row">
-          <span class="motor-name">M2 Front-Right</span>
-          <div class="motor-track" id="mtrack-1" data-unknown="true"><div class="motor-fill" id="mfill-1"></div></div>
-          <span class="motor-pct" id="mpct-1">Unknown</span>
-        </div>
-        <div class="motor-row">
-          <span class="motor-name">M3 Rear-Left</span>
-          <div class="motor-track" id="mtrack-2" data-unknown="true"><div class="motor-fill" id="mfill-2"></div></div>
-          <span class="motor-pct" id="mpct-2">Unknown</span>
-        </div>
-        <div class="motor-row">
-          <span class="motor-name">M4 Front-Left</span>
-          <div class="motor-track" id="mtrack-3" data-unknown="true"><div class="motor-fill" id="mfill-3"></div></div>
-          <span class="motor-pct" id="mpct-3">Unknown</span>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <details class="expert-panel" id="expert-panel">
-    <summary class="expert-summary">
-      <span>Expert details (loop time, lost readings, sensors)</span>
-      <span class="expert-toggle-hint" id="expert-hint">Open</span>
-    </summary>
-    <div class="expert-body">
-      <div class="expert-group">
-        <h3>Loop &amp; Lost Readings</h3>
-        <div class="kv"><span class="kv-k" id="ex-loop-name">Loop time</span><span class="kv-v" id="ex-loop">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Worst loop time</span><span class="kv-v" id="ex-loop-max">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Target period</span><span class="kv-v" id="ex-loop-target">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Lost sensor readings</span><span class="kv-v" id="ex-lost-imu">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Lost radio frames</span><span class="kv-v" id="ex-lost-radio">Unknown</span></div>
-      </div>
-      <div class="expert-group">
-        <h3>Inertial Sensor</h3>
-        <div class="kv"><span class="kv-k">IMU health</span><span class="kv-v" id="ex-imu">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Gyro X (roll)</span><span class="kv-v" id="ex-gx">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Gyro Y (pitch)</span><span class="kv-v" id="ex-gy">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Gyro Z (yaw)</span><span class="kv-v" id="ex-gz">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Accel X / Y / Z</span><span class="kv-v" id="ex-acc">Unknown</span></div>
-      </div>
-      <div class="expert-group">
-        <h3>System &amp; Stream</h3>
-        <div class="kv"><span class="kv-k">Battery voltage</span><span class="kv-v" id="ex-bat">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Altitude</span><span class="kv-v" id="ex-alt">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Drone clock</span><span class="kv-v" id="ex-clock">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Sample / Stream rate</span><span class="kv-v" id="ex-rate">Unknown</span></div>
-        <div class="kv"><span class="kv-k">Refusal codes</span><span class="kv-v" id="ex-codes">Unknown</span></div>
-      </div>
-      <div class="expert-group" id="ex-extra-group" hidden>
-        <h3>Source Details</h3>
-        <div id="ex-extra-list"></div>
-      </div>
+    <div class="unknown-box" id="settings-unsupported" role="status" hidden>
+      <p id="settings-unsupported-text">This board has no settings editor yet.</p>
+      <button type="button" class="btn" id="settings-read-unsupported">Check again</button>
     </div>
-  </details>
-
-  <footer class="footer">
-    Read-only local dashboard (127.0.0.1) — cannot arm motors or send commands to the drone.
-  </footer>
+  </section>
 </div>
-
 <script nonce="__CSP_NONCE__">
 "use strict";
 
 (function () {
-  const STALE_MS = 450;
+  const STALE_MS = 450; // Nine lost samples at 20 Hz: never show an old "Ready to fly".
   const RAD_TO_DEG = 180 / Math.PI;
+  const DEFAULT_ACTION = "Check the cable, then reload the page. Do not fly.";
   const $ = (id) => document.getElementById(id);
-
   const root = document.documentElement;
-  const appEl = $("app");
-  const themeBtn = $("theme-btn");
-  const expertPanel = $("expert-panel");
-  const expertHint = $("expert-hint");
-  const canvas = $("drone-canvas");
-  const ctx = canvas.getContext("2d");
+  const body = document.body;
+  const SETTINGS_MODE = "__SETTINGS_MODE__";
+  const SETTINGS_TOKEN = "__SETTINGS_TOKEN__";
 
-  let lastState = null;
-  let lastMessageAt = 0;
-  let streamError = false;
-  let rateWindow = [];
-
-  function currentTheme() {
-    if (root.dataset.theme === "dark" || root.dataset.theme === "light") {
-      return root.dataset.theme;
-    }
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
+  function settingsEnabled() {
+    return SETTINGS_MODE === "on" && SETTINGS_TOKEN.length > 0;
   }
 
-  function syncThemeLabel() {
-    themeBtn.textContent = currentTheme() === "dark" ? "Light theme" : "Dark theme";
+  // The screen reader hears a text only when it changes.
+  function put(id, text) {
+    const el = $(id);
+    if (el.textContent !== text) el.textContent = text;
   }
-
-  themeBtn.addEventListener("click", () => {
-    root.dataset.theme = currentTheme() === "dark" ? "light" : "dark";
-    syncThemeLabel();
-    drawDrone(lastState);
-  });
-
-  expertPanel.addEventListener("toggle", () => {
-    expertHint.textContent = expertPanel.open ? "Close" : "Open";
-  });
-
-  syncThemeLabel();
 
   function isNum(v) {
     return typeof v === "number" && Number.isFinite(v);
   }
 
-  function setTextOrUnknown(el, text, isUnknown) {
-    el.textContent = isUnknown ? "Unknown" : text;
-    el.classList.toggle("unknown-val", isUnknown);
+  function currentTheme() {
+    return root.dataset.theme === "light" ? "light" : "dark";
   }
 
-  function formatLabel(value, map) {
-    if (value === null || value === undefined) return "Unknown";
-    return map[value] || String(value);
+  function syncThemeLabel() {
+    const label = currentTheme() === "dark" ? "Light theme" : "Dark theme";
+    for (const id of ["theme-btn", "settings-theme-btn"]) {
+      const btn = $(id);
+      if (btn) btn.textContent = label;
+    }
+  }
+
+  function toggleTheme() {
+    root.dataset.theme = currentTheme() === "dark" ? "light" : "dark";
+    syncThemeLabel();
+    if (!settingsEnabled()) drawDrone(canvasState());
+  }
+
+  let lastState = null;
+  let lastMessageAt = 0;
+  let streamError = false;
+  const rateWindow = [];
+  let currentScreen = {
+    level: "unknown",
+    word: "No data",
+    action: DEFAULT_ACTION,
+    no_data: true,
+    alarm: false
+  };
+
+  function transportStale() {
+    return streamError || lastMessageAt === 0 || performance.now() - lastMessageAt > STALE_MS;
+  }
+
+  function canvasState() {
+    if (transportStale() || currentScreen.no_data) return null;
+    return lastState;
+  }
+
+  function setScreen(scr) {
+    const levels = ["unknown", "good", "warning", "stop"];
+    const level = scr && levels.includes(scr.level) ? scr.level : "unknown";
+    const alarm = !!(scr && scr.alarm);
+    const word = scr && scr.word ? String(scr.word) : "No data";
+    const action = scr && scr.action ? String(scr.action) : DEFAULT_ACTION;
+    currentScreen = {
+      level: level,
+      word: word,
+      action: action,
+      no_data: !!(scr && scr.no_data),
+      alarm: alarm
+    };
+    body.dataset.state = level;
+    body.dataset.alarm = alarm ? "true" : "false";
+    put("state-word", word);
+    put("state-action", action);
+    $("state-word").classList.toggle("long", word.length > 24);
+    // An SVG has no "hidden" property, only the attribute.
+    for (const [id, wanted] of [["icon-good", "good"], ["icon-warn", "warning"], ["icon-stop", "stop"], ["icon-unknown", "unknown"]]) {
+      $(id).toggleAttribute("hidden", level !== wanted);
+    }
+  }
+
+  function setVal(id, text, unknown) {
+    const el = $(id);
+    if (!el) return;
+    const shown = unknown ? "Unknown" : String(text);
+    if (el.textContent !== shown) el.textContent = shown;
+    el.classList.toggle("kv-unknown", !!unknown);
+  }
+
+  function renderNoData(s) {
+    let action = DEFAULT_ACTION;
+    if (s && s.screen && s.screen.no_data && s.screen.action) {
+      action = String(s.screen.action);
+    }
+    // An image with motors stays dangerous when the data stops: its warning stays.
+    const alarms = lastState && Array.isArray(lastState.alarms) ? lastState.alarms : [];
+    const motors = alarms.find((a) => a.code === "motors-image");
+    setScreen(motors
+      ? { level: "stop", word: motors.what, action: motors.action, no_data: true, alarm: true }
+      : { level: "unknown", word: "No data", action: action, no_data: true, alarm: false });
+    $("stream-pill").textContent = streamError
+      ? "Stream stopped"
+      : (lastMessageAt === 0 ? "No data" : "Old data");
+    $("stream-pill").dataset.fresh = "stale";
+    renderValues(null, true);
+    drawDrone(null);
+  }
+
+  function updateFreshness() {
+    if (transportStale()) {
+      const stale = lastState && lastState.screen && lastState.screen.no_data ? lastState : null;
+      renderNoData(stale);
+      return;
+    }
+    const pill = $("stream-pill");
+    const scr = lastState && lastState.screen;
+    if (!scr || scr.no_data) {
+      pill.textContent = lastState && lastState.stale ? "Old data" : "No data";
+      pill.dataset.fresh = "stale";
+    } else {
+      pill.textContent = "Live";
+      pill.dataset.fresh = "live";
+    }
+  }
+
+  function renderState(s) {
+    if (!s || typeof s !== "object") return;
+    lastState = s;
+    const badge = $("source-badge");
+    if (s.is_demo) {
+      badge.hidden = false;
+      badge.textContent = "DEMO";
+    } else {
+      badge.hidden = true;
+    }
+    $("source-name").textContent = s.source_name ? String(s.source_name) : "Local source";
+    if (!s.screen || typeof s.screen !== "object") {
+      renderNoData(null);
+      return;
+    }
+    setScreen(s.screen);
+    const noData = !!s.screen.no_data;
+    renderValues(s, noData);
+    drawDrone(noData ? null : s);
   }
 
   const ARMING_NAMES = { disarmed: "Disarmed", armed: "Armed", blocked: "Blocked" };
@@ -1362,281 +1167,152 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     pilot: "Pilot",
     descent: "Failsafe descent",
     cut: "Motors cut",
-    stop: "Stopped",
+    stop: "Stopped"
   };
 
+  /* One stick, both axes -1 to 1, up is positive. */
+  function setStick(side, name, x, y, text) {
+    const known = isNum(x) && isNum(y);
+    const dot = $("dot-" + side);
+    dot.toggleAttribute("hidden", !known);
+    if (known) {
+      const lim = (v) => Math.max(-1, Math.min(1, v));
+      dot.setAttribute("cx", (60 + lim(x) * 36).toFixed(1));
+      dot.setAttribute("cy", (60 - lim(y) * 36).toFixed(1));
+    }
+    put("cap-" + side, known ? name : name + ": unknown");
+    $("gauge-" + side).setAttribute("aria-label", name + " stick " + (known ? text : "unknown"));
+    setVal("stick-" + side + "-cap", text, !known);
+  }
+
+  function minutes(us) {
+    const s = Math.floor(us / 1e6);
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+
   function renderAlarms(alarms) {
-    const list = $("alarms-list");
-    list.textContent = "";
-    if (!Array.isArray(alarms) || alarms.length === 0) {
-      list.hidden = true;
-      return;
-    }
-    list.hidden = false;
-    for (const alarm of alarms) {
-      const li = document.createElement("li");
-      li.className = "alarm-item";
+    const list = Array.isArray(alarms) ? alarms : [];
+    $("alarms-group").hidden = list.length === 0;
+    const box = $("alarms-list");
+    box.textContent = "";
+    for (const alarm of list) {
+      const li = mk("li", "alarm-item");
       li.dataset.level = alarm.level === "danger" ? "danger" : "warn";
-
-      const top = document.createElement("div");
-      top.className = "alarm-top";
-      const tag = document.createElement("span");
-      tag.className = "alarm-tag";
-      tag.textContent = alarm.level === "danger" ? "ALARM" : "CHECK";
-      const what = document.createElement("span");
-      what.className = "alarm-what";
-      what.textContent = alarm.what;
-      top.appendChild(tag);
-      top.appendChild(what);
-
-      const act = document.createElement("div");
-      act.className = "alarm-action";
-      const actLabel = document.createElement("strong");
-      actLabel.textContent = "What to do:";
-      act.appendChild(actLabel);
-      act.appendChild(document.createTextNode(alarm.action));
-
+      const top = mk("div", "alarm-top");
+      top.appendChild(mk("span", "alarm-tag", alarm.level === "danger" ? "ALARM" : "CHECK"));
+      top.appendChild(mk("span", "alarm-what", alarm.what));
       li.appendChild(top);
-      li.appendChild(act);
-      list.appendChild(li);
+      li.appendChild(mk("div", "alarm-action", alarm.action));
+      box.appendChild(li);
     }
   }
 
-  function renderStick(dotId, unkId, capId, x, y, labelX, labelY, yIsThrottle) {
-    const dot = $(dotId);
-    const unk = $(unkId);
-    const cap = $(capId);
-    if (!isNum(x) || !isNum(y)) {
-      dot.hidden = true;
-      unk.hidden = false;
-      cap.textContent = labelY + " / " + labelX + ": Unknown";
-      return;
+  /* `noData`: no value of `s` is live, so all of them are unknown. Alarms and reasons stay. */
+  function renderValues(s, noData) {
+    const v = noData || !s ? {} : s;
+    const num = (id, x, digits, unit) => setVal(id, isNum(x) ? x.toFixed(digits) + unit : "", !isNum(x));
+    const word = (id, x, names) => setVal(id, names[x] || x, x === null || x === undefined);
+
+    const r = v.radio || {};
+    const link = r.ok === true ? "OK" : r.ok === false ? "Lost" : null;
+    put("ro-battery", isNum(v.battery_v) ? v.battery_v.toFixed(1) + " V" : "unknown");
+    put("ro-radio", link === "OK" && isNum(r.rssi_pct) ? Math.round(r.rssi_pct) + "%" : link || "unknown");
+    put("ro-time", isNum(v.time_us) ? minutes(v.time_us) : "unknown");
+
+    word("arming-tag", v.arming, ARMING_NAMES);
+    word("mode-tag", v.mode, MODE_NAMES);
+    const verdict = v.verdict || {};
+    word("verdict-label", verdict.label, {});
+    word("verdict-summary", verdict.summary, {});
+    for (const id of ["imu-badge", "ex-imu"]) {
+      setVal(id, v.imu_ok ? "OK" : "FAULT", typeof v.imu_ok !== "boolean");
     }
-    const cx = Math.max(-1, Math.min(1, x));
-    const cy = yIsThrottle
-      ? Math.max(0, Math.min(1, y)) * 2 - 1
-      : Math.max(-1, Math.min(1, y));
-    dot.style.left = (50 + cx * 40) + "%";
-    dot.style.top = (50 - cy * 40) + "%";
-    dot.hidden = false;
-    unk.hidden = true;
-    const yStr = yIsThrottle ? Math.round(y * 100) + "%" : (y >= 0 ? "+" : "") + Math.round(y * 100) + "%";
-    const xStr = (x >= 0 ? "+" : "") + Math.round(x * 100) + "%";
-    cap.textContent = labelY + " " + yStr + " · " + labelX + " " + xStr;
-  }
-
-  function renderSwitch(id, val) {
-    const el = $(id);
-    if (val === true) {
-      el.textContent = "ON";
-      el.dataset.on = "true";
-    } else if (val === false) {
-      el.textContent = "OFF";
-      el.dataset.on = "false";
-    } else {
-      el.textContent = "Unknown";
-      delete el.dataset.on;
-    }
-  }
-
-  function renderState(s) {
-    lastState = s;
-
-    // Source banner
-    const badge = $("source-badge");
-    if (s.is_demo) {
-      badge.textContent = "DEMO";
-      badge.className = "badge badge-demo";
-    } else {
-      badge.textContent = "REAL SOURCE";
-      badge.className = "badge badge-live-source";
-    }
-    $("source-name").textContent = s.source_name || "Unknown source";
-
-    const evEl = $("demo-event");
-    if (s.demo_event) {
-      evEl.textContent = s.demo_event;
-      evEl.hidden = false;
-    } else {
-      evEl.hidden = true;
-    }
-
-    // Verdict & Alarms
-    const vCard = $("verdict-card");
-    const v = s.verdict || { kind: "unknown", label: "STATUS UNKNOWN", summary: "Waiting for data." };
-    vCard.dataset.kind = v.kind || "unknown";
-    $("verdict-label").textContent = v.label || "STATUS UNKNOWN";
-    $("verdict-summary").textContent = v.summary || "";
-    $("arming-tag").textContent = "Arming: " + formatLabel(s.arming, ARMING_NAMES);
-    $("mode-tag").textContent = "Mode: " + formatLabel(s.mode, MODE_NAMES);
-    renderAlarms(s.alarms);
-
-    // Sensor badge & angles
-    const imuBadge = $("imu-badge");
-    if (s.imu_ok === true) imuBadge.textContent = "Sensor: OK";
-    else if (s.imu_ok === false) imuBadge.textContent = "Sensor: FAULT";
-    else imuBadge.textContent = "Sensor: Unknown";
-
     // Kernel axes: right, nose down and left are positive.
-    const fmtDeg = (rad, plus, minus) => {
-      const d = rad * RAD_TO_DEG;
-      return Math.abs(d) < 0.05 ? "0.0\u00b0" : Math.abs(d).toFixed(1) + "\u00b0 " + (d > 0 ? plus : minus);
+    const att = Array.isArray(v.attitude_rad) ? v.attitude_rad : [];
+    [["val-roll", "right", "left"], ["val-pitch", "down", "up"], ["val-yaw", "left", "right"]].forEach(([id, plus, minus], i) => {
+      const d = att[i] * RAD_TO_DEG;
+      const side = Math.abs(d) < 0.05 ? "" : " " + (d > 0 ? plus : minus);
+      setVal(id, Math.abs(d).toFixed(1) + "\u00b0" + side, !isNum(att[i]));
+    });
+    $("attitude-note-row").hidden = !v.attitude_note;
+    put("attitude-note", v.attitude_note || "");
+    $("demo-event-row").hidden = !v.demo_event;
+    put("demo-event", v.demo_event || "");
+
+    word("radio-status", link, {});
+    setVal("radio-nums", (isNum(r.rssi_pct) ? Math.round(r.rssi_pct) + "%" : "Unknown") + " \u00b7 age " + (isNum(r.age_ms) ? r.age_ms.toFixed(0) + " ms" : "unknown"), !isNum(r.rssi_pct) && !isNum(r.age_ms));
+    const st = v.sticks || {};
+    const pct = (x) => (x > 0 ? "+" : "") + Math.round(x * 100) + "%";
+    setStick("left", "Left", st.yaw, isNum(st.throttle) ? st.throttle * 2 - 1 : null, "throttle " + Math.round(st.throttle * 100) + "% \u00b7 yaw " + pct(st.yaw));
+    setStick("right", "Right", st.roll, st.pitch, "pitch " + pct(st.pitch) + " \u00b7 roll " + pct(st.roll));
+    setVal("sw-arm", st.arm_switch ? "ON" : "OFF", typeof st.arm_switch !== "boolean");
+    setVal("sw-assist", st.assist_switch ? "ON" : "OFF", typeof st.assist_switch !== "boolean");
+
+    const motors = Array.isArray(v.motors) ? v.motors : [];
+    for (let i = 0; i < 4; i += 1) {
+      const known = isNum(motors[i]);
+      const p = known ? Math.max(0, Math.min(1, motors[i])) * 100 : 0;
+      $("mtrack-" + i).dataset.unknown = String(!known);
+      $("mfill-" + i).style.width = p.toFixed(1) + "%";
+      setVal("mpct-" + i, Math.round(p) + "%", !known);
+    }
+
+    put("ex-loop-name", v.is_demo ? "Loop time (this PC)" : "Loop time");
+    num("ex-loop", v.loop_us, 0, " \u00b5s");
+    num("ex-loop-max", v.loop_max_us, 0, " \u00b5s");
+    num("ex-loop-target", v.loop_target_us, 0, " \u00b5s");
+    num("ex-lost-imu", v.lost_imu, 0, "");
+    num("ex-lost-radio", v.lost_radio, 0, "");
+    const g = Array.isArray(v.gyro_rad_s) ? v.gyro_rad_s : [];
+    ["ex-gx", "ex-gy", "ex-gz"].forEach((id, i) => num(id, g[i], 3, " rad/s"));
+    const a = Array.isArray(v.accel_m_s2) ? v.accel_m_s2 : [];
+    const accOk = a.length === 3 && a.every(isNum);
+    setVal("ex-acc", accOk ? a.map((x) => x.toFixed(2)).join(", ") + " m/s\u00b2" : "", !accOk);
+    num("battery-short", v.battery_v, 2, " V");
+    num("ex-alt", v.altitude_m, 2, " m");
+    num("ex-clock", v.time_us / 1e6, 2, " s");
+    const span = rateWindow[rateWindow.length - 1] - rateWindow[0];
+    const hz = span > 0 ? ((rateWindow.length - 1) * 1000) / span : 0;
+    setVal("ex-rate", "#" + v.seq + " (" + hz.toFixed(1) + " Hz)", !isNum(v.seq));
+    const reasons = v.arming_reasons;
+    setVal("ex-codes", Array.isArray(reasons) ? reasons.map((x) => x.code).join(", ") || "None" : "", !Array.isArray(reasons));
+
+    const stale = s && s.stale;
+    $("stale-group").hidden = !stale;
+    for (const k of ["title", "detail", "action"]) put("stale-" + k, stale && stale[k] ? stale[k] : "");
+    renderAlarms(s && s.alarms);
+    const extra = Array.isArray(v.extra_details) ? v.extra_details : [];
+    $("ex-extra-group").hidden = extra.length === 0;
+    const rows = $("ex-extra-list");
+    rows.textContent = "";
+    for (const item of extra) {
+      const row = mk("div");
+      row.appendChild(mk("dt", "", item.label));
+      row.appendChild(mk("dd", "", item.value));
+      rows.appendChild(row);
+    }
+  }
+
+  function connect() {
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(ev.data);
+      } catch (_) {
+        return; // A broken line is not data: the age goes on.
+      }
+      streamError = false;
+      lastMessageAt = performance.now();
+      rateWindow.push(lastMessageAt);
+      if (rateWindow.length > 40) rateWindow.shift();
+      renderState(parsed);
+      updateFreshness();
     };
-    const att = Array.isArray(s.attitude_rad) ? s.attitude_rad : null;
-    setTextOrUnknown($("val-roll"), att && isNum(att[0]) ? fmtDeg(att[0], "right", "left") : "", !(att && isNum(att[0])));
-    setTextOrUnknown($("val-pitch"), att && isNum(att[1]) ? fmtDeg(att[1], "down", "up") : "", !(att && isNum(att[1])));
-    setTextOrUnknown($("val-yaw"), att && isNum(att[2]) ? fmtDeg(att[2], "left", "right") : "", !(att && isNum(att[2])));
-
-    const noteEl = $("attitude-note");
-    if (s.attitude_note) {
-      noteEl.textContent = s.attitude_note;
-      noteEl.hidden = false;
-    } else {
-      noteEl.textContent = "";
-      noteEl.hidden = true;
-    }
-
-    // Battery summary
-    $("battery-short").textContent = isNum(s.battery_v)
-      ? "Battery: " + s.battery_v.toFixed(2) + " V"
-      : "Battery: Unknown";
-
-    // Radio link
-    const radioStrip = $("radio-strip");
-    const r = s.radio;
-    if (r && r.ok === true) {
-      radioStrip.dataset.state = "ok";
-      $("radio-status").textContent = "Radio: LINK OK";
-    } else if (r && r.ok === false) {
-      radioStrip.dataset.state = "lost";
-      $("radio-status").textContent = "Radio: LINK LOST";
-    } else {
-      radioStrip.dataset.state = "unknown";
-      $("radio-status").textContent = "Radio: Unknown";
-    }
-    const rssiTxt = r && isNum(r.rssi_pct) ? Math.round(r.rssi_pct) + "%" : "Unknown";
-    const ageTxt = r && isNum(r.age_ms) ? r.age_ms.toFixed(0) + " ms" : "Unknown";
-    $("radio-nums").textContent = "Signal: " + rssiTxt + " \u00b7 Age: " + ageTxt;
-
-    // Sticks & switches
-    const st = s.sticks;
-    renderStick(
-      "stick-left-dot",
-      "stick-left-unk",
-      "stick-left-cap",
-      st ? st.yaw : null,
-      st ? st.throttle : null,
-      "Yaw",
-      "Throttle",
-      true
-    );
-    renderStick(
-      "stick-right-dot",
-      "stick-right-unk",
-      "stick-right-cap",
-      st ? st.roll : null,
-      st ? st.pitch : null,
-      "Roll",
-      "Pitch",
-      false
-    );
-    renderSwitch("sw-arm", st ? st.arm_switch : null);
-    renderSwitch("sw-assist", st ? st.assist_switch : null);
-
-    // Motors M1..M4
-    const motors = Array.isArray(s.motors) ? s.motors : [null, null, null, null];
-    for (let i = 0; i < 4; i++) {
-      const m = motors[i];
-      const track = $("mtrack-" + i);
-      const fill = $("mfill-" + i);
-      const pctEl = $("mpct-" + i);
-      if (isNum(m)) {
-        const clamped = Math.max(0, Math.min(1, m));
-        track.dataset.unknown = "false";
-        fill.style.width = (clamped * 100).toFixed(1) + "%";
-        setTextOrUnknown(pctEl, Math.round(clamped * 100) + "%", false);
-      } else {
-        track.dataset.unknown = "true";
-        fill.style.width = "0%";
-        setTextOrUnknown(pctEl, "", true);
-      }
-    }
-
-    // Expert section
-    $("ex-loop-name").textContent = s.is_demo ? "Loop time (this PC)" : "Loop time";
-    setTextOrUnknown($("ex-loop"), isNum(s.loop_us) ? s.loop_us + " \u00b5s" : "", !isNum(s.loop_us));
-    setTextOrUnknown($("ex-loop-max"), isNum(s.loop_max_us) ? s.loop_max_us + " \u00b5s" : "", !isNum(s.loop_max_us));
-    setTextOrUnknown(
-      $("ex-loop-target"),
-      isNum(s.loop_target_us) ? s.loop_target_us + " \u00b5s" : "",
-      !isNum(s.loop_target_us)
-    );
-    setTextOrUnknown($("ex-lost-imu"), isNum(s.lost_imu) ? String(s.lost_imu) : "", !isNum(s.lost_imu));
-    setTextOrUnknown($("ex-lost-radio"), isNum(s.lost_radio) ? String(s.lost_radio) : "", !isNum(s.lost_radio));
-
-    const imuText = s.imu_ok === true ? "Healthy" : s.imu_ok === false ? "FAULT" : "";
-    setTextOrUnknown($("ex-imu"), imuText, s.imu_ok === null || s.imu_ok === undefined);
-
-    const g = Array.isArray(s.gyro_rad_s) ? s.gyro_rad_s : null;
-    setTextOrUnknown($("ex-gx"), g && isNum(g[0]) ? g[0].toFixed(3) + " rad/s" : "", !(g && isNum(g[0])));
-    setTextOrUnknown($("ex-gy"), g && isNum(g[1]) ? g[1].toFixed(3) + " rad/s" : "", !(g && isNum(g[1])));
-    setTextOrUnknown($("ex-gz"), g && isNum(g[2]) ? g[2].toFixed(3) + " rad/s" : "", !(g && isNum(g[2])));
-
-    const a = Array.isArray(s.accel_m_s2) ? s.accel_m_s2 : null;
-    const accOk = a && isNum(a[0]) && isNum(a[1]) && isNum(a[2]);
-    setTextOrUnknown(
-      $("ex-acc"),
-      accOk ? a[0].toFixed(2) + ", " + a[1].toFixed(2) + ", " + a[2].toFixed(2) + " m/s\u00b2" : "",
-      !accOk
-    );
-
-    setTextOrUnknown($("ex-bat"), isNum(s.battery_v) ? s.battery_v.toFixed(2) + " V" : "", !isNum(s.battery_v));
-    setTextOrUnknown($("ex-alt"), isNum(s.altitude_m) ? s.altitude_m.toFixed(2) + " m" : "", !isNum(s.altitude_m));
-    setTextOrUnknown(
-      $("ex-clock"),
-      isNum(s.time_us) ? (s.time_us / 1e6).toFixed(2) + " s" : "",
-      !isNum(s.time_us)
-    );
-
-    const hz = rateWindow.length > 1
-      ? ((rateWindow.length - 1) * 1000) / Math.max(1, rateWindow[rateWindow.length - 1] - rateWindow[0])
-      : 0;
-    setTextOrUnknown(
-      $("ex-rate"),
-      isNum(s.seq) ? "#" + s.seq + " (" + hz.toFixed(1) + " Hz)" : "",
-      !isNum(s.seq)
-    );
-
-    if (Array.isArray(s.arming_reasons)) {
-      const codes = s.arming_reasons.map((x) => x.code).join(", ");
-      setTextOrUnknown($("ex-codes"), codes || "None (clear)", false);
-    } else {
-      setTextOrUnknown($("ex-codes"), "", true);
-    }
-
-    const extraGroup = $("ex-extra-group");
-    const extraList = $("ex-extra-list");
-    extraList.textContent = "";
-    if (Array.isArray(s.extra_details) && s.extra_details.length > 0) {
-      for (const item of s.extra_details) {
-        const row = document.createElement("div");
-        row.className = "kv";
-        const k = document.createElement("span");
-        k.className = "kv-k";
-        k.textContent = item.label;
-        const v = document.createElement("span");
-        v.className = "kv-v";
-        v.textContent = item.value;
-        row.appendChild(k);
-        row.appendChild(v);
-        extraList.appendChild(row);
-      }
-      extraGroup.hidden = false;
-    } else {
-      extraGroup.hidden = true;
-    }
-
-    drawDrone(s);
+    es.onerror = () => {
+      streamError = true;
+      updateFreshness();
+    };
   }
 
   // Simple 3D perspective drone on canvas (body frame: +X forward, +Y left, +Z up).
@@ -1673,253 +1349,58 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     return { x: cx + camX * f, y: cy - camY * f, z: camZ, f };
   }
 
+  /* A quiet drone. Nothing but its tilt, and its nose in the colour of the state. */
   function drawDrone(s) {
-    const rect = canvas.getBoundingClientRect();
+    const canvas = $("drone-canvas");
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w === 0 || h === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(200, Math.round(rect.width));
-    const h = Math.max(180, Math.round(rect.height));
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    const cs = getComputedStyle(root);
-    const cInk = cs.getPropertyValue("--ink").trim();
-    const cMuted = cs.getPropertyValue("--muted").trim();
-    const cFront = cs.getPropertyValue("--front").trim();
-    const cRear = cs.getPropertyValue("--rear").trim();
-    const cGrid = cs.getPropertyValue("--grid").trim();
-    const cAccent = cs.getPropertyValue("--accent").trim();
-    const cDanger = cs.getPropertyValue("--danger-border").trim();
-
-    const cx = w * 0.5;
-    const cy = h * 0.53;
-    const scale = Math.min(w, h) * 1.15;
-
-    // Ground reference grid
-    ctx.strokeStyle = cGrid;
-    ctx.lineWidth = 1;
-    for (let g = -1.6; g <= 1.61; g += 0.8) {
-      const a1 = project([-1.6, g, -1.05], cx, cy, scale);
-      const b1 = project([1.6, g, -1.05], cx, cy, scale);
-      ctx.beginPath();
-      ctx.moveTo(a1.x, a1.y);
-      ctx.lineTo(b1.x, b1.y);
-      ctx.stroke();
-
-      const a2 = project([g, -1.6, -1.05], cx, cy, scale);
-      const b2 = project([g, 1.6, -1.05], cx, cy, scale);
-      ctx.beginPath();
-      ctx.moveTo(a2.x, a2.y);
-      ctx.lineTo(b2.x, b2.y);
-      ctx.stroke();
+    const cs = getComputedStyle(body);
+    const muted = cs.getPropertyValue("--muted").trim();
+    const att = s && Array.isArray(s.attitude_rad) ? s.attitude_rad : [];
+    const known = isNum(att[0]) && isNum(att[1]);
+    canvas.setAttribute("aria-label", known ? "Drone tilt" : "Drone tilt unknown");
+    ctx.strokeStyle = muted;
+    ctx.fillStyle = muted;
+    ctx.lineCap = "round";
+    if (!known) {
+      ctx.globalAlpha = 0.45;
+      ctx.setLineDash([3, 6]);
     }
-
-    const att = s && Array.isArray(s.attitude_rad) ? s.attitude_rad : null;
-    if (!(att && isNum(att[0]) && isNum(att[1]))) {
-      ctx.fillStyle = cMuted;
-      ctx.font = "800 18px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("ATTITUDE UNKNOWN", cx, cy - 6);
-      ctx.font = "600 13px system-ui, sans-serif";
-      const sub = s && s.attitude_note ? s.attitude_note : "Waiting for healthy inertial sensor";
-      ctx.fillText(sub, cx, cy + 16, w - 24);
-      return;
-    }
-
-    const roll = att[0];
-    const pitch = att[1];
-    const yawKnown = isNum(att[2]);
-    const yaw = yawKnown ? att[2] : 0;
-    const motors = s && Array.isArray(s.motors) ? s.motors : [null, null, null, null];
-
-    // M1..M4 exact positions in body frame (+X front, +Y left, +Z up)
-    const armLen = 0.92;
-    const motorDefs = [
-      { idx: 0, label: "M1", pos: [-armLen, -armLen, 0], front: false }, // Rear-Right
-      { idx: 1, label: "M2", pos: [armLen, -armLen, 0], front: true },   // Front-Right
-      { idx: 2, label: "M3", pos: [-armLen, armLen, 0], front: false },  // Rear-Left
-      { idx: 3, label: "M4", pos: [armLen, armLen, 0], front: true },    // Front-Left
-    ];
-
-    const centerW = rotateZYX([0, 0, 0], roll, pitch, yaw);
-    const centerP = project(centerW, cx, cy, scale);
-
-    // Shadow on ground grid directly below center
-    const shadowP = project([0, 0, -1.05], cx, cy, scale);
-    ctx.fillStyle = cGrid;
-    ctx.beginPath();
-    ctx.ellipse(shadowP.x, shadowP.y, 44, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Project motors and sort back-to-front by camera depth
-    const projected = motorDefs.map((m) => {
-      const wp = rotateZYX(m.pos, roll, pitch, yaw);
-      const sp = project(wp, cx, cy, scale);
-      return { def: m, wp, sp, val: motors[m.idx] };
-    });
-    projected.sort((a, b) => b.sp.z - a.sp.z);
-
-    // Draw rear arms and propellers first, then body, then front
-    for (const item of projected) {
-      ctx.strokeStyle = item.def.front ? cFront : cRear;
-      ctx.lineWidth = 6;
-      ctx.lineCap = "round";
+    const pose = known ? [att[0], att[1], isNum(att[2]) ? att[2] : 0] : [0, 0, 0];
+    const at = (p) => project(rotateZYX(p, pose[0], pose[1], pose[2]), w / 2, h * 0.52, Math.min(w * 0.62, h) * 1.5);
+    const path = (points) => {
       ctx.beginPath();
-      ctx.moveTo(centerP.x, centerP.y);
-      ctx.lineTo(item.sp.x, item.sp.y);
-      ctx.stroke();
-
-      // Propeller disc (3D ring projected in body XY plane)
-      const rProp = 0.42;
-      const val = isNum(item.val) ? Math.max(0, Math.min(1, item.val)) : null;
-      ctx.beginPath();
-      for (let k = 0; k <= 20; k++) {
-        const ang = (k / 20) * Math.PI * 2;
-        const pt = [
-          item.def.pos[0] + Math.cos(ang) * rProp,
-          item.def.pos[1] + Math.sin(ang) * rProp,
-          0.06,
-        ];
-        const pp = project(rotateZYX(pt, roll, pitch, yaw), cx, cy, scale);
-        if (k === 0) ctx.moveTo(pp.x, pp.y);
-        else ctx.lineTo(pp.x, pp.y);
+      for (const p of points) {
+        const q = at(p);
+        ctx.lineTo(q.x, q.y);
       }
-      ctx.closePath();
-      if (val !== null && val > 0.02) {
-        ctx.fillStyle = item.def.front ? "rgba(13, 122, 95, " + (0.14 + val * 0.42).toFixed(2) + ")" : "rgba(23, 92, 211, " + (0.12 + val * 0.42).toFixed(2) + ")";
-        ctx.fill();
-      }
-      ctx.strokeStyle = val === null ? cDanger : item.def.front ? cFront : cAccent;
-      ctx.lineWidth = val !== null && val > 0.02 ? 2.5 : 1.5;
-      ctx.stroke();
-
-      // Motor hub dot & label
-      ctx.fillStyle = cInk;
-      ctx.beginPath();
-      ctx.arc(item.sp.x, item.sp.y, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = "800 12px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillStyle = cInk;
-      const pctText = val !== null ? item.def.label + " " + Math.round(val * 100) + "%" : item.def.label + " ?";
-      const labelYOffset = item.def.front ? -14 : 20;
-      ctx.fillText(pctText, item.sp.x, item.sp.y + labelYOffset);
-    }
-
-    // Center frame polygon
-    const bodyPts = [
-      [0.42, -0.22, 0.05],
-      [0.42, 0.22, 0.05],
-      [-0.42, 0.22, 0.05],
-      [-0.42, -0.22, 0.05],
-    ].map((pt) => project(rotateZYX(pt, roll, pitch, yaw), cx, cy, scale));
-    ctx.beginPath();
-    bodyPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.closePath();
-    ctx.fillStyle = cInk;
-    ctx.fill();
-
-    // Front nose pointer arrow
-    const noseTip = project(rotateZYX([0.85, 0, 0.06], roll, pitch, yaw), cx, cy, scale);
-    const noseL = project(rotateZYX([0.44, 0.18, 0.06], roll, pitch, yaw), cx, cy, scale);
-    const noseR = project(rotateZYX([0.44, -0.18, 0.06], roll, pitch, yaw), cx, cy, scale);
-    ctx.beginPath();
-    ctx.moveTo(noseTip.x, noseTip.y);
-    ctx.lineTo(noseL.x, noseL.y);
-    ctx.lineTo(noseR.x, noseR.y);
-    ctx.closePath();
-    ctx.fillStyle = cFront;
-    ctx.fill();
-
-    const frontTag = project(rotateZYX([1.18, 0, 0.08], roll, pitch, yaw), cx, cy, scale);
-    ctx.fillStyle = cFront;
-    ctx.font = "900 12px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("FRONT", frontTag.x, frontTag.y - 4);
-
-    if (!yawKnown) {
-      ctx.fillStyle = cMuted;
-      ctx.font = "700 12px system-ui, sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText("Yaw unknown (heading fixed)", 10, 18);
-    }
-  }
-
-  function updateFreshness() {
-    const pill = $("stream-pill");
-    const banner = $("stale-banner");
-    const title = $("stale-title");
-    const detail = $("stale-detail");
-    const now = performance.now();
-
-    if (lastMessageAt === 0) {
-      if (streamError) {
-        pill.textContent = "OFFLINE";
-        pill.dataset.fresh = "stale";
-        banner.hidden = false;
-        title.textContent = "DATA IS OLD — STREAM STOPPED";
-        detail.textContent = "Cannot connect to local data stream. Start ./software/drone ui and reload.";
-        appEl.classList.add("is-stale");
-      }
-      return;
-    }
-
-    const ageMs = now - lastMessageAt;
-    if (ageMs > STALE_MS || streamError) {
-      pill.textContent = "OLD DATA";
-      pill.dataset.fresh = "stale";
-      banner.hidden = false;
-      title.textContent = "DATA IS OLD — STREAM STOPPED";
-      detail.textContent =
-        "Stream stopped — last update was " +
-        (ageMs / 1000).toFixed(1) +
-        " s ago. The picture below is old; do not rely on it.";
-      appEl.classList.add("is-stale");
-    } else if (lastState && lastState.stale) {
-      pill.textContent = "OLD DATA";
-      pill.dataset.fresh = "stale";
-      banner.hidden = false;
-      title.textContent = lastState.stale.title || "DATA IS OLD";
-      detail.textContent =
-        (lastState.stale.detail || "") +
-        (lastState.stale.action ? " What to do: " + lastState.stale.action : "");
-      appEl.classList.add("is-stale");
-    } else {
-      pill.textContent = "LIVE";
-      pill.dataset.fresh = "live";
-      banner.hidden = true;
-      appEl.classList.remove("is-stale");
-    }
-  }
-
-  function connect() {
-    const es = new EventSource("/events");
-    es.onmessage = (ev) => {
-      const now = performance.now();
-      lastMessageAt = now;
-      streamError = false;
-      rateWindow.push(now);
-      while (rateWindow.length > 40) rateWindow.shift();
-      try {
-        const parsed = JSON.parse(ev.data);
-        renderState(parsed);
-      } catch (_) {
-        // Ignore malformed frame without crashing the page.
-      }
-      updateFreshness();
     };
-    es.onerror = () => {
-      streamError = true;
-      updateFreshness();
-    };
+    const arm = 0.92;
+    ctx.lineWidth = 3;
+    for (const [x, y] of [[-arm, -arm], [arm, -arm], [-arm, arm], [arm, arm]]) {
+      path([[0, 0, 0], [x, y, 0]]);
+      ctx.stroke();
+      const ring = [];
+      for (let k = 0; k <= 24; k += 1) {
+        const t = (k / 24) * Math.PI * 2;
+        ring.push([x + Math.cos(t) * 0.42, y + Math.sin(t) * 0.42, 0.06]);
+      }
+      path(ring);
+      ctx.stroke();
+    }
+    path([[0.4, -0.24, 0.05], [0.4, 0.24, 0.05], [-0.4, 0.24, 0.05], [-0.4, -0.24, 0.05]]);
+    ctx.fill();
+    if (known) ctx.fillStyle = cs.getPropertyValue("--accent").trim();
+    path([[0.95, 0, 0.06], [0.5, 0.2, 0.06], [0.5, -0.2, 0.06]]);
+    ctx.fill();
   }
 
-  const SETTINGS_MODE = "__SETTINGS_MODE__";
-  const SETTINGS_TOKEN = "__SETTINGS_TOKEN__";
   const GUIDE_QUESTIONS = [
     {
       name: "feel",
@@ -1966,12 +1447,9 @@ body[data-settings="on"] #expert-panel { display: none !important; }
   let settingsBusy = false;
   let guidedValues = {};
   let guideIndex = 0;
+  let view = "guide";
   let autoReadTimer = null;
   let autoReadAttempts = 0;
-
-  function settingsEnabled() {
-    return SETTINGS_MODE === "on" && SETTINGS_TOKEN.length > 0;
-  }
 
   function mk(tag, className, text) {
     const node = document.createElement(tag);
@@ -1984,6 +1462,13 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     if (!settingsEnabled()) return;
     $("settings-card").hidden = false;
     $("settings-read").addEventListener("click", () => readSettings(false));
+    $("settings-read-unsupported").addEventListener("click", () => readSettings(false));
+    $("settings-review-back").addEventListener("click", () => {
+      if (settingsBusy) return;
+      view = "guide";
+      guideIndex = 0;
+      showView();
+    });
     $("settings-back").addEventListener("click", () => {
       if (settingsBusy || guideIndex === 0) return;
       clearLocalSettingsError();
@@ -1998,16 +1483,12 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     $("settings-expert-reset").addEventListener("click", () => {
       if (settingsBusy || !settingsSnapshot || !settingsSnapshot.values_known) return;
       renderExpertSettings(settingsSnapshot);
-      showSettingsStatus("Expert fields reset to the board values.", "info");
+      showSettingsStatus("Fields reset to the board values.", "info");
     });
     const expert = $("settings-expert");
     expert.addEventListener("toggle", () => {
       $("settings-expert-hint").textContent = expert.open ? "Close" : "Open";
     });
-    const footer = document.querySelector(".footer");
-    if (footer) {
-      footer.textContent = "Local dashboard (127.0.0.1) — settings editor changes settings, but cannot arm motors or send live commands. Old and new values are checked before confirming.";
-    }
     readSettings(true);
   }
 
@@ -2188,8 +1669,7 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     const box = $("settings-unsupported");
     box.hidden = false;
     const msg = data.error || data.message || "This board has no settings editor yet. No fields are shown because there is nothing to edit.";
-    $("settings-unsupported-text").textContent = " " + msg;
-    $("settings-read").textContent = "Check the board again";
+    $("settings-unsupported-text").textContent = msg;
   }
 
   function renderSettingsUnknown(data) {
@@ -2279,7 +1759,7 @@ body[data-settings="on"] #expert-panel { display: none !important; }
       : snap.confirmed ? "warn" : "info";
 
     const armEl = $("settings-arming");
-    if (snap.arming) {
+    if (snap.arming && !snap.saved) {
       armEl.hidden = false;
       armEl.textContent = "Board arming status: " + snap.arming;
     } else {
@@ -2308,61 +1788,56 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     }
 
     const hasChanges = Array.isArray(snap.changes) && snap.changes.length > 0;
-    const needsSave = snap.confirmed && !snap.saved;
-    const showReview = hasChanges || needsSave;
-    const reviewWasHidden = $("settings-review").hidden;
-    $("settings-guide").hidden = showReview;
-    $("settings-review").hidden = !showReview;
-    if (showReview) {
-      renderSettingsReview(snap);
-      if (reviewWasHidden && opts.actionType === "write" && snap.ok) {
-        $("settings-review-title").focus();
-      }
-    } else {
-      $("settings-changes").textContent = "";
-    }
-    if (!showReview) renderGuideStep();
+    const moved = opts.actionType === "write" && snap.ok;
+    if (refresh || moved) view = hasChanges || (snap.confirmed && !snap.saved) ? "review" : "guide";
+    showView();
+    if (moved) $("settings-review-title").focus();
   }
 
+  function showView() {
+    const review = view === "review";
+    $("settings-guide").hidden = review;
+    $("settings-review").hidden = !review;
+    if (review) renderSettingsReview(settingsSnapshot);
+    else renderGuideStep();
+  }
+
+  /* Every value is in the list, the changed ones first: a person confirms only what was shown. */
   function renderSettingsReview(snap) {
-    const title = $("settings-review-title");
-    const help = $("settings-review-help");
     const list = $("settings-changes");
     list.textContent = "";
-    const changes = Array.isArray(snap.changes) ? snap.changes : [];
-    for (const c of changes) {
-      const li = mk("li", "change-item");
-      li.appendChild(mk("div", "change-name", c.name));
-      if (c.help) li.appendChild(mk("div", "change-help", c.help));
-      const vals = mk("div", "change-values");
-      vals.appendChild(mk("span", "change-old", "Old: " + c.old));
-      vals.appendChild(document.createTextNode(" → "));
-      vals.appendChild(mk("span", "change-new", "New: " + c.new));
+    const changes = new Map((snap.changes || []).map((c) => [c.name, c]));
+    const all = snap.settings.filter((s) => changes.has(s.name)).concat(snap.settings.filter((s) => !changes.has(s.name)));
+    for (const s of all) {
+      const change = changes.get(s.name);
+      const li = mk("li", "review-item");
+      li.dataset.changed = String(!!change);
+      li.title = s.help || "";
+      const head = mk("div", "review-head");
+      head.appendChild(mk("span", "review-name", s.name));
+      if (change) head.appendChild(mk("span", "review-tag", "Changed"));
+      li.appendChild(head);
+      const vals = mk("div", "review-values");
+      if (change) {
+        vals.appendChild(mk("span", "review-old", "Old: " + change.old));
+        vals.appendChild(mk("span", "review-arrow", "\u2192"));
+        vals.appendChild(mk("span", "review-new", "New: " + change.new));
+      } else {
+        vals.appendChild(mk("span", "review-new", s.value === null ? "Unknown" : s.value));
+      }
+      if (s.unit) vals.appendChild(mk("span", "review-unit", s.unit));
       li.appendChild(vals);
-      if (c.unit) li.appendChild(mk("div", "change-unit", "Unit: " + c.unit));
       list.appendChild(li);
     }
-    const confirmBtn = $("settings-confirm");
-    const saveBtn = $("settings-save");
-    if (snap.confirmed && !snap.saved) {
-      title.textContent = "Save to board memory";
-      help.textContent = changes.length
-        ? "These changes are confirmed. Save them to the board memory so they stay after a restart. The board will restart."
-        : "The board reports these settings as confirmed but not saved yet. Save them to board memory so they stay after a restart. The board will restart.";
-      confirmBtn.hidden = true;
-      confirmBtn.disabled = true;
-      saveBtn.hidden = false;
-      saveBtn.disabled = !snap.can_save || settingsBusy;
-      saveBtn.textContent = "Save to board memory";
-    } else {
-      title.textContent = "Check old and new values";
-      help.textContent = "Check the old and new values below. Nothing is saved to memory until you confirm, then save.";
-      confirmBtn.hidden = false;
-      confirmBtn.disabled = !snap.can_confirm || settingsBusy;
-      confirmBtn.textContent = snap.can_confirm ? "Looks right — confirm changes" : "Confirm changes";
-      saveBtn.hidden = true;
-      saveBtn.disabled = true;
-    }
+    const toSave = snap.confirmed && !snap.saved;
+    $("settings-review-title").textContent = toSave ? "Save to board memory" : "Are all these values right?";
+    $("settings-review-help").textContent = toSave
+      ? "The values are confirmed. The board restarts to save them."
+      : "Nothing is saved until you confirm, then save.";
+    $("settings-confirm").hidden = toSave;
+    $("settings-confirm").disabled = !snap.can_confirm;
+    $("settings-save").hidden = !toSave;
+    $("settings-save").disabled = !snap.can_save;
   }
 
   function renderGuideStep() {
@@ -2378,7 +1853,7 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     fs.appendChild(mk(
       "p",
       "settings-now",
-      "Current board value: " + (current === "" ? "Unknown" : current) + (setting && setting.unit ? " (" + setting.unit + ")" : "")
+      "Now: " + (current === "" ? "Unknown" : current) + (setting && setting.unit ? " (" + setting.unit + ")" : "")
     ));
     if (q.help) fs.appendChild(mk("p", "settings-help", q.help));
     let chosen = guidedValues[q.name];
@@ -2425,8 +1900,8 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     }
     body.appendChild(fs);
     $("settings-back").disabled = guideIndex === 0 || settingsBusy;
-    $("settings-skip").textContent = guideIndex === GUIDE_QUESTIONS.length - 1 ? "Skip and review" : "Skip this question";
-    $("settings-next").textContent = guideIndex === GUIDE_QUESTIONS.length - 1 ? "Review changes" : "Next question";
+    $("settings-skip").textContent = guideIndex === GUIDE_QUESTIONS.length - 1 ? "Skip and review" : "Skip";
+    $("settings-next").textContent = guideIndex === GUIDE_QUESTIONS.length - 1 ? "Review" : "Next";
   }
 
   function nextGuideQuestion() {
@@ -2474,7 +1949,12 @@ body[data-settings="on"] #expert-panel { display: none !important; }
       if (value !== "" && value !== current) changes.push({ name: q.name, value: value });
     }
     if (changes.length === 0) {
-      showSettingsStatus("No changes chosen. Pick a different answer or open the expert list below.", "info");
+      if (settingsSnapshot.can_confirm || settingsSnapshot.can_save) {
+        view = "review";
+        showView();
+      } else {
+        showSettingsStatus("Nothing to change: the board already has these values.", "info");
+      }
       return;
     }
     sendSettings({ action: "write", changes: changes }, { actionType: "write", allowAutoRead: true });
@@ -2598,7 +2078,7 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     if (settingsBusy || !settingsSnapshot || !settingsSnapshot.values_known) return;
     const changes = collectExpertChanges();
     if (changes.length === 0) {
-      showSettingsStatus("No changes in the expert list. Edit a value first.", "info");
+      showSettingsStatus("No value was changed.", "info");
       return;
     }
     sendSettings({ action: "write", changes: changes }, { actionType: "write", allowAutoRead: true });
@@ -2646,11 +2126,25 @@ body[data-settings="on"] #expert-panel { display: none !important; }
     }
   }
 
-  window.addEventListener("resize", () => drawDrone(lastState));
-  setInterval(updateFreshness, 120);
-  drawDrone(null);
-  connect();
-  initSettings();
+  $("theme-btn").addEventListener("click", toggleTheme);
+  $("settings-theme-btn").addEventListener("click", toggleTheme);
+  syncThemeLabel();
+  if (SETTINGS_MODE === "on") {
+    initSettings();
+  } else {
+    $("settings-btn").addEventListener("click", () => {
+      const hint = $("settings-hint");
+      hint.hidden = !hint.hidden;
+      $("settings-btn").setAttribute("aria-expanded", String(!hint.hidden));
+    });
+    $("details").addEventListener("toggle", () => {
+      $("details-hint").textContent = $("details").open ? "Close" : "Open";
+    });
+    window.addEventListener("resize", () => drawDrone(canvasState()));
+    setInterval(updateFreshness, 120);
+    renderNoData(null);
+    connect();
+  }
 })();
 </script>
 </body>

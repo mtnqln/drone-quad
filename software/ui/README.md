@@ -61,9 +61,11 @@ Safety rules in settings mode:
 - The page sends a setting name and value; Rust validates them with `settings`, builds
   the board line itself, and checks every line with `is_allowed_command`. Only `list`,
   `write`, `confirm` and `save` can be sent. Nothing can arm, spin motors, or send `live`.
-- The person sees the old and new values before confirming. The server refuses confirm
-  unless there are real changes, never sends confirm alone, and now requires a fresh read
-  after a timeout or lost answer. Values are never shown as saved until the board
+- The person sees every value in a review list before confirming, and sees the old and
+  new values for changes. The server refuses confirm unless all values are known at the
+  same revision that was reviewed, never sends confirm alone, and requires a fresh read
+  after a timeout or lost answer. An unmodified board whose values are all known can be
+  confirmed after the full review. Values are never shown as saved until the board
   restarts and reports them confirmed and saved.
 - The Crossfire board has no settings editor yet: the page says so instead of showing
   empty fields.
