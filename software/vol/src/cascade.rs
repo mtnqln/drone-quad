@@ -1,4 +1,4 @@
-//! Port of the vol/controleur.py simulation model with default GainsPID.
+//! Angle and rate cascade, first written in Python (removed, see issue 31).
 //! Outputs are virtual thrust fractions. No hardware access.
 
 /// Maximum effective throttle when lifting a low throttle to keep tilt control.

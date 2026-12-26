@@ -21,7 +21,7 @@ impl GyroFilter {
             coeff: self.coeff,
         }
     }
-    // Same Q=2 notch and 90 Hz PT1 as in vol/filtres.py.
+    // Q=2 notch and 90 Hz PT1.
     pub fn new(freq: f32) -> Option<Self> {
         Self::at::<HZ>(freq)
     }

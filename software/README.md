@@ -24,7 +24,7 @@ tests. The radio and AI delays stay common.
 The [Rust simulator](simu/README.md) is the flight reference for both drones
 since [decision 0005](../partage/decisions/0005-reference-rust.md).
 The tests include the [historical replay](simu/tests/rejeu.rs) at 400 Hz.
-Python is still used to check the interfaces, the physics and the old modules.
+Python is still used to check the interfaces, the physics and a few tools.
 
 The small one is planned for indoor use without GPS, with a controller, a gyroscope
 and an accelerometer. No embedded AI in V1. In simulation, the AI proposes

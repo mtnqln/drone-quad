@@ -1,7 +1,7 @@
 # Simulation
 The model simulates both drones with six degrees of freedom.
-The Python replay described below is archived. The [Rust replay](../simu/tests/rejeu.rs) now does the safety checks.
-Only the Rust commands move the model forward.
+The old Python replay described below is removed, Git keeps it (commit a3705de). The [Rust replay](../simu/tests/rejeu.rs) now does the safety checks.
+The Python model stays: it checks the drone parameters of the Rust simulator.
 Run `./software/drone test` from the root.
 
 ## Old replay at 400 Hz, historical results

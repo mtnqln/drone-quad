@@ -59,7 +59,7 @@ jobs:
         run: |
           python3 -B -m unittest discover -s software -t .
           python3 -B -m unittest discover -s software/vol/tools
-          python3 -B -m unittest test_architecture test_mutations test_simulation test_integration_vol_ia
+          python3 -B -m unittest test_architecture test_mutations
   # Its window crates are outside the workspace, so it has its own job. No test opens a window.
   desktop:
     runs-on: ubuntu-latest

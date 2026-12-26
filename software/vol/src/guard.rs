@@ -1,4 +1,4 @@
-//! State machine for the 400 Hz virtual bench. Default profile from vol/securite.py.
+//! State machine for the 400 Hz virtual bench. Default safety profile.
 //! The simulated delays and descent do not define a flight procedure.
 pub const HZ: u32 = 400;
 /// Just inside both 16 g rails (drivers/src/icm42688.rs), in m/s².
@@ -168,7 +168,7 @@ impl Guard {
         if starting && !(level && radio.is_some_and(|r| r.throttle <= LOW_THROTTLE)) {
             return self.keep_gyro(Idle);
         }
-        // 50 ms of identical readings, or 20 steps at 400 Hz as in vol/securite.py.
+        // 50 ms of identical readings, or 20 steps at 400 Hz.
         if self.repeats >= 50_000 {
             return self.keep_gyro(if starting { Idle } else { Stop });
         }
