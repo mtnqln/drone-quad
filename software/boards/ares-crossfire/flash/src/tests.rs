@@ -254,7 +254,7 @@ impl Board {
             }
             Step::Page => {
                 let p = b[1];
-                assert_eq!(b, [0, p, p]);
+                assert_eq!(b, [2, p, p, p, 2 ^ p]);
                 assert!(p < 128);
                 if self.refuse {
                     self.out[0] = 0x1f;
@@ -559,4 +559,41 @@ fn the_operator_sees_the_exact_image_and_pages_before_the_first_erase() {
         })
         .is_err());
     assert!(shown && b.erased.is_empty());
+}
+
+/// Damage outside the image, for example in the settings of the original, does not stay.
+#[test]
+fn a_second_write_also_repairs_the_pages_of_the_original() {
+    let f = Files::new();
+    let mut b = Board::new();
+    b.corrupt = true;
+    assert!(run(&f, &mut b, false).is_err());
+    b.restart();
+    run(&f, &mut b, false).unwrap();
+    assert_eq!(b.flash[2048..], binary(131072, b"stock")[2048..]);
+}
+
+/// The original firmware can save a setting after the backup. The way out must be in the message.
+#[test]
+fn a_changed_setting_asks_for_a_new_backup_and_a_lost_recovery_file_does_not() {
+    let f = Files::new();
+    let mut b = Board::new();
+    b.flash[127 * 1024 + 3] ^= 1;
+    let e = run(&f, &mut b, false).unwrap_err().to_string();
+    assert!(
+        e.contains("1 bytes differ, the first in page 127") && e.contains("save PORT second"),
+        "{e}"
+    );
+    let mut half = Board::new();
+    half.flash[..1024].fill(255);
+    let mut ours = Board::new();
+    ours.flash[100..100 + SAFE.len()].copy_from_slice(SAFE);
+    for mut b in [half, ours] {
+        let e = run(&f, &mut b, true).unwrap_err().to_string();
+        assert!(
+            e.contains("no recovery file") && !e.contains("second"),
+            "{e}"
+        );
+        assert!(b.erased.is_empty());
+    }
 }

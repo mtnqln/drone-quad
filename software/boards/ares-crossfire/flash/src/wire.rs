@@ -120,12 +120,25 @@ fn send(cable: &mut dyn Cable, data: &[u8], step: &'static str) -> Result<(), Er
     rom::ack(cable, step)
 }
 
-// AN3155 sections 3.6 and 3.7. The erase count is always zero (one page).
+// AN3155 sections 3.6 and 3.7. FF 00 after the erase command erases the whole flash, and FF is what a
+// spike on the wire looks like. So the count is never 0: it is 2, for three pages, and names the same page
+// three times. Two times would let a doubled count erase page 1.
+fn erase(cable: &mut dyn Cable, page: usize) -> Result<(), Error> {
+    let page = page as u8;
+    send(cable, &[0x43, 0xbc], "ask to erase a page")?;
+    let done = send(cable, &[2, page, page, page, 2 ^ page], "erase one page");
+    if done == Err(Error::Silent) {
+        // A lost byte: the board waits for more pages, and the 7F of the next start could complete the list.
+        // One number over 127 in it, and the sum is wrong whatever the number of 7F.
+        cable.transmit(&[!page])?;
+    }
+    done
+}
+
 pub fn program(cable: &mut dyn Cable, target: &[u8], pages: &[usize]) -> Result<(), Error> {
     for &page in pages {
         assert!(page < SIZE / PAGE);
-        send(cable, &[0x43, 0xbc], "ask to erase a page")?;
-        send(cable, &[0, page as u8, page as u8], "erase one page")?;
+        erase(cable, page)?;
         let first = page * (PAGE / BLOCK);
         for block in first..first + PAGE / BLOCK {
             if rom::read(cable, Place::Flash(block as u16))? != [255; BLOCK] {

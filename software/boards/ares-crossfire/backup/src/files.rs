@@ -6,6 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Our images carry this text, see `boards/ares-crossfire/src/report.rs`.
+pub const OURS: &[u8] = b"DRONEQUAD:";
+
 fn file(folder: &Path, name: &str, end: &str) -> Result<PathBuf, Error> {
     let good = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || name.len() > 60 || !name.chars().all(good) {
@@ -53,6 +56,19 @@ pub struct Saved {
     pub sha256: String,
 }
 
+/// In a git worktree `.git` is a file, and `git worktree remove` deletes ignored files without a question.
+pub fn lasting(folder: &Path) -> Result<(), Error> {
+    let git = folder.ancestors().map(|p| p.join(".git"));
+    if git
+        .into_iter()
+        .find(|p| p.exists())
+        .is_some_and(|p| p.is_file())
+    {
+        return stop("This is a temporary copy of the project, and a backup here could be deleted with it. Run this in the main project folder.");
+    }
+    Ok(())
+}
+
 pub fn save(
     link: &mut dyn Link,
     folder: &Path,
@@ -67,6 +83,9 @@ pub fn save(
     let (chip, data) = rom::copy(link, progress)?;
     if !rom::looks_like_firmware(&data) {
         return stop("The flash is empty or holds no firmware. Nothing is saved.");
+    }
+    if name == "original" && data.windows(OURS.len()).any(|w| w == OURS) {
+        return stop("The board holds our own program, not the original. Nothing is saved. Find your first backup, or give another name.");
     }
     let sha256 = sha256::hex(&data);
     write_new(&path, &data)?;

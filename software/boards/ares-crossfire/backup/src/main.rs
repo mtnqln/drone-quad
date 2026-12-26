@@ -51,6 +51,7 @@ fn run(args: &[&str]) -> Result<bool, Error> {
             println!("Chip revision: not readable here, look at the letter printed on the chip.");
         }
         ["save", port, rest @ ..] if rest.len() < 2 => {
+            files::lasting(folder)?;
             let mut link = SerialPort::open(port, Mode::Rom)?;
             let name = rest.first().unwrap_or(&"original");
             let saved = files::save(&mut link, folder, name, &mut progress)?;
@@ -76,6 +77,7 @@ fn run(args: &[&str]) -> Result<bool, Error> {
             }
         }
         ["settings", port, rest @ ..] if rest.len() < 2 => {
+            files::lasting(folder)?;
             let mut link = SerialPort::open(port, Mode::Msp)?;
             // Time for the board to start, as in the exchange that worked with this board.
             thread::sleep(Duration::from_secs(2));

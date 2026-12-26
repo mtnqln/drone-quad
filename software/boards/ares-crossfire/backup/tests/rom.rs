@@ -237,3 +237,40 @@ fn a_bootloader_without_read_is_refused() {
         .to_string()
         .contains("four read commands"));
 }
+
+/// Our own image talks all the time in normal mode, and its text can even contain the ACK byte.
+#[test]
+fn a_board_that_talks_in_normal_mode_is_explained() {
+    for text in [&b"\0\0\0arm=ready"[..], b"xyz", b"yz"] {
+        let mut board = RomBoard::new(0x410, 128);
+        board.normal_mode = true;
+        board.talk = text.to_vec();
+        refused(board, "talks", "BOOT step");
+    }
+}
+
+/// After our image is on the board, a new `save` must not make a false original.
+#[test]
+fn our_own_image_is_never_saved_as_the_original() {
+    let mut board = RomBoard::new(0x410, 128);
+    board.flash[5000..5010].copy_from_slice(b"DRONEQUAD:");
+    let folder = folder("ours");
+    let error = save(&mut board, &folder).unwrap_err().to_string();
+    assert!(error.contains("our own program"), "{error}");
+    assert_eq!(count(&folder), 0);
+    assert!(files::save(&mut board, &folder, "ours", &mut |_| {}).is_ok());
+}
+
+/// A git worktree is deleted with its ignored files, without a question.
+#[test]
+fn nothing_is_saved_in_a_temporary_copy_of_the_project() {
+    let root = folder("worktree");
+    let saved = root.join("software/saved");
+    fs::create_dir_all(&saved).unwrap();
+    fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
+    let error = files::lasting(&saved).unwrap_err().to_string();
+    assert!(error.contains("temporary copy"), "{error}");
+    fs::remove_file(root.join(".git")).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    assert!(files::lasting(&saved).is_ok());
+}

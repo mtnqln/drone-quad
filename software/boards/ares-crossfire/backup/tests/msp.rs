@@ -117,3 +117,15 @@ fn the_program_explains_bad_calls() {
     let (code, text) = run(&["identify", "/no/port"]);
     assert!(code == Some(2) && text.contains("was not found"), "{text}");
 }
+
+/// Two programs on one port mix their messages: the length `FF 00` of a reading after the erase command
+/// of the flash tool is the erase of everything.
+#[test]
+fn two_programs_never_share_the_port() {
+    let board = Board::new("ok");
+    let first = SerialPort::open(&board.1, Mode::Msp).unwrap();
+    let error = SerialPort::open(&board.1, Mode::Msp).err().unwrap();
+    assert!(error.to_string().contains("Another program"), "{error}");
+    drop(first);
+    assert!(SerialPort::open(&board.1, Mode::Msp).is_ok());
+}
