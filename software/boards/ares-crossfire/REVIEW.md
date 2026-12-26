@@ -42,3 +42,31 @@ which has its fast part there. In `tests/ground.rs`, the spurious event at 499 �
 
 **Limit.** Interrupts blocked for more than 1.1 ms can stop a flight, without a reset: the acceleration passes the 2.5 ms of the kernel before the
 bus can read it again. The shortest delay found is 1,135 µs. The 1.6 ms given before came from a test with a fast part of 0 µs, all in one flight.
+
+## Third review (issue 261)
+
+On the faster program of issue 252. Tests are in [`tests/attack3.rs`](tests/attack3.rs) unless another file is named.
+
+| Finding | Decision | Test |
+|---|---|---|
+| 1. The chain started its ticks 161 to 241 µs before the timer: `Board::new` read the clock, then the chip copied the board. From 220 µs no acceleration is ever read, so no arming and a watchdog reset in a loop. Just below, the margin of a flight is nearly gone | Fixed: `Board::begin` reads the clock after the copies, about 1 µs before the timer | `a_slow_start_does_not_move_the_ticks` |
+| 2. With a fast watchdog clock, a silent crystal reset the board before its message. The motors were low. Found by the virtual board (issue 256) | Fixed: a shorter wait | `tests/board.rs` |
+| 3. The README gave 0 ms for a dead timer or a dead DMA interrupt. True only when both are blocked | README fixed, the limits hold | `each_dead_part_stops_the_motors_in_time` |
+
+The 161 to 241 µs are counted on the linked image with `software/m3`, low to high. *Not verified* on the chip.
+
+**What held**
+
+- **Every order** of the main loop, its interrupts and the sleep, with the real `Board`, `Slow` and `Pace`: 12 ticks without a fault,
+  8 ticks with one lost, stuck or refused reading or a failed repair, 5 with two, 4 with three. Also a switch-off, a frozen gyro, and a main program that
+  stops at each step for 0 to 8 ticks. 10.0 million different states. No lost wake-up, no job lost, doubled or old, no pulse after
+  a stop, no feed for a dead main program, no loop without sleep. A full queue always stops the motors.
+  The same search finds a sleep without the mask and a job that stays in its slot.
+- **Limit of this search:** the loop is a copy of `main.rs`. A test fails when `main.rs` changes. The bus is a model of `bus.rs`.
+- **USB:** every order of 10 events. A byte only after one light job, and never two refusals in a row.
+- **Integers:** `divide` equals the plain formula on more than 500,000 cases made of extreme digits and remainders. Its correction takes at most two steps: proof
+  and test in `observer.rs`. `q` is equal on all 255,999,999 inputs.
+- **Linked image:** every critical section saves and restores the mask, with ISB. WFI is under the same mask as its look. The reads after
+  a clock enable and after the clear of TIM3 are there. `halt` drives the pads low before all else. The fast part can reach `halt` through
+  an index check, but no text formatting before the pads are low.
+- **Stack:** 5,184 bytes for the main program and 1,400 for all nested interrupts and `halt`, from the frames of the image. 19,264 are free.

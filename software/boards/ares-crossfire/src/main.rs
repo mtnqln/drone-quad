@@ -125,9 +125,13 @@ mod app {
         #[cfg(feature = "motors")]
         hw::motors::init();
         while serial::receive().is_some() {}
-        let (board, slow) = Board::new(hw::micros()).ok_or(Cause::Software)?;
+        let (new, slow) = Board::new(hw::micros()).ok_or(Cause::Software)?;
         // SAFETY: the interrupts that use it are still off.
-        unsafe { core::ptr::addr_of_mut!(BOARD).write(Some((board, Meter::default()))) };
+        unsafe {
+            core::ptr::addr_of_mut!(BOARD).write(Some((new, Meter::default())));
+            // After the copies, just before the timer.
+            board(|b, _| b.begin(hw::micros()));
+        }
         hw::start_chain();
         Ok((slow, report))
     }
