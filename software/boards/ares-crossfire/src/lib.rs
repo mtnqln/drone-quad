@@ -157,6 +157,8 @@ pub const I2C2_TRISE_400KHZ: u32 = 11;
 /// - Run: 5.6 ms at 60 kHz, 8.4 ms at 40 kHz, 11.2 ms at 30 kHz. The kernel stops first, after 3 ms.
 pub const IWDG_BOOT_PR: u32 = 3;
 pub const IWDG_BOOT_RLR: u32 = 1000;
+/// Looks at the crystal before it counts as silent: 0.13 to 0.25 s, before the watchdog.
+pub const HSE_WAIT: u32 = 200_000;
 pub const IWDG_RUN_PR: u32 = 0;
 pub const IWDG_RUN_RLR: u32 = 83;
 

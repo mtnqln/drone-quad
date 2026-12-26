@@ -8,7 +8,7 @@ use board_f103::{
     pins::{pad_mask, pad_setup, Pin, Port, LED},
     prio,
     report::{Cause, Stop},
-    select_hse, HseClock, FLASH_ACR, HSI_HZ, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR,
+    select_hse, HseClock, FLASH_ACR, HSE_WAIT, HSI_HZ, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR,
     IWDG_RUN_RLR, SYSCLK_HZ, TIM3_ARR, TIM_US_PSC,
 };
 use core::cell::Cell;
@@ -303,7 +303,7 @@ fn detect_hse() -> Result<HseClock, Stop> {
 
     // 2. Start HSE crystal and switch SYSCLK directly to HSE (PLL still OFF).
     RCC.modify(0x00, 0, 1 << 16); // HSEON
-    RCC.wait(0x00, 1 << 17, 1 << 17, 500_000)
+    RCC.wait(0x00, 1 << 17, 1 << 17, HSE_WAIT)
         .map_err(|_| Cause::CrystalSilent)?;
     RCC.modify(0x04, 3, 1); // SW = HSE
     RCC.wait(0x04, 0xc, 0x4, 100_000)?;

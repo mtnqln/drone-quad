@@ -2,10 +2,11 @@ use board_f103::{
     boot::{Boot, Rest, REST_READS},
     combine_timer,
     pins::{self, Pin, Port},
-    read_us, select_hse, HseClock, Ring, RxByte, APB1_HZ, APB2_HZ, FLASH_ACR, I2C2_CCR_400KHZ,
-    I2C2_FREQ_MHZ, I2C2_TRISE_400KHZ, IWDG_RUN_PR, IWDG_RUN_RLR, LOOP_HZ, MOTOR_TIMING,
-    MOTOR_TIM_CLOCK_HZ, MOTOR_TIM_PSC, PERIOD_US, SYSCLK_HZ, TIM3_ARR, TIM_APB1_HZ, TIM_APB2_HZ,
-    TIM_US_PSC, USART2_SBUS_BRR, USART2_SBUS_CR1, USART2_SBUS_CR2,
+    read_us, select_hse, HseClock, Ring, RxByte, APB1_HZ, APB2_HZ, FLASH_ACR, HSE_WAIT,
+    I2C2_CCR_400KHZ, I2C2_FREQ_MHZ, I2C2_TRISE_400KHZ, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR,
+    IWDG_RUN_RLR, LOOP_HZ, MOTOR_TIMING, MOTOR_TIM_CLOCK_HZ, MOTOR_TIM_PSC, PERIOD_US, SYSCLK_HZ,
+    TIM3_ARR, TIM_APB1_HZ, TIM_APB2_HZ, TIM_US_PSC, USART2_SBUS_BRR, USART2_SBUS_CR1,
+    USART2_SBUS_CR2,
 };
 use drivers::{
     mpu6xxx::{BusError, I2cBus},
@@ -46,6 +47,10 @@ fn clock_and_peripheral_register_math() {
         [60, 40, 30].map(|khz| ticks * 1000 / khz),
         [5600, 8400, 11200]
     );
+
+    // A silent crystal is reported before the watchdog acts. One look takes 5 to 10 cycles at 8 MHz.
+    let boot_us = (u64::from(IWDG_BOOT_RLR) + 1) * (4 << IWDG_BOOT_PR) * 1000 / 60;
+    assert!(u64::from(HSE_WAIT) * 10 / 8 < boot_us / 2);
 
     assert_eq!(combine_timer(0, 0xffff, false), 0x0000_ffff);
     assert_eq!(combine_timer(0, 5, true), 0x0001_0005);
