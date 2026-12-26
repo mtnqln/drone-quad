@@ -1,0 +1,21 @@
+[package]
+name = "desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Read-only desktop window for the flight screen of the `ui` crate."
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+simu = { path = "../simu" }
+ui = { path = "../ui" }
+
+[dev-dependencies]
+drivers = { path = "../drivers" }
+
+# A source that panics must become "No data", so never use panic = "abort" here.
+[profile.release]
+opt-level = 2
+lto = true
+codegen-units = 1
+strip = true

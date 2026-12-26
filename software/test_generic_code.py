@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-GENERIC_CRATES = ("vol", "fixed", "drivers", "settings", "simu", "setup")
+GENERIC_CRATES = ("vol", "fixed", "drivers", "settings", "simu", "setup", "desktop")
 BOARD_PATTERN = re.compile(
     r"\b(?:geprc(?:f405)?|f405|f103|stm32[a-z0-9]*|ares|crossfire|cleanflight)\b|boards/",
     re.IGNORECASE,

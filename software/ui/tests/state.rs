@@ -452,3 +452,58 @@ fn ui_sources_contain_no_board_names() {
         }
     }
 }
+
+#[test]
+fn the_page_uses_the_shared_age_limit() {
+    let line = format!("const STALE_MS = {};", ui::state::STALE_MS);
+    assert!(ui::server::page_html().contains(&line), "{line}");
+}
+
+#[test]
+fn a_silent_source_keeps_only_the_motors_alarm() {
+    let mut state = State::unknown("Board", false);
+    state.arming = Some(ArmingState::Disarmed);
+    state.mode = Some(FlightMode::Idle);
+    state.arming_reasons = Some(ReasonSet::EMPTY);
+    state.imu_ok = Some(true);
+    state.battery_v = Some(11.1);
+    state.radio = Some(RadioLink {
+        ok: Some(true),
+        ..RadioLink::default()
+    });
+    assert_eq!(state.screen().word, "Ready to fly");
+
+    let silent = state.silent();
+    let screen = silent.screen();
+    assert_eq!((screen.level, &*screen.word), ("unknown", "No data"));
+    assert!(screen.no_data && !screen.alarm && !screen.action.is_empty());
+    assert_eq!(silent.battery_v, None);
+    assert_eq!(silent.arming, None);
+    assert_eq!(silent.source_name, "Board");
+
+    // The motors alarm stays, also behind another alarm. The others go.
+    for code in ["other", "motors-image"] {
+        state.source_alarms.push(Alarm {
+            level: AlarmLevel::Danger,
+            code,
+            what: Cow::Borrowed(code),
+            action: Cow::Borrowed("Remove the propellers."),
+        });
+    }
+    let silent = state.silent();
+    let screen = silent.screen();
+    assert_eq!((screen.level, &*screen.word), ("stop", "motors-image"));
+    assert_eq!(screen.action, "Remove the propellers.");
+    assert!(screen.no_data && screen.alarm);
+    assert_eq!(silent.alarms().len(), 1);
+    assert_eq!(silent.silent(), silent);
+
+    // The words of the source about its silence stay.
+    state.source_alarms.clear();
+    state.stale = Some(Stale {
+        title: Cow::Borrowed("Unplugged"),
+        detail: Cow::Borrowed("The port is gone."),
+        action: Cow::Borrowed("Plug the cable in."),
+    });
+    assert_eq!(state.silent().screen().action, "Plug the cable in.");
+}

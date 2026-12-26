@@ -4,8 +4,9 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|backtest|test|firmware|crossfire|setup|ui] [grand-drone|petit-drone]"
+    echo "Usage : ./software/drone [demo|backtest|test|firmware|crossfire|setup|ui|desktop] [grand-drone|petit-drone]"
     echo "  ui         open the read-only local flight dashboard in a browser (demo without hardware)"
+    echo "  desktop    the same dashboard in a window of its own. The first start downloads crates into the project"
     echo "  setup      set up a board step by step: --sim without hardware, --port /dev/ttyACM0 with a board"
     echo "  firmware   run PC tests and build the images: F405 for one drone or both, and Crossfire"
     echo "  crossfire  build the Crossfire image without motors, check it, say GOOD or DO NOT FLASH. Opens no port"
@@ -20,6 +21,11 @@ fi
 if [ "${1-}" = ui ]; then
     shift
     exec cargo run --quiet --offline --locked -p ui -- "$@"
+fi
+# Not in the workspace: only this command needs the window crates.
+if [ "${1-}" = desktop ]; then
+    shift
+    exec cargo run --quiet --release --locked --manifest-path desktop/Cargo.toml -- "$@"
 fi
 # The only image that may be written on the Crossfire board. Never opens a port, never takes an image from outside.
 if [ "${1-}" = crossfire ]; then
