@@ -15,7 +15,7 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **codex** | Rust and Python code, tests, reorganisation | follows a precise brief well, writes in a single worktree |
 | **agy, Gemini Helium** | default for Gemini: translations, documents, simple research, price checks | about half the price of Neon |
 | **agy, Gemini Neon** | harder work: Chrome, comparing sources, PR review | same quota as Helium. The browser uses up the 5 h quota fast |
-| **agy, Orchestrator (Neon)** | big tasks: plans, then does the work itself. `--model gemini-pro-orchestrator-neon` | asked by the owner on 2026-12-25. Quality and quota cost not measured yet: note them after the first use |
+| **agy, Orchestrator (Neon)** | big tasks: plans, then does the work itself. `--model gemini-pro-orchestrator-neon` | three big tasks done well on 2026-12-26. About three of them use up the 5 h quota. Check what its results are compared with |
 | **agy, Claude models** | important reviews | separate quota from Gemini: `--model claude-opus-5-5-high`. One full audit took 40 % of the 5 h and 20 % of the week |
 | **Claude Code** | orchestration, CAD, final review | the orchestrator also uses this quota |
 | **DeepSeek V4.1 Flash** (`opencode`) | whole issues: tests, tools, guides, code outside the flight path | free for now: **always keep it busy**, 3 or 4 tasks at the same time. Its work is always checked |
