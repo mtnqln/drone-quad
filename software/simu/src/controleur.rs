@@ -52,6 +52,10 @@ pub trait Controleur {
     /// Called before `pas` with the simulated battery terminal voltage in V, if simulated.
     fn tension(&mut self, _v: Option<f64>) {}
     fn pas(&mut self, m: &Mesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie;
+    /// Why the crash monitor cut the motors.
+    fn cut_reason(&self) -> Option<controle::safety::CutReason> {
+        None
+    }
 }
 
 /// Open-loop test flights: always the same commands.
@@ -124,6 +128,9 @@ impl<const F: u32> Noyau<F> {
 }
 
 impl<const F: u32> Controleur for Noyau<F> {
+    fn cut_reason(&self) -> Option<controle::safety::CutReason> {
+        self.vol.cut_reason()
+    }
     fn tension(&mut self, v: Option<f64>) {
         self.tension_v = v.map(|x| x as f32);
     }

@@ -22,6 +22,13 @@ const ACCEL_US: u64 = 2 * PERIOD_US;
 const JOBS: usize = 6;
 /// 5 % of 2000, as in the kernel.
 const LOW_THROTTLE: u16 = 100;
+/// Throttle after a radio loss, in 1/2000. It must stay below the hover throttle, or the drone climbs
+/// for 10 s. The thrust was never measured: 0.12 lands with 250 to 900 g per motor at 560 g.
+const DESCENT: u16 = 240;
+/// Highest raw gyro count that the kernel can hold, 32 rad/s. The sensor goes to 34.9.
+const GYRO_MAX: i16 = 30_069;
+/// In flight a knock may stay above for less than 50 ms, as for the acceleration in the kernel.
+const OVER_TICKS: u32 = 50_000 / PERIOD_US as u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Read {
@@ -112,6 +119,8 @@ pub struct Board {
     /// Last good raw readings. `time_us` is the date of the tick, `CLOCK_LAG_US` early.
     sample: Sample,
     accel_us: u64,
+    /// Gyro readings in a row above `GYRO_MAX`.
+    over: u32,
     /// The reading on the bus, and the date of the tick in which it started.
     pending: Option<(Read, u64)>,
     /// The fast part of this tick did not run yet. True while a gyro reading is on the bus.
@@ -130,6 +139,7 @@ impl Board {
     pub fn new(now_us: u64) -> Option<(Self, Slow)> {
         let (fast, slow) = Kernel::split(&Settings {
             hz: LOOP_HZ,
+            descent: DESCENT,
             ..Settings::default()
         });
         let now_us = now_us.saturating_sub(CLOCK_LAG_US);
@@ -149,6 +159,7 @@ impl Board {
                 battery_mv: None, // The pin is not verified.
             },
             accel_us: 0,
+            over: 0,
             pending: None,
             due: false,
             armed_at: 0,
@@ -259,6 +270,7 @@ impl Board {
                 self.sample.gyro = self.rotate(gyro([a, b, c, d, e, f]));
                 self.sample.gyro_valid = true;
                 self.sample.imu_us = date.saturating_sub(GYRO_ODR_US);
+                self.limit_gyro();
                 self.fly(io);
             }
             (Some((Read::Accel, date)), Some(bytes)) => match accel(bytes) {
@@ -281,6 +293,20 @@ impl Board {
 
     pub fn has_job(&self) -> bool {
         self.jobs.jobs[self.jobs.first].is_some()
+    }
+
+    /// A short knock over the range of the kernel must not stop the motors in the air: it reads as
+    /// the highest rate. On the ground or for longer the kernel gets the real value and stops.
+    fn limit_gyro(&mut self) {
+        let over = |x: &i16| x.unsigned_abs() > GYRO_MAX as u16;
+        if !self.sample.gyro.iter().any(over) {
+            self.over = 0;
+            return;
+        }
+        self.over = self.over.saturating_add(1);
+        if self.over < OVER_TICKS && self.fast.flying() {
+            self.sample.gyro = self.sample.gyro.map(|x| x.clamp(-GYRO_MAX, GYRO_MAX));
+        }
     }
 
     /// Next job for the slow part.

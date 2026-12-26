@@ -1,5 +1,7 @@
 # Software status
 
+**Crossfire defect hunt (issue 257)** — 13,008 random flights of the real board code, [11,008 compared with f32](boards/ares-crossfire/tests/hunt.rs), drone values assumed. Two defects fixed: one gyro reading over 32 rad/s stopped the motors in flight, and the descent throttle could climb away after a radio loss. Next, a human measures the thrust and accepts the 50 ms gyro tolerance.
+
 **Crossfire tools attacked before the first use (issue 253)** — A fake bootloader that takes one byte at a time found two ways to erase too much: a spike after the erase command erased everything, and a lost byte let the next start erase the settings page. Both are fixed in [`flash`](boards/ares-crossfire/flash/README.md), with a lock on the port, clearer messages and guides that work in a new terminal. The saved file was never at risk in these cases. Hardware *not verified*.
 **Crossfire speed (issue 252)** — The program with motors needs 35 % of the loop on average instead of 85, and 69 % at worst in the flight replays instead of 174 ([numbers](boards/ares-crossfire/SPEED.md)). Counted on the PC, same motor values. Next, compare with the durations that the real board sends.
 
