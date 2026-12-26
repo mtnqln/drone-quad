@@ -106,9 +106,22 @@ impl<const F: u32> Noyau<F> {
         n.vol.set_battery(limits)?;
         Some(n)
     }
+    pub fn battery_limits(mut self, limits: BatteryLimits) -> Option<Self> {
+        self.vol.set_battery(limits)?;
+        Some(self)
+    }
     pub fn with_gains(mut self, gains: controle::Gains) -> Option<Self> {
         self.vol.set_gains(gains)?;
         Some(self)
+    }
+    /// Gains after the takeoff check, see `Vol::set_flight_gains`.
+    pub fn with_flight_gains(mut self, gains: controle::Gains) -> Option<Self> {
+        self.vol.set_flight_gains(gains)?;
+        Some(self)
+    }
+    /// Gains in use now.
+    pub fn gains(&self) -> controle::Gains {
+        self.vol.gains()
     }
     pub fn battery(&self) -> BatteryStatus {
         self.vol.battery()

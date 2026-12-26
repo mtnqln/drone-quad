@@ -187,6 +187,12 @@ impl Safety {
         self.reason
     }
 
+    /// The takeoff check has ended with a healthy flight.
+    #[inline(always)]
+    pub(crate) fn confirmed(&self) -> bool {
+        self.takeoff_confirmed
+    }
+
     #[cold]
     #[inline(never)]
     pub(crate) fn on_arm(&mut self, accel: [f32; 3], imu_valid: bool) {

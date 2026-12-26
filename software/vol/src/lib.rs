@@ -21,6 +21,7 @@ pub mod notch;
 mod observer;
 pub mod rate;
 pub mod safety;
+mod stage;
 
 pub use cascade::Gains;
 use notch::RpmNotch;

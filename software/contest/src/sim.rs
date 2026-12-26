@@ -3,6 +3,7 @@
 use crate::{
     classic::{ClassicLaw, ClassicParams},
     fleets::{FlightSpec, Group, KnockSpec, LateReadSpec, StepEdge},
+    hard::{warm_up, Later, Setup},
     indi::{DronePrior, IndiAdaptLaw, IndiLaw, IndiParams},
     present::{predictor_gains, present, CascadeGains, TunedCascadeLaw},
     shell::{ControlLaw, Shell},
@@ -44,6 +45,8 @@ pub enum ControllerKind {
     Classic(ClassicParams),
     Indi(IndiParams),
     IndiAdapt(IndiParams),
+    /// The real kernel of `software/vol`, with its two stages of gains.
+    Kernel(Setup),
 }
 
 impl ControllerKind {
@@ -55,6 +58,47 @@ impl ControllerKind {
             ControllerKind::Classic(_) => "Classic",
             ControllerKind::Indi(_) => "Indi",
             ControllerKind::IndiAdapt(_) => "IndiAdapt",
+            ControllerKind::Kernel(_) => "Kernel",
+        }
+    }
+}
+
+/// Any controller behind one type.
+pub struct Any(Box<dyn Controleur>);
+
+impl Controleur for Any {
+    fn tension(&mut self, v: Option<f64>) {
+        self.0.tension(v);
+    }
+    fn cut_reason(&self) -> Option<controle::safety::CutReason> {
+        self.0.cut_reason()
+    }
+    fn pas(&mut self, m: &SimMesures, r: Option<Consigne>, a: Option<Consigne>) -> Sortie {
+        self.0.pas(m, r, a)
+    }
+}
+
+impl ControllerKind {
+    /// The controller for the hard flights: the kernel or the classic one.
+    pub fn controller<const F: u32>(&self, drone: &ParamsDrone, angles: [f64; 3]) -> Any {
+        fn shell<const F: u32, C: ControlLaw + 'static>(
+            drone: &ParamsDrone,
+            angles: [f64; 3],
+            law: C,
+        ) -> Any {
+            let shell = Shell::<F, C>::initialiser(make_profil::<F>(drone, angles), law)
+                .expect("valid profile")
+                .with_soft_descent();
+            Any(Box::new(ShellCtrl {
+                shell,
+                tension_v: None,
+            }))
+        }
+        match self {
+            Self::Kernel(s) => Any(Box::new(s.kernel::<F>(drone, angles))),
+            Self::Classic(p) => shell::<F, _>(drone, angles, ClassicLaw::new(*p)),
+            Self::PresentTuned(g) => shell::<F, _>(drone, angles, TunedCascadeLaw::new(*g)),
+            _ => shell::<F, _>(drone, angles, present()),
         }
     }
 }
@@ -634,6 +678,32 @@ fn run_knock_loop(
     }
 }
 
+/// Flies one spec, after a calm flight if it is `warm`. Gives the controller back.
+fn fly<const F: u32, C: Controleur>(spec: &FlightSpec, ctrl: C) -> (FlightResult, C) {
+    let mut spec = *spec;
+    let ctrl = if spec.warm {
+        warm_up(&mut spec.essai, &mut spec.pilote, F, ctrl)
+    } else {
+        Later(ctrl, 0)
+    };
+    let mut wrapped = LateWrapper::new(ctrl, spec.late);
+    let mut acc = MetricsAcc::new(&spec, F);
+    acc.impacted = spec.essai.depart.au_sol;
+    acc.crashed = acc.impacted;
+
+    if let Some(knock) = spec.knock {
+        run_knock_loop(&spec, F, knock, &mut wrapped, &mut acc);
+    } else {
+        let res = simuler(&spec.essai, F, &mut wrapped, &spec.pilote, None, |tour| {
+            acc.observe(tour.t_us, tour.avant, tour.apres, tour.radio, tour.sortie);
+        });
+        if res.is_err() {
+            acc.crashed = true;
+        }
+    }
+    (acc.finish(), wrapped.inner.0)
+}
+
 fn run_with_law<const F: u32, C: ControlLaw>(
     spec: &FlightSpec,
     law: C,
@@ -645,23 +715,8 @@ fn run_with_law<const F: u32, C: ControlLaw>(
             ..FlightResult::default()
         };
     };
-    let mut wrapped = LateWrapper::new(shell_ctrl, spec.late);
-    let mut acc = MetricsAcc::new(spec, F);
-
-    if let Some(knock) = spec.knock {
-        run_knock_loop(spec, F, knock, &mut wrapped, &mut acc);
-    } else {
-        let res = simuler(&spec.essai, F, &mut wrapped, &spec.pilote, None, |tour| {
-            acc.observe(tour.t_us, tour.avant, tour.apres, tour.radio, tour.sortie);
-        });
-        if res.is_err() {
-            acc.crashed = true;
-        }
-    }
-
-    let (fell_back, adapt_updates, g_hat_ratio, tau_hat_s) =
-        extract_adapt(wrapped.inner.shell.law());
-    let mut out = acc.finish();
+    let (mut out, ctrl) = fly::<F, _>(spec, shell_ctrl);
+    let (fell_back, adapt_updates, g_hat_ratio, tau_hat_s) = extract_adapt(ctrl.shell.law());
     out.fell_back = fell_back;
     out.adapt_updates = adapt_updates;
     out.g_hat_ratio = g_hat_ratio;
@@ -669,9 +724,19 @@ fn run_with_law<const F: u32, C: ControlLaw>(
     out
 }
 
+fn run_kernel<const F: u32>(spec: &FlightSpec, setup: &Setup) -> FlightResult {
+    let e = &spec.essai;
+    let mut kernel = setup.kernel::<F>(e.drone, e.depart.angles());
+    if let Some(limits) = spec.battery_limits {
+        kernel = kernel.battery_limits(limits).expect("valid limits");
+    }
+    fly::<F, _>(spec, kernel).0
+}
+
 fn dispatch_law<const F: u32>(spec: &FlightSpec, kind: ControllerKind) -> FlightResult {
     let none = |_: &TunedCascadeLaw| (false, 0, 1.0, 0.0);
     match kind {
+        ControllerKind::Kernel(setup) => run_kernel::<F>(spec, &setup),
         ControllerKind::Present => run_with_law::<F, _>(spec, present(), none),
         ControllerKind::PredictorGains => run_with_law::<F, _>(spec, predictor_gains(), none),
         ControllerKind::PresentTuned(g) => {

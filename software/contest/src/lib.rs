@@ -14,6 +14,8 @@ pub mod shell;
 #[cfg(feature = "std")]
 pub mod fleets;
 #[cfg(feature = "std")]
+pub mod hard;
+#[cfg(feature = "std")]
 pub mod safety_gate;
 #[cfg(feature = "std")]
 pub mod sim;

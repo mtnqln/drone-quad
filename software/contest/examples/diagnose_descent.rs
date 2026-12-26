@@ -1278,6 +1278,7 @@ fn eval_descent_real_candidate(cand: DescentCandidate, n_seeds: u64) {
             knock: None,
             late: None,
             battery_limits: None,
+            warm: false,
         };
 
         // Run custom-cap oracle
