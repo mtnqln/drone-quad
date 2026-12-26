@@ -80,7 +80,7 @@ Same method and flights on the motor images of `524024d` (before) and of issue 2
 
 The worst tick costs 0.8% more, the mean 1.9%. The cost is the look at the bus before each START and the count of good running time.
 The 25,200-cycle target still holds, by 29 cycles. The replay has no extra byte on the bus. With one, TIM2 comes up to 5 more times
-per reading, at up to 203 cycles on the virtual board: about 1,000 cycles, so the worst tick would pass the target and stay under 36,000.
+per reading, at up to 203 cycles on the virtual board: about 1,000 cycles (estimate), so the worst tick would pass the target and stay under 36,000.
 Motor image: 59,032 B of flash, 1,228 B of static RAM, deepest simulated stack 5,176 B.
 
 `count.rs` needs two changes for the image after: the report cursor is at 0x20004d38, and the bus phase is byte 5 of the symbol `STATE`,

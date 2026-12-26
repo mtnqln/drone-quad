@@ -13,7 +13,7 @@ export CARGO_TARGET_DIR=$PWD/target
 cargo run --release -p virtual                     # one page: each step, date, clock, pads, report, cycles
 cargo run --release -p virtual -- motors fast      # image with motors, smallest durations
 cargo test --release -p virtual                    # about a minute
-cargo test --release -p virtual --test campaign -- --ignored    # 400 random boards, minutes, CASES=n
+cargo test --release -p virtual --test campaign -- --ignored    # 400 random boards, minutes, CASES=n, PACE=0 or 1
 ```
 
 - **Before a write on the board: `./software/drone crossfire`.** It builds the image without motors, runs these tests and 200 random

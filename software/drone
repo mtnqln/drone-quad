@@ -28,6 +28,7 @@ if [ "${1-}" = crossfire ]; then
     trap 'exit 1' HUP INT TERM
     stop() { why=$1; exit 1; }
     [ "$#" -eq 1 ] || stop "crossfire takes no argument, and never prepares an image with motors"
+    unset PACE # all the durations, not one
     target=thumbv7m-none-eabi
     [ -d "$(rustc --print sysroot)/lib/rustlib/$target" ] || stop "the Rust target $target is not installed"
     mkdir -p "$CARGO_TARGET_DIR"

@@ -37,7 +37,7 @@ fn one(file: &[u8], case: u64) {
     } else {
         Model::Mpu6500
     };
-    let config = Config {
+    let mut config = Config {
         crystal: Crystal {
             hz: Some(mega * random(0.9999, 1.0001)),
             start: (random(0.5, 10.) * MS as f64) as Ps,
@@ -58,6 +58,9 @@ fn one(file: &[u8], case: u64) {
         clocks_after_nack: case % 2 == 1,
         ..Config::default()
     };
+    if let Ok(pace) = std::env::var("PACE") {
+        config.pace = pace.parse().unwrap(); // the other values stay the same
+    }
     let mut b = Board::new(file, config.clone()).unwrap();
     b.run(480 * MS, |_| false).unwrap();
     let what = format!("case {case}, {:?} {}", config.sensor.model, config.pace);
