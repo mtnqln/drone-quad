@@ -1,0 +1,274 @@
+# Research Study & Sources (`software/research/`)
+
+Detailed literature review across all nine themes requested for `grand-drone` (440 mm, STM32F405), `petit-drone` (260 mm indoor, STM32F405), and the Crossfire board (STM32F103CBT6, 72 MHz Cortex-M3, no FPU, 20 KiB RAM, 2 kHz).
+
+## Evidence & Licence Rules
+
+- Every numerical claim below comes from a page fetched and read during this study. Pages where only the abstract or metadata could be read are explicitly labeled **abstract only** or **metadata only**; no numbers are taken from memory.
+- **No GPL source code** (Betaflight, INAV, ArduPilot, Cleanflight, Paparazzi) was read or copied. Public user documentation and academic papers only.
+- Target hardware assumed:
+  - **STM32F103**: Cortex-M3, 72 MHz, no FPU, no DSP SIMD (`SMLAD`), 20 KiB RAM, 2 kHz loop (36,000 cycles/tick budget; ~half free after existing integer kernel). Gyro + accelerometer only; no RPM, no GPS, no camera, no mocap, no prior flight logs.
+  - **STM32F405**: Cortex-M4F, 168 MHz, single-precision FPU (`FPv4-SP`, `f64` is softfloat), 192 KiB SRAM (128 KiB main + 64 KiB CCM), 8 kHz loop (21,000 cycles/tick). Gyro + accelerometer + bidirectional DShot motor RPM; no GPS, no camera, no mocap, no prior flight logs.
+- **Unfetched / blocked sources (no numbers cited from them):**
+  - Kaufmann et al. 2023 *Swift* (*Nature*): HTTP 503 (`robots.txt`); only cross-referenced via Eschmann et al. (`2311.13081`, Sec. III & Table I).
+  - Zhou et al. 2025 (*Machines* 13(8):697) and various MDPI adaptive-AHRS papers: HTTP 403 (`robots.txt`).
+  - Official `developer.arm.com` TRM pages and `bound-t.com`: JS-SPA / HTML errors. ARM Cortex-M4F cycle timings below are sourced from `sfwa/mcu-bench` (MIT, citing Arm DDI 0439B Tables 3-1 & 7-1).
+  - IEEE paywalled papers (Faessler 2017, Mueller & D'Andrea 2014, Leishman 2014, Martin & Salaün 2010, Svacha 2019, Johansen & Fossen 2013): labeled **abstract only** or **metadata only**.
+
+---
+
+## Theme 1: Control That Adapts in Flight
+
+### 1.1 `L1Quad`: L1 Adaptive Augmentation of Geometric Control
+- **Citation:** Z. Wu, S. Cheng, P. Zhao, A. Gahlawat, K. A. Ackerman, A. Lakshmanan, C. Yang, J. Yu, N. Hovakimyan. *"L1Quad: L1 Adaptive Augmentation of Geometric Control for Agile Quadrotors with Performance Guarantees"*. arXiv:2302.07208v2 (v1 2023, v2 Dec 2024). https://arxiv.org/html/2302.07208v2 — **Full HTML** (spot-checked directly in main session).
+- **Exact numbers & locations:**
+  - Platform (Sec. VI): 0.63 kg quad, 0.22 m diagonal, Pixhawk 4 Mini at 400 Hz, Vicon mocap at 50 Hz.
+  - Tunnel flight (0.6×0.6×1.2 m, Sec. VI-C): L1 on ≤ 0.03 m tracking error (~3× smaller peak error than L1 off / PID).
+  - Chipped propeller (1/4 blade removed, Sec. VI-D): 0.045 m RMSE on 1 m circle at 0.5 m/s; L1 off crashed.
+  - Slosh payload (0.317 kg water bottle, 2.5 m/s, Sec. VI-B), ground effect 5 cm above mat (Sec. VI-G: ≤ 1 cm altitude deviation), downwash from 1.4 kg quad 1.6 m above (Sec. VI-H: ~0.3 m deviation for L1 off/PID), off-center 100–300 g hanging weights (Sec. VI-I: L1 off crashed at 300 g), slung weights 100–500 g (Sec. VI-J): single gain set across all 11 scenarios (Sec. VI-K).
+  - Algorithm 1 (Sec. IV, Eqs. 19–25): State predictor + piecewise-constant adaptation law `h(k) = ((exp(A_s T_s) - I)^-1 A_s exp(A_s T_s)) z_tilde(k)` + 1st-order LPF `C(s) = omega / (s + omega)`.
+- **Measured how / baseline:** Real flight (11 scenarios). Baselines: geometric PD (`L1 off`, weak for static offsets since no I-term), geometric PID, and parametric adaptive control (crashed at π/4 phase shift).
+- **Requirements:** Full 6-DOF needs `v` (mocap/GPS) + `R` + `omega` + rough `m, J`. **Rotational 3-DOF slice** needs only gyro `omega`, nominal `J`, and commanded torque!
+- **Licence / patent:** Reference ArduPilot repo (not opened) is GPLv3; Algorithm 1 equations are open academic math (clean-room implementation). Historical UIUC/Hovakimyan L1 aerospace patents exist — check patent status before commercializing.
+- **Risks for F103/F405:** Sec. IV explicitly warns small `T_s` raises adaptation gain `Phi^-1 exp(A_s T_s)`, amplifying high-frequency sensor noise (must bound LPF cutoff `omega`). Proofs assume noise-free state measurements (Sec. VII).
+
+### 1.2 L1-NMPC: Adaptive Nonlinear MPC
+- **Citation:** D. Hanover, P. Foehn, S. Sun, E. Kaufmann, D. Scaramuzza. *"Performance, Precision, and Payloads: Adaptive Nonlinear MPC for Quadrotors"*. IEEE RA-L 7(2):690–697, 2022 (arXiv:2109.04210v2, Dec 2021). https://arxiv.org/html/2109.04210v2 — **Full HTML**.
+- **Exact numbers:** L1 block alone takes **10 µs** on Jetson TX2 / laptop (Sec. VI). Real flight (Sec. IV-B): +450 g (+60%) payload → >90% RMSE reduction (<1 cm Z error vs >35 cm non-adaptive NMPC, note no I-term); 100 g slung load at 11.9 m/s → 34% better than INDI-NMPC; nominal 19.4 m/s race → INDI-NMPC beats L1-NMPC by <5 cm RMSE. RotorS sim (Table II): +660 g (+90%) → 94–98% lower RMSE vs NMPC (fair `NMPC+I` also compared).
+- **Risks / limits:** ACADO NMPC (LGPLv3) needs Jetson + Vicon + RPM. Sec. VI explicitly flags risk of **violating actuator saturation limits** when L1 torque is added outside the allocator.
+
+### 1.3 Geometric L1 Adaptive Attitude Control on SO(3)
+- **Citation:** P. Kotaru, R. Edmonson, K. Sreenath. *"Geometric L1 Adaptive Attitude Control for a Quadrotor UAV"*. arXiv:1910.07730v2, 2020. https://arxiv.org/html/1910.07730v2 — **Full HTML** (Table III missing in HTML conversion).
+- **Details:** Autel X-Star (1.129 kg), RPi 3 + Navio2 IMU at 1 kHz, OptiTrack 250 Hz. 4,107 sims (0°–179° errors, Sec. V-B): avoids Euler singularity. Weak real-flight baseline: pure PD without I-term under 0.2 kg off-center mass.
+- **Risks:** Propagating extra 3×3 rotation matrix is unnecessary for small-tilt inner rate loops.
+
+### 1.4 Actuator-Aware Cascade ADRC / Reduced-Order ESO (RESO)
+- **Citation:** X.-Q. Dao, N.-B. Le, L.-M. Nguyen. *"Actuator-Aware Observer Inputs for Cascade ADRC of Quadrotors Under Rotor Lag, Measurement Delay and Sensor Noise"*. arXiv:2610.39126v5, Dec 2026. https://arxiv.org/html/2610.39126v5 — **Full HTML** (spot-checked directly in main session).
+- **Exact numbers:** **Simulation (MATLAB, 3,310 runs) + PX4 SITL (EKF2, 1 kHz) ONLY — NO real flight.**
+  - 2 scalar states per channel (Eq. 14): `v_hat`, `d_hat` with `beta1 = 2 omega_o`, `beta2 = omega_o^2`.
+  - Actuator-model input (Eq. 17): propagates limited virtual input `u_a` through 1st-order rotor lag `alpha = exp(-T_s / tau_m)` and aligns with delay `n_d` (`u_bar_k = a_hat_{k - n_d}`).
+  - MATLAB paired trials under equal sensitivity (`M_s <= 1.98`) & noise ceilings (Abstract, Sec. I): set-point RMSE **65.5 mm** (PID-Budget) → **16.9–19.2 mm** (AA).
+  - PX4 SITL estimator-noise warning (Sec. VII-B, VII-C): white-noise tuning overpredicted roll/pitch increments by **19×–217×** and reversed activity ordering behind EKF2 + 40 Hz gyro LPF. With identified colored-noise shaping filter, `AA-Budget-E` cut S6 RMSE from **59.1 mm** (`PID-E`) to **44.0 mm** (30/30 pairs) with **45% lower** rotor increment (15% post-quantization).
+- **Risks / limits:** Feeding instantaneous command `u_k` fails under rotor lag (Sec. IV-B). Smaller tolerance to unmodeled `tau_m` and delay `n_d` than PID (Sec. VIII).
+
+### 1.5 Sliced Learning / SANM (Online RBF Neural Disturbance ID on SO(3))
+- **Citation:** T. Gao, M. Izumita, K. Tomita, A. Kamimura. *"A Sliced Learning Framework for Online Disturbance Identification in Quadrotor SO(3) Attitude Control"*. Accepted IEEE/ASME TMECH, Apr 2026 (arXiv:2508.14422v4). https://arxiv.org/html/2508.14422v4 — **Full HTML**.
+- **Exact numbers:** 1.6 kg quad, BrainFPV RADIX 2 HD (STM32H750 480 MHz, 1 MB RAM) running ArduPilot 4.6 at 400 Hz. `l = 5` RBF neurons × 3 axes = **15 `expf()`/step**. Full stack recorded **255.2 kB RAM (24.9%)**, **77.2% avg / 81.2% peak CPU** (Sec. IV-E). Beats geometric PID & L1Quad (identical PD gains) in real wind & 0.25 kg drop-impact testbed (IMU-only, Sec. IV-B–C) and real payload flight (Exp. 5).
+- **Risks / limits:** No offline logs or pretraining needed, **but** Sec. IV-B shows RBF coverage density has a narrow stability sweet spot (`l = 3` oscillates; `l = 9` diverges!). Too heavy for F103 without LUT; infeasible at 8 kHz on F405.
+
+### 1.6 MRAC: Deep MRAC & Lag-Aligned Composite MRAC
+- **DMRAC:** G. Joshi, J. Virdi, G. Chowdhary. *"Asynchronous Deep Model Reference Adaptive Control"*. CoRL 2020 (arXiv:2011.02920v1). https://arxiv.org/html/2011.02920v1 — **Full HTML**. Parrot Mambo + Vicon + offboard PC (200 Hz outer layer). Mid-flight blade breakage (Sec. 5): PID crashed 2/2, **shallow MRAC crashed 4/8**, DMRAC succeeded 8/8.
+- **CL-MRAC:** X.-Q. Dao, N.-B. Le. *"Actuator-Lag-Aligned Composite Learning for Adaptive Quadrotor Control Under a Rotor-Command Activity Budget"*. arXiv:2611.36724v2, Dec 2026. https://arxiv.org/html/2611.36724v2 — **Full HTML**. **Sim + PX4 SITL only.** 18×18 dense solve (~4.5–4.9 µs on x86). Eval6 RMSE 46.4 mm vs 72.2 mm non-neural at 1.05× LQR activity (Sec. V-E). **Crucial Pareto finding (Sec. V-F):** INDI gets 26.6 mm maneuver error but **13.30× LQR noise-driven chatter** without activity budget! Advantage lost at 2× motor time constant mismatch (Sec. V-F) and behind EKF2 (Sec. V-I).
+
+### 1.7 INDI (Covered Briefly; Primary Study in Issue #254 / `software/contest`)
+- **Smeur et al. (2018):** E. J. J. Smeur, G. C. H. E. de Croon, Q. Chu. *"Cascaded incremental nonlinear dynamic inversion for MAV disturbance rejection"*. Control Eng. Practice 73:79–90 (arXiv:1701.07254v2). https://arxiv.org/html/1701.07254v2 — **Full HTML**. Parrot Bebop (512 Hz, Paparazzi GPLv2 — code not read), 10 m/s wind tunnel: **21 cm** max pos deviation vs **151 cm** PID (Sec. 5.1). Needs RPM or actuator lag model + identified `G_1, G_2`.
+- **Tal & Karaman (2020):** E. Tal, S. Karaman. *"Accurate Tracking of Aggressive Quadrotor Trajectories using INDI and Differential Flatness"*. IEEE TCST (arXiv:1809.04048v2). https://arxiv.org/html/1809.04048v2 — **Full HTML**. STM32H7 400 MHz at 2 kHz (**16 µs** update time, Sec. V-A), 5 kHz optical motor encoders, 12.9 m/s, 2.1 g, 6.6 cm RMSE.
+
+---
+
+## Theme 2: Learned Controllers & Learned Corrections on Small MCUs
+
+- **RLtools & Learning to Fly in Seconds:** J. Eschmann, D. Albani, G. Loianno. IEEE RA-L 2024 (arXiv:2311.13081, https://arxiv.org/html/2311.13081) & JMLR 2024 (arXiv:2306.03530v4, https://arxiv.org/html/2306.03530v4) — **Full HTML**.
+  - `[13, 64, 64, 4]` ReLU float32 MLP benchmark (2306.03530v4, Table 1 & 5): Crazyflie STM32F405 (168 MHz) = **293 µs (3.4 kHz)** optimized vs 478 µs CMSIS-DSP vs 743 µs generic C++. ESP32-C3 (no FPU) = **6,645 µs (150 Hz)** (~22× penalty without FPU!).
+  - Real Lissajous tracking RMSE on 27 g Crazyflie in Vicon (2311.13081, Table III): Fast (`T=3.5 s`) = **0.24/0.22 m** vs Geometric 0.36 m, PID 0.88 m, INDI 1.04 m (Geometric ties/beats on Slow/Normal).
+  - **Blocker:** Requires Vicon/mocap full state `(p, R, v, omega)` + offline SysID (`tau = 0.15 s` motor lag).
+- **Neuroflight:** W. Koch, R. Mancuso, A. Bestavros. arXiv:1901.06553v2, 2019. https://arxiv.org/html/1901.06553v2 — **Full HTML**.
+  - `6 -> 32 -> 32 -> 4` tanh MLP (1,344 weights), **gyro + RC only**, GPLv3 Betaflight fork (code not read).
+  - STM32F722 (216 MHz M7, Tables III–IV): NN alone = **210 µs WCET** vs PID **15 µs** (14× slower); full loop = 423 µs vs 238 µs. +11% armed idle power. **Weak baseline:** no real-flight PID comparison. ~10° pitch offset in real flight under mismatch.
+- **Neuromorphic SNN:** S. Stroobants, C. De Wagter, G. de Croon. IEEE RA-L 10(5), 2025 (arXiv:2411.13945). https://arxiv.org/html/2411.13945 — **Full HTML**.
+  - Needed external Teensy 4.0 (600 MHz M7) at 500 Hz (did not fit STM32F405). Real roll step (Table I): SNN **3.03° RMSE / 0.77 SD / 145 ms RT** vs stock Crazyflie PID **2.67° / 0.23 SD / 125 ms RT** (loses on every metric).
+- **NeuroBEM:** L. Bauersfeld et al. RSS 2021 (arXiv:2106.08015v1). https://arxiv.org/html/2106.08015v1 — **Full HTML**. Hybrid BEM + TCN dynamics *model* (96 real Vicon flights, 1 h 15 min, 1.8M points); RMSE 0.335 N / 0.012 Nm vs BEM 0.982 N / 0.074 Nm (Table II). Needs mocap `v`, RPM, logs, heavy compute.
+- **Neural-Fly:** M. O'Connell et al. *Science Robotics* 2022 (arXiv:2205.06908v2). https://arxiv.org/html/2205.06908v2 — **Full HTML**. Outer-loop wind-tunnel controller on RPi 4 (**10 ms** inference), 12 min flight data, Optitrack/GPS. Beats Nonlinear/INDI/L1 in 0–12.1 m/s wind (Table 1). Needs RPi 4, logs, pose.
+- **SimpleFlight:** C. Yu et al. IEEE RA-L 2025 (arXiv:2412.11764v4). https://arxiv.org/html/2412.11764v4 — **Full HTML**. Offboard PC/Orin PPO CTBR policy using mocap (100 Hz). Rotation matrix beats quaternion ~63.6% in sim; action-smoothness penalty works vs LPF crashing.
+- **Do et al. (2024):** arXiv:2406.08815v2. https://arxiv.org/html/2406.08815v2 — **Full HTML**. TD3 `[64, 64]` on Crazyflie STM32F405 with 146 inputs (32-step history) + Vicon. No baseline comparison.
+- **CMSIS-NN & MCU Quantization:** L. Lai et al. 2018 (arXiv:1801.06601v1, https://arxiv.org/html/1801.06601v1) & M. AlHajri et al. 2025/2026 (arXiv:2508.15008v4, https://arxiv.org/html/2508.15008v4) — **Full HTML**.
+  - CMSIS-NN relies on Cortex-M4/M7 DSP SIMD (`SMLAD`, `__SXTB16`, `__QSUB8`), **absent on Cortex-M3 (STM32F103)**! INT8 CIFAR-10 CNN: 4.6× speedup on M7; FC layer 20K ops = 100 µs (Table 1–2). Control regression requires QAT to avoid limit cycles/dither.
+
+---
+
+## Theme 3: Prediction of Delays & Embedded MPC
+
+- **TinyMPC:** K. Nguyen, S. Schoedel, A. Alavilli, B. Plancher, Z. Manchester. ICRA 2024 (arXiv:2310.16985v2). https://arxiv.org/html/2310.16985v2 — **Full HTML**. Licence: **MIT** (verified at `TinyMPC/TinyMPC/main/LICENSE`).
+  - Real flight on **Crazyflie STM32F405 (168 MHz, 192 kB SRAM)** with OptiTrack 100 Hz: 12-state, 4-input, `N=15` at **500 Hz** (≤7 ADMM iters, <2 ms); obstacle avoidance `N=20` at 100 Hz (Sec. IV-B1–B2).
+  - 90° recovery (Sec. IV-B3): 23 cm max error vs 40 cm PID, 65 cm Brescianini (Mellinger & INDI crashed).
+  - Up to **8.85× faster** than OSQP on Teensy 4.1 (OSQP didn't fit 192 kB SRAM). **No fixed-point port** (Sec. V future work); too slow for 8 kHz (125 µs); requires 12-state pose/vel.
+- **DAQP vs TinyMPC:** J. Wikner, D. Axehill. arXiv:2603.09342v1, Mar 2026. https://arxiv.org/html/2603.09342v1 — **Full HTML**. Licence: **MIT** (`darnstrom/daqp`).
+  - Identical 12-state `N=15` 500 Hz problem on Crazyflie STM32F405: DAQP strictly faster than TinyMPC on **100% of 1,179,415** tested instances (Sec. 4.2.2). Certified WCET = **1,375 µs** at `R=900` (Sec. 4.2.6). Both have steady-state altitude error without integral action; lowering `R` to 50 breaks the 500 Hz deadline!
+- **Smith Predictor (Rate Loop):** J. Liang, H. Zheng, Y. Zhang, Y. Gao, W. Dong, X. Lyu. IEEE RA-L 2025 (arXiv:2503.09148v1). https://arxiv.org/html/2503.09148v1 — **Full HTML**.
+  - Real flight on **594.8 g quad, PX4 (BSD-3) 400 Hz, IMU-only**, artificial roll-rate delays `h = 5, 10, 25` samples (12.5 / 25 / 62.5 ms, Sec. IV).
+  - At 5-sample delay (Sec. IV-B–C, Table II): phase margin **46° vs 22.7°** baseline (+23.3°), gain margin **3.18 dB vs 4.22 dB** (lower!), disturbance RMSE **-36.12%** (0.9512 vs 1.4890 rad/s).
+  - At 10-sample delay: baseline unstable; Smith beats state predictor by 32.2% RMSE and survives **+230 g (+40%) unknown payload** (state predictor destabilizes, Table III).
+  - Cost: 2nd-order IIR + FIFO buffer of length `h` (tiny!). Risk: needs identified `G_n(z)` and `h`, reduces gain margin.
+- **Feedforward & Reference Shaping (PX4 Docs, BSD-3):** https://docs.px4.io/main/en/flight_stack/controller_diagrams.html & https://docs.px4.io/main/en/config_mc/pid_tuning_guide_multicopter.html — **Full HTML**.
+  - 2nd-order critically damped reference model (`MC_REF_W_N`) + rate feedforward (`MC_REF_FF`, `MC_ROLLRATE_FF`), D-on-measurement, `THR_MDL_FAC`. Trivial CPU (<5–10 µs).
+
+---
+
+## Theme 4: Filters That Follow Vibrations
+
+- **PX4 Filter Docs (BSD-3):** https://docs.px4.io/main/en/config_mc/filter_tuning.html & https://docs.px4.io/main/en/peripherals/dshot.html — **Full HTML**.
+  - LPF phase delay: 30 Hz ≈ 8 ms, 60 Hz ≈ 3.8 ms, 120 Hz ≈ 1.9 ms.
+  - Pipeline: RPM notch → FFT notch (BW clamped 8–30 Hz = `f_s / N_FFT`, omitted on flash-constrained boards) → static notch → LPF. Bidirectional DShot requires capture DMA timers.
+- **Betaflight Public Wiki (GPLv3 firmware — public docs only, NO code read):** https://betaflight.com/docs/wiki/guides/current/DSHOT-RPM-Filtering — **Full HTML**.
+  - 36 biquad notches (3 harmonics × 4 motors × 3 axes) on F4+ targets; DShot300 for 4k/8k4k, DShot600 for 8k8k; error rate must stay `<1%`.
+  - Reported total filter latency after shifting LPFs 1.5×–2× up: **0.65–2.3 ms** (vs ~3.8–8 ms heavy LPFs). Single narrow FFT dynamic notch (`Q = 300–500`) handles frame resonances.
+- **Lattice ANF + Harmonic Cancellation (Zero-Trig):** M. R. Keshtkaran, Z. Yang. *J. Neural Eng.* 11(2), 2014 (arXiv:1402.6862v2). https://arxiv.org/html/1402.6862v2 — **Full HTML** (spot-checked directly in main session, Eqs. 5–14).
+  - Preprocessing: bandpass + 1st difference `x_d[n] = x_f[n] - x_f[n-1]` (Eq. 5b) removes low-frequency / `1/f` bias.
+  - All-pole lattice ANF (Eqs. 6–7): `H(z) = 1 / (1 - kappa_f(alpha_f+1)z^-1 + alpha_f z^-2)`, `c(n) = lambda c(n-1) + f(n-1)(f(n)+f(n-2))`, `d(n) = lambda d(n-1) + 2 f(n-1)^2`, `kappa_t = clamp(c/d, -1, 1)`, `kappa_f = gamma kappa_f + (1-gamma) kappa_t`. Chebyshev harmonic recurrence `kappa_k = 2 kappa_1 kappa_{k-1} - kappa_{k-2}` (Eq. 9a, zero trig!).
+  - Neural recordings & 65 nm CMOS ASIC: **>30 dB output SNR** across -30 to +30 dB input SNR, <100 ms convergence (Abstract). Note: single fundamental + integer harmonics (not quadrotor flight-tested).
+- **Local-Gradient ANF (LG-ANF) — Multi-Tone Failure Mode:** B. Soner, F. Ott. arXiv:2610.13443, 2026. https://arxiv.org/html/2610.13443 — **Full HTML** (spot-checked directly in main session).
+  - **Key warning (Sec. 1 & 3.3):** Cascaded standard full-band NLMS-ANFs fail when two tones of similar power sweep together — competing gradients cancel and **park the notch between the tones**!
+  - Fix: mix down around current frequency, 1st-order LPF (`alpha_lp`), mix back only in the gradient branch (1 extra parameter). GNSS sim: recovers up to **4 dB** (edge cases 13 dB); hardware GNSS-SDR (`alpha_lp = 0.5`): **+24 s** position-lock survival. Note: RF chirps, not MEMS gyroscopes.
+- **One-Parameter Global ANF:** M. Ruderman. *MSSP* 2021 (arXiv:2101.12497v3). https://arxiv.org/html/2101.12497v3 — **Full HTML**. Single parameter `gamma`, 2 kHz mechanical oscillator chirp test (Sec. 5.2); needs HPF to reject DC/low-freq flight maneuvers.
+- **Multi-Sinusoidal DREM:** A. Vediakova et al. arXiv:2009.06400v1, 2020. https://arxiv.org/html/2009.06400v1 — **Full HTML**. **Sim only**; root-finding for `n >= 4` noisy tones fragile on MCU.
+- **Savitzky-Golay / Moving Avg / Kalman on IMU:** K. Nirmal et al. Proc. SPIE 9912, 2016 (arXiv:1608.07053v1). https://arxiv.org/html/1608.07053v1 — **Full HTML**. MPU-6050 quasi-static stage (not quadrotor): moving avg (~9° lag) and causal 11-sample Savitzky-Golay rejected due to lag/deviation; KF belongs in attitude fusion (0.26° RMS), not raw gyro vibration notching.
+
+---
+
+## Theme 5: Better Use of Motor Limits (Allocation, Thrust Curve, Anti-Windup)
+
+- **PX4 Control Allocation & Thrust Curve (BSD-3):** https://docs.px4.io/main/en/concept/control_allocation.html & https://docs.px4.io/main/en/config_mc/pid_tuning_guide_multicopter.html — **Full HTML**.
+  - `rel_thrust = THR_MDL_FAC * u^2 + (1 - THR_MDL_FAC) * u` (`0.3–0.5` typical PWM, `1.0` RPM ESCs). Airmode keeps roll/pitch at zero throttle (risk: climb if gains oscillate).
+- **Faessler, Falanga, Scaramuzza (2017):** *IEEE RA-L* 2(2):476–482 (DOI `10.1109/LRA.2016.2640362`) — **Abstract only**. Iterative thrust-mixing accounting for varying thrust/drag ratio + prioritized saturation. No metrics in abstract.
+- **Smeur, Höppener, De Wagter (2017):** *IMAV 2017* (TU Delft) — **Abstract only**. WLS active-set in INDI with priority `roll/pitch > thrust > yaw`. Implemented in Paparazzi (GPLv2, code not read).
+- **Johansen & Fossen (2013):** *Automatica* 49(5):1087–1103 (DOI `10.1016/j.automatica.2013.01.035`) — **Metadata only**.
+- **Sequential Desaturation (`RP > T > Y`):** A. Narasimhan, M. Rischmueller. arXiv:2011.00481v1, 2020. https://arxiv.org/html/2011.00481v1 — **Full HTML**. Alg. 1 runs onboard **STM32 at 500 Hz** (Intel Shooting Star). O(4×4) scalar ops, zero optimization. Real 3-prop indoor hover 40 s at ~1200°/s (7.5° median accel-vs-fused tilt bias, Sec. 6.2.2) + 1 min 38 s outdoor GPS flight. *(Already largely matched by our `vol/cascade.rs` priority mixer!)*
+- **81-Set Bounded WLS:** Suhas S P et al. arXiv:2611.08259v2, Nov 2026. https://arxiv.org/html/2611.08259v2 — **Full HTML**. **Sim only** (3,570 CrazySim SITL trials, assumes oracle fault ID). Exhaustive 3^4 = 81 active sets. Highlights extreme ±10% mass/thrust-coeff sensitivity (`eta_50` shifts ~0.05 vs ≤0.0004 for motor `tau`!).
+- **Battery-Aware Voltage Scaling:** A. Sanchez Roncero, O. Andersson, P. Ögren. arXiv:2609.37316v1, Sep 2026. https://arxiv.org/html/2609.37316v1 — **Full HTML**.
+  - 38 g Crazyflie Brushless (500 Hz firmware rate loop): `u_tilde = nu_i / V_c` with filtered `V_c` (`tau ≈ 199 ms`, Sec. III-B). Circle RMSE drops **14.26 → 8.53 → 7.23 cm** (-49.3% vs stock, -15.3% vs voltage-blind high limit; real flight, mocap outer loop). Warns desaturating post-inversion in duty space distorts physical torque, and overly fast `V_c` couples with sag.
+- **Coupled Voltage–Throttle–Thrust Polynomial:** P. M. Gupta et al. arXiv:2607.23867v2, Oct 2026. https://arxiv.org/html/2607.23867v2 — **Full HTML**. Eq. 5 quadratic fit; bench max 20 N at 16.8 V dropped to 17 N (-15%) real under load sag. Thermal pitfall: bench heated pack to ~60°C, shifting `r_b`.
+- **Asymmetric Motor Spin-Up/Spin-Down:** A. Zhao et al. arXiv:2606.16513v1, Jun 2026. https://arxiv.org/html/2606.16513v1 — **Full HTML**. Separates `tau_inc` vs `tau_dec` + slew clamp (Eq. 8–9).
+- **Conditional-Integration Anti-Windup:** X.-Q. Dao, L.-M. Nguyen, N.-B. Le. arXiv:2610.35165v4, Dec 2026. https://arxiv.org/html/2610.35165v4 — **Full HTML**. **Sim only.** Freeze integrator on amplitude or slew saturation (already done in `vol/cascade.rs`). Also confirms uncapped OSQP causes deadline misses even on desktop/RPi 5.
+
+---
+
+## Theme 6: Flight with a Damaged Motor or Propeller (FTC & FDD)
+
+- **Mueller & D'Andrea (2014):** *IEEE ICRA 2014*, pp. 45–52 (DOI `10.1109/ICRA.2014.6906588`) — **Abstract only**. Periodic relaxed-hover spinning solutions for 1, 2 opposing (real flight in ETH arena), and 3 (sim) lost props.
+- **INDI 2-Rotor FTC:** S. Sun, X. Wang, Q. Chu, C. de Visser. *IEEE T-RO* 2020 (arXiv:2002.07837v2). https://arxiv.org/html/2002.07837v2 — **Full HTML**. Bebop 2 (512 Hz, RPM + OptiTrack), 2 opposing rotors removed, spinning **~25 rad/s**. Wind tunnel max speed (Table III): **INDI 8.8 m/s** vs Mueller LQR **6.3 m/s** (LQR crashed at 5 m/s transition).
+- **Upset Recovery FTC:** S. Sun, M. Baert, B. Strack van Schijndel, C. de Visser. *ICRA 2020* (arXiv:2002.09425v1). https://arxiv.org/html/2002.09425v1 — **Full HTML**. Sim 200 random orientations: 200/200 (0 crashes) vs 67/200 crashed baseline. Real throw tests (6 m ceiling): **46/65 (71%)** recovered (needs ~10 m drop for worst upside-down cases).
+- **IMU-Only Rotation-Corrected Complementary Filter + 3-Rotor Control:** S. Sun, G. Cioffi, C. de Visser, D. Scaramuzza. *IEEE RA-L* 6(2):580–587, 2021 (arXiv:2102.13406v1). https://arxiv.org/html/2102.13406v1 — **Full HTML**.
+  - **Key IMU-only insight (Sec. III-B, Eqs. 15–16):** Above 10 rad/s spin, accelerometer sees up to **1 g** centripetal + lever-arm acceleration. Analytic centripetal compensation restores roll/pitch estimation purely from gyro + attitude + lever-arm `d_ba`! Outer position loop in paper used Jetson TX2 + camera/event-camera + rangefinder (not feasible on F103/F405).
+- **NMPC FTC:** F. Nan, S. Sun, P. Foehn, D. Scaramuzza. *IEEE RA-L* 2022 (arXiv:2109.12886v2). https://arxiv.org/html/2109.12886v2 — **Full HTML**. Jetson TX2 (150 Hz, 25 ms first-step spike) + Vicon + RPM. 200/200 sim recovery, 5.0 m/s real flight. Infeasible on MCU.
+- **4-State Linear Kalman Filter Effectiveness FDD (RPM + Gyro + Accel):** B. A. Strack van Schijndel, S. Sun, C. C. de Visser. arXiv:2102.06439v1, Feb 2021. https://arxiv.org/html/2102.06439v1 — **Full HTML** (spot-checked directly in main session, Eqs. 1–9).
+  - **Real in-flight propeller ejections** on Parrot Bebop 2 (33 flights, 26 ejections, up to 10 m/s wind tunnel): detected in **30–130 ms (95% CI 28–132 ms), 0% FN, 0% FP**, tolerant to ±20% effectiveness gain error!
+  - Compute: **18 µs/step** on Cortex-A9 (0.9% CPU at 500 Hz). Needs **only RPM + gyro + accel + `[G_p, G_q, G_az]`** (no mass/inertia/attitude/GPS/logs!).
+  - **Warnings:** MPU-6050 gyro saturated at **-2000°/s** (Fig. 5); ground contact causes false alarms (needs takeoff gate, Sec. V-D).
+- **Propeller Damage Estimation (L1):** J. Mao, J. Yeom, S. Nair, G. Loianno. *IEEE RA-L* 9(5), 2024 (arXiv:2310.13091v2). https://arxiv.org/html/2310.13091v2 — **Full HTML**. Thrust `k_f ~ r^4` vs torque `k_m ~ r^5` mismatch. Real flight (VOXL 2 + Vicon): 4% damage error, 0% FN. Requires linear velocity `v_m` (mocap/UKF).
+- **Experimental Active FTC & Yaw-Drag Design Law:** J. Yeom, R. Balu T M B, G. Li, G. Loianno. *ICUAS 2024* (arXiv:2404.06340v1). https://arxiv.org/html/2404.06340v1 — **Full HTML** (spot-checked directly in main session, Eqs. 5–13).
+  - Compares Current Yaw, `S^2`, and **Thrust Vector** `e_tv = R^T (n_des × R e_3)` (Eq. 9) — `S^2` and Thrust Vector best; max safe tilt **30°**; 100–150 ms detection budget (altitude drop 0.05 / 0.08 / 0.13 / 0.60 m for 50–80% damage; recommends ≥ 1 m AGL).
+  - **Critical hardware constraint (Sec. III-D, Eqs. 11–13):** Remaining rotors easily spin **>25–35 rad/s**, saturating ±2000°/s MEMS gyros! Below **10 rad/s**, gyroscopic stability collapses. Recommends rotational drag `k_z` keeping spin inside **10–35 rad/s** (e.g., landing-gear fins).
+- **Composite FDD & Anti-Torque Plates:** X. Zhou et al. arXiv:2510.11306v2, Mar 2026. https://arxiv.org/html/2510.11306v2 — **Full HTML**. Real stick-jam motor stop detected via DShot RPM ratio `M_i = w_hat_i / w_i` in **27 ms** (Sec. VI-B); anti-torque plates cut spin to **11.0 rad/s**. NMPC part needs Jetson Orin NX + LiDAR.
+- **IMU-Only Spectral Partial-Prop Damage Detection:** G. Torre, C. Pose, J. Giribet. *ICUAS 2025* (arXiv:2611.37770v2, Dec 2026). https://arxiv.org/html/2611.37770v2 — **Full HTML**. 222 Hz IMU only, 1 s Welch PSD → `132 -> 256 -> 256 -> 2` MLP (~400 KB f32), 95–100% real flight accuracy for 10% tip loss. Too slow (1 s) for sudden motor loss, needs training flights, no localization, doesn't fit F103 RAM.
+
+---
+
+## Theme 7: Sensor Fusion (IMU-Only Attitude & Bias)
+
+- **VQF:** D. Laidig, T. Seel. *Information Fusion* 91:187–204, 2023 (arXiv:2203.17024, **abstract only**) + full C++ docs/source (**MIT**, https://vqf.readthedocs.io/en/latest/). Average **2.9° RMSE** vs 5.3°–16.7° on general IMU datasets (abstract). **Two traps for our drones:** (1) **NO rotor-drag model** (assumes time-averaged accel = pure gravity, biasing tilt in forward flight/wind); (2) **20 `double` (`f64`) Butterworth biquads** even under `VQF_SINGLE_PRECISION` (softfloat penalty on both F103 and F405!).
+- **Martin & Salaün (2010):** *"The True Role of Accelerometer Feedback in Quadrotor Control"* (hal-00422423v2) — **Abstract only**. Foundational rotor-drag accelerometer insight (already used by our `vol/observer.rs`!).
+- **Leishman et al. (2014):** *IEEE CSM* 34(1) — **Abstract only**. Online drag-model state estimation on IMU only.
+- **Hua, Martin, Hamel (2014):** arXiv:1411.3953v1. https://arxiv.org/html/1411.3953v1 — **Full HTML**. Reduced `gamma`-observers on `R^3 × S^2`, tiny compute; requires velocity `v` (or airspeed proxy).
+- **Svacha, Loianno, Kumar (2019):** *IEEE RA-L* 4(2):1109–1116 (repo metadata only: https://github.com/jsvacha/observability_analysis). IMU + motor-speed drag observability (F405 only).
+- **AI-IO (ICRA 2026) & AirIO (RA-L 2025):** F. Yu et al. (arXiv:2603.00597v1) & Y. Qiu et al. (arXiv:2501.15659v2) — **Full HTML**. Both require SBC/GPU + neural networks + training logs (8.9 ms on Cortex-A55 / 74 ms on Orin AGX). **Useful physics insight (AI-IO Eq. 2):** adding rotor speed `omega_m^2` cuts velocity error by **36.9%**, pointing to a future *non-ML* RPM-aided drag observer on STM32F405!
+- **IEKF & EqF:** Barrau & Bonnabel (arXiv:1410.1465v4, sim only) & Fornasier et al. (IEEE RA-L 2022, arXiv:2209.12038v1, real flight with mag+dual-RTK-GNSS). For IMU-only `SO(3)` + gyro bias, IEKF reduces to MEKF; EqF converges bias faster (<10 s vs ~30 s on huge init errors) if decoupled from drag corruption.
+- **Lever-Arm Centripetal Compensation:** A. Nüchter et al. arXiv:2607.25784v1, 2026 — **Full HTML**. Cheap `omega × (omega × r)` subtraction before AHRS (~20 cycles on M4F). Tested on rolling robot, not quadrotor.
+- **Narkhede et al. (2021):** arXiv:2107.03970 — **Abstract only**. Cascaded complementary filter.
+
+---
+
+## Theme 8: Proofs of Safety & Worst-Case Execution Time (WCET)
+
+- **Static WCET & Formal Verification Tools for Rust `no_std`:**
+  - **AbsInt aiT** (proprietary): explicitly supports `STM32F103xx` + `rustc` LLVM; STM32F405 not listed out of the box (custom derivate on request).
+  - **Platin** (T-CREST, open source): README states ARM mode is *"not up-to-date"* with pseudo costs (not sound).
+  - **`cargo-call-stack`** (MIT/Apache-2.0): whole-program static stack only (not WCET); requires nightly `-Z emit-stack-sizes`; disconnected IRQ nodes require manual nesting sum.
+  - **Ferrocene** (MIT/Apache-2.0 open source, commercial qualification): qualifies `thumbv7em-none-eabihf` (STM32F405); **`thumbv7m-none-eabi` (STM32F103) is NOT listed**.
+  - **Kani** (MIT/Apache-2.0, CBMC): excellent for panic-free, overflow-free, bounds-checked pure `#![no_std]` logic; NO inline asm, NO interrupts, `sin`/`cos` over-approximated to `[-1, 1]`.
+  - **Verus** (MIT) / **Prusti** (MPL-2.0): high annotation effort / prototype.
+  - **Practical free stack:** Kani on pure integer logic + `software/m3` (already built!) + `sfwa/mcu-bench` (MIT) + on-silicon `DWT->CYCCNT` hardware measurement on branchless code.
+- **Simplex / Run-Time Assurance & CBFs:**
+  - **Classical Simplex** (fixed Lyapunov ellipsoid `e^T P e <= c` guarding a verified fallback PID): <3 µs even on F103, IMU-only!
+  - **Emergency-Brake Simplex:** H. Shen, Q. Wang. arXiv:2501.01831v3, 2025 — **Full HTML**. **Sim only** (LTI plant); combinatorial KKT solver is overkill for static tilt/rate bounds.
+  - **Composite CBF (Harms et al., ICRA 2025, arXiv:2502.04101v1)** & **Collision Cone CBF (Tayal et al., ACC 2024, arXiv:2303.15871v2)**: require LiDAR/mocap + Orin NX / offboard PC — not applicable to IMU-only MCUs.
+
+---
+
+## Theme 9: Fast Code on Cortex-M3 / Cortex-M4F
+
+- **Cortex-M4F Cycles** (`sfwa/mcu-bench`, MIT, citing Arm DDI 0439B Tables 3-1 & 7-1):
+  - ALU, shift, `mul`, `mla`, `smull`, `umull`, FP SP `vadd`/`vsub`/`vmul`/`vabs`: **1 cycle**.
+  - `sdiv`, `udiv`: **2–12 cycles** (data-dependent — avoid inside tight loops!).
+  - `ldr`/`str`: **2** (1 pipelined); `b`/`bl`: **2**; conditional branch: 1 not taken / 2 taken.
+  - FP SP `vmla`/`vfma`: **3**; `vdiv.f32`/`vsqrt.f32`: **14**.
+  - **`f64` (`double`) trap:** `FPv4-SP` is `f32`-only; every `double` calls softfloat!
+- **STM32F405 CCM RAM:** 64 KiB Core-Coupled Memory (zero wait states, no DMA contention) — put hot control loop state/stack there.
+- **STM32F103 (Cortex-M3):** Hardware `SDIV`/`UDIV`/`SSAT`/`USAT`, **NO DSP SIMD**, **NO FPU**, **NO cache/TCM**, 20 KiB RAM. (See `software/m3/README.md` for our exact cycle bounds model.)
+- **CMSIS-DSP (Apache-2.0):** https://arm-software.github.io/CMSIS-DSP/latest/ — **Full HTML**.
+  - Use **Direct Form I (DF1)** for fixed-point Q15/Q31 with 64-bit accumulator (`_fast_q31` uses 32-bit 2.30 accum and wraps unless input is scaled to `[-0.25, +0.25)`!). Use **DF2T** only in `f32` (half the state RAM).
+  - 512-entry LUT + linear interpolation for trig; avoid `-fno-builtin` / `-ffreestanding` if linking C CMSIS-DSP.
+- **Rust `no_std` crates:** `micromath` (MIT/Apache-2.0, fast `f32` approx) and `cordic` (fixed-point shift-add trig for F103). *(Not imported here: `software/research` uses zero external crates.)*
+
+---
+
+## Prototype Workarounds, Simulator Limits & Detailed Results
+
+### Workarounds (No Edits to `vol`, `fixed`, `simu`, `contest`, or Boards)
+- **P1 (`BlindAnf`):** `Vol<2000>` is initialized with `frequence = 950.0` (`BYPASS_NOTCH_HZ`, verified <1.5% gain error and <3° phase error across 1–300 Hz) and `bande = None`. `BlindAnf` filters fresh `m.imu_us` samples before `Vol::pas_battery` and leaves non-finite or `>35 rad/s` samples untouched so `Vol`'s own guards still run.
+- **P2 (`AdaptiveL1`):** Because `Vol` does not expose pre-mix `(throttle, effort)`, `AdaptiveKernel` inverts `s.moteurs` with `unmix_quad_x`, adds `u_ad`, and re-mixes through `controle::cascade::mix` (verified exact roundtrip `<1e-6` when unsaturated).
+- **P3 (`RpmEffectivenessKf` + `SpinningFtc`):** Because `simu::boucle::Mesures` only exposes aggregate RPM, `bench.rs` tracks a per-motor 1st-order lagged motor-speed proxy (`tau_m = 0.025 s`, independent of the ejected propeller). Also adds a 4th observation row (`dr/dt = G_r * SIGNES_LACET * u_norm * k`) to Strack van Schijndel's 3-row KF so the 4-motor effectiveness matrix is full rank even at constant hover RPM (without `dr/dt`, pure yaw nullspace shifted `[1,1,0,1]` to `[0.75, 1.25, 0.25, 0.75]` in unit testing!).
+
+### Simulator Limits (Cannot Conclude Beyond These)
+- No real flight data exists for either drone; noise, vibration amplitudes, gusts, `tau_m = 0.025 s`, and `amortissement_angulaire = 0.002` are all **hypotheses**.
+- The simulator does not model vortex ring state, spinning propeller wash, structural arm bending, ESC active-braking asymmetry, or IMU lever-arm offset (`d_ba = 0`).
+- Gyro saturation rail was explicitly modeled at `±35.0 rad/s` (`±2000°/s`) in the P3 harness.
+- P1's shifted-tone amplitude (`0.45 rad/s` at 145/120 Hz) is a stress test; real motor heating savings depend on actual frame resonance and D-term noise.
+- All three prototypes were evaluated at **2 kHz** (Crossfire rate). F405 runs at 8 kHz (even easier CPU margin, except `alpha`/`lambda`/`gamma` constants scale with `dt`).
+
+### Frozen Parameters (Selected on Choice Seeds `2000..2060`, Before `final`)
+- **P1:** `hz = 2000`, `min_hz = 38`, `max_hz = 260`, `alpha_f = 0.90`, `lambda = 0.990`, `gamma = 0.990`, `r = 0.92`, `hp_hz = 35`, `d_min = 1e-4`.
+- **P2:** `hz = 2000`, `a_s = -20.0`, `omega_c = 6.0 rad/s`, `tau_m = 0.025 s`, `u_max = [0.20, 0.20, 0.10]`, `lag_aligned = true`.
+- **P3:** `hz = 2000`, `descent_thrust_frac = 0.95`, `kp = 0.35 / 0.25`, `kd = 0.06 / 0.04` (grand / petit), F405 KF at 500 Hz (`confirm = 25 ms`, `q_diag = 0.002`, `r_diag = [25, 25, 4, 4]`), F103 IMU-only detector (`5.5 rad/s`, `confirm = 120 ms`).
+
+### Cortex-M3 Cycle & Memory Bounds (`software/m3`, 72 MHz STM32F103, 36,000 cyc = 2 kHz)
+
+| Module | Median [lo..hi] | 99% [lo..hi] | Worst [lo..hi] | % of 2 kHz | Stack (B) | State RAM (B) |
+|---|---:|---:|---:|---:|---:|---:|
+| P1 Blind ANF (Q28/Q16) | 908..1,242 | 908..1,242 | 908..1,242 | 3.5% | 96 | 152 |
+| P2 Lag-Aligned L1 (Q24) | 807..1,121 | 815..1,137 | 815..1,138 | 3.2% | 80 | 116 |
+| P3 Spinning FTC (Q24) | 954..1,262 | 956..1,269 | 956..1,269 | 3.5% | 76 | 40 |
+| P3-KF 4-state RPM KF (Q16, 500 Hz) | 4,281..5,830 | 4,281..5,846 | 4,281..5,846 | 16.2% | 248 | 108 |
+
+### Final Locked Results (Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
+
+| Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| grand | P1-nominal | 3.471→3.463 (−0.2% [−0.2, −0.2]) | 0.250→0.250 (+0.1%) | 0.01227→0.01180 (−3.8% [−3.8, −3.7]) | — | 0→0 | 0→0 | — | — |
+| grand | P1-shifted | 3.359→3.482 (+3.7% [+3.6, +3.7]) | 0.257→0.249 (−3.1% [−3.2, −3.0]) | 0.06614→0.01177 (−82.2% [−82.2, −82.2]) | — | 0→0 | 0→0 | — | — |
+| grand | P1-dual | 3.364→3.381 (+0.5% [+0.5, +0.5]) | 0.254→0.254 (+0.0% [−0.1, +0.1]) | 0.06346→0.02903 (−54.3% [−54.3, −54.2]) | — | 0→0 | 0→0 | — | — |
+| grand | P2-nominal | 2.918→2.913 (−0.2% [−0.2, −0.2]) | 0.172→0.172 (+0.2%) | 0.01216→0.01218 (+0.1% [+0.1, +0.1]) | — | 0→0 | 0→0 | — | — |
+| grand | P2-disturbed | 4.157→2.924 (−29.7% [−31.3, −28.0]) | 0.189→0.173 (−8.6% [−10.3, −6.9]) | 0.01216→0.01217 (+0.1% [+0.1, +0.1]) | — | 0→0 | 0→0 | — | — |
+| grand | P3-F405-fault | — | — | 0.01482→0.01183 (−20.1%) | 7.74→3.55 (−54.2% [−54.3, −54.1]) | 120→0 | 120→0 | 0/120 / 14.6 rad/s | 71.0 ms (120/120) / 0 |
+| grand | P3-F103-fault | — | — | 0.01482→0.01482 (+0.0%) | 7.74→7.74 (+0.0%) | 120→120 | 120→120 | 0/120 / 0.7 rad/s | 0/120 / 0 |
+| grand | P3-F405-healthy | 1.703→1.703 (+0.0%) | — | 0.01357→0.01357 (+0.0%) | — | 0→0 | 0→0 | 0/120 / 1.5 rad/s | — / 0/120 |
+| grand | P3-F103-healthy | 1.703→1.703 (+0.0%) | — | 0.01357→0.01357 (+0.0%) | — | 0→0 | 0→0 | 0/120 / 1.5 rad/s | — / 0/120 |
+| grand | P3-SENS-drag=0.015 | — | — | 0.01479→0.01174 (−20.6%) | 7.60→4.02 (−47.1% [−47.2, −47.0]) | 120→0 | 120→0 | 0/120 / 7.1 rad/s | 71.8 ms (120/120) / 0 |
+| petit | P1-nominal | 3.433→3.399 (−1.0% [−1.0, −1.0]) | 0.248→0.249 (+0.4%) | 0.01228→0.01180 (−3.9% [−3.9, −3.9]) | — | 0→0 | 0→0 | — | — |
+| petit | P1-shifted | 3.322→3.452 (+3.9% [+3.9, +3.9]) | 0.260→0.248 (−4.5% [−4.6, −4.4]) | 0.05868→0.01180 (−79.9% [−80.0, −79.8]) | — | 0→0 | 0→0 | — | — |
+| petit | P1-dual | 3.328→3.357 (+0.9% [+0.8, +0.9]) | 0.255→0.254 (−0.4% [−0.5, −0.3]) | 0.05594→0.01892 (−66.2% [−66.3, −66.1]) | — | 0→0 | 0→0 | — | — |
+| petit | P2-nominal | 2.886→2.880 (−0.2% [−0.2, −0.2]) | 0.170→0.170 (+0.2%) | 0.01218→0.01219 (+0.0% [+0.0, +0.0]) | — | 0→0 | 0→0 | — | — |
+| petit | P2-disturbed | 4.160→2.888 (−30.6% [−32.4, −28.8]) | 0.211→0.171 (−19.0% [−21.3, −16.7]) | 0.01218→0.01218 (+0.0% [+0.0, +0.0]) | — | 0→0 | 0→0 | — | — |
+| petit | P3-F405-fault | — | — | 0.01413→0.01099 (−22.2%) | 7.52→3.76 (−50.0% [−50.3, −49.6]) | 120→0 | 120→0 | 0/120 / 21.3 rad/s | 63.8 ms (120/120) / 0 |
+| petit | P3-F103-fault | — | — | 0.01413→0.01413 (+0.0%) | 7.52→7.52 (+0.0%) | 120→120 | 120→120 | 0/120 / 1.8 rad/s | 0/120 / 0 |
+| petit | P3-F405-healthy | 1.713→1.713 (+0.0%) | — | 0.01348→0.01348 (+0.0%) | — | 0→0 | 0→0 | 0/120 / 1.6 rad/s | — / 0/120 |
+| petit | P3-F103-healthy | 1.713→1.713 (+0.0%) | — | 0.01348→0.01348 (+0.0%) | — | 0→0 | 0→0 | 0/120 / 1.6 rad/s | — / 0/120 |
+| petit | P3-SENS-drag=0.006 | — | — | 0.01430→0.01135 (−20.7%) | 7.37→4.31 (−41.6% [−41.8, −41.4]) | 120→0 | 120→0 | 0/120 / 8.5 rad/s | 64.8 ms (120/120) / 0 |
+
+### Reproduce
+```sh
+export RUSTUP_HOME=/home/mtnqln/projects/drone/drone-quad/build/rust/rustup CARGO_HOME=$PWD/software/build/cargo CARGO_TARGET_DIR=$PWD/software/target
+rustup run 1.98.1 cargo test --offline -j 4 --manifest-path software/Cargo.toml -p research -- --test-threads=4
+sh software/research/probe/build.sh "$PWD/software/build/research-m3"
+rustup run 1.98.1 cargo run --release --offline -j 4 --manifest-path software/Cargo.toml -p research -- cycles
+rustup run 1.98.1 cargo run --release --offline -j 4 --manifest-path software/Cargo.toml -p research -- final
+```
