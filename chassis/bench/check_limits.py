@@ -7,7 +7,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = Path(__file__).resolve().parent / "limits.yaml"
-DRONES = ("grand-drone", "petit-drone")
+sys.path.append(str(ROOT / "chassis" / "commun"))
+from drones import drones
+DRONES = tuple(drones())
 GROUPS = {"strength", "landing", "vibration", "mass",
           "clearance", "print", "modules", "assembly"}
 STATUSES = {"mesure", "calcule", "exigence", "hypothese", "a_definir"}

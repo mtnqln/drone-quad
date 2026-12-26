@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"; tools="$(./tools.sh --path)"; export PATH="$tools:$PATH"
 publish=; if [ "${1:-}" = --publish ]; then publish=1; shift; fi
 if [ $# -ge 2 ]; then list="$1/adapter_$2.py"; [ -f "$list" ] || list="$1/adapter.py"
-else list="$(ls {grand,petit}-drone/adapter.py {grand,petit}-drone/adapter_*.py)"; fi
+else list="$(python3 -B commun/drones.py --adapters)"; fi
 bad=0
 for a in $list; do
   drone="${a%%/*}"; v="$(basename "$a" .py)"; v="${v#adapter}"; v="${v#_}"; out="$drone/build${v:+/adapter_$v}"; mkdir -p "$out"

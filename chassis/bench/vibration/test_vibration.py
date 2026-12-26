@@ -7,13 +7,13 @@ HERE=Path(__file__).resolve().parent; BENCH=HERE.parent; CHASSIS=BENCH.parent; R
 sys.path[:0]=[str(HERE),str(BENCH/'strength'),str(BENCH),str(CHASSIS/'commun')]
 import analysis,fem,modal,motors as mot,numpy as np,test_strength as ts
 from common import Report,current,spec
+from drones import interface
 
 STIFFNESS=(2000.,3000.)    # MPa, PLA+ stiffness range from VERIFICATION.md and chassis.yaml
 MIN_CONNECTED_HZ=1.0       # below this, a 7th rigid-body mode means a disconnected part or mechanism
 
 def load_iface(drone,part):
-    d=ROOT/'partage/interfaces'; d=d if drone=='grand-drone' else d/drone
-    return yaml.safe_load((d/f'{part}.yaml').read_text())['specs']
+    return yaml.safe_load((interface(drone)/f'{part}.yaml').read_text())['specs']
 
 class Model:
     """Modal model of the adapter frame. Solves each unique solid once; mass cases update only the small Schur matrix."""
