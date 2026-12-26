@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 mod job;
 #[cfg(test)]
+mod rom_states;
+#[cfg(test)]
 mod tests;
 mod wire;
 

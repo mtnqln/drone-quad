@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const PREFIX: &[u8] = b"DRONEQUAD:";
+const PREFIX: &[u8] = files::OURS;
 
 fn checked(path: &Path, original: bool) -> Result<Vec<u8>, Error> {
     let max = if original { SIZE } else { 64 * PAGE };
@@ -116,14 +116,25 @@ impl Job {
         if active {
             check_record(path, &proof)?;
         } else if before != self.original {
+            if rom::looks_like_firmware(&before)
+                && !before.windows(PREFIX.len()).any(|w| w == PREFIX)
+            {
+                let mut bad = (0..SIZE).filter(|&i| before[i] != self.original[i]);
+                let first = bad.next().unwrap_or(0) / PAGE;
+                return stop(format!(
+                    "The board is not exactly this backup: {} bytes differ, the first in page {first} (the settings are in the last pages, up to 127). \
+                     Nothing was changed. The original firmware can save a setting by itself. In BOOT mode, run 'backup save PORT second', \
+                     then use second.bin. Keep the old backup too.",
+                    bad.count() + 1
+                ));
+            }
             return stop("Board differs from the backup and there is no recovery file. Find this board's original folder. Never replace the backup.");
         }
-        let mut target = before.clone();
+        // Everything outside the image is the original, even after damage by an earlier run.
+        let mut target = self.original.clone();
         if let Some(bytes) = &self.image {
             target[..bytes.len()].copy_from_slice(bytes);
             target[bytes.len()..bytes.len().next_multiple_of(PAGE)].fill(255);
-        } else {
-            target.copy_from_slice(&self.original);
         }
         let pages: Vec<_> = before
             .as_chunks::<PAGE>()

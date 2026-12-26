@@ -45,6 +45,12 @@ impl SerialPort {
                 _ => format!("Cannot open {path}: {e}"),
             })
         })?;
+        // Before `stty`, which would change the port under the other program.
+        if port.try_lock().is_err() {
+            return stop(format!(
+                "Another program of this project uses {path}. Close it, then start again."
+            ));
+        }
         Self::from_file(port, path, mode)
     }
 

@@ -40,6 +40,8 @@ pub struct RomBoard {
     pub options: [u8; 16],
     pub protected: bool,
     pub normal_mode: bool,
+    /// Sent after the first byte from the PC, in normal mode.
+    pub talk: Vec<u8>,
     pub fault: Fault,
     pub received: Vec<u8>,
     pub sent: usize,
@@ -77,6 +79,7 @@ impl RomBoard {
             options,
             protected: false,
             normal_mode: false,
+            talk: Vec::new(),
             fault: Fault::None,
             received: Vec::new(),
             sent: 0,
@@ -112,6 +115,7 @@ impl RomBoard {
         }
         self.received.push(byte);
         if self.normal_mode {
+            self.out.extend(std::mem::take(&mut self.talk));
             return;
         }
         self.pending.push(byte);

@@ -40,7 +40,7 @@ impl fmt::Display for Error {
             Self::Refused(step) => write!(f, "The board refused the step '{step}'. Unplug it, wait 5 seconds, start again."),
             Self::Unexpected(step, byte) => write!(
                 f,
-                "Strange answer 0x{byte:02X} at the step '{step}'. Unplug the board, wait 5 seconds, start again."
+                "Strange answer 0x{byte:02X} at the step '{step}'. Unplug the board, wait 5 seconds, then do the BOOT step again."
             ),
             Self::Protected => write!(
                 f,
