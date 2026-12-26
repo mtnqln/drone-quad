@@ -637,6 +637,63 @@ rolling from recovery. No hardware validation.
 | petit | P3-F103-healthy | 1.713→1.713 (+0.0%) | — | 0.01348→0.01348 (+0.0%) | — | 0→0 | 0→0 | 0/120 / 1.6 rad/s | — / 0/120 |
 | petit | P3-SENS-drag=0.006 | — | — | 0.01430→0.01135 (−20.7%) | 7.37→4.31 (−41.6% [−41.8, −41.4]) | 120→0 | 120→0 | 0/120 / 8.5 rad/s | 64.8 ms (120/120) / 0 |
 
+### Safe Integral Authority (issue 313)
+
+Simulation only. No hardware measurements. Nothing here changes `safety.rs` or any existing test.
+
+#### Step 1 — Root cause of the two failures and issue 278 gains
+
+Measured with `cargo run --release --offline -p research --bin integral -- diagnose` on a mirror verified against `controle::Vol<1000>` (`< 1e-4` error across all 7 groups × both drones).
+
+1. **`slow_wrong_prop(0)` (`grand-drone` and `petit-drone`, 400 Hz):**
+   - `Present` (`ki = 0.04`, `|I_eff| <= 0.008`) cuts via `CutReason::Blocked` (`corner_us` fires at `70 ms` when both roll and pitch accelerate outward with `0.35 <= |gyro| <= 3.0 rad/s` and `angles * gyro > 0`): `grand` cuts at `1435.0 ms` (`max_tilt = 10.85°`, `max_w = 0.65 rad/s`), `petit` cuts at `2060.0 ms` (`max_tilt = 17.74°`, `max_w = 0.36 rad/s`).
+   - Raising only the cap with `ki = 0.04` (`i_clamp_eff_015`, `i_clamp_rp_only_015`) still cuts `grand` at `1440.0 ms` (`max_i_eff = 0.0152`) because `ki = 0.04` builds torque too slowly.
+   - Raising `ki` (`ki_020_iclamp_015`, `ki_035_iclamp_020`) prevents the cut on both drones (`confirmed_at = 2.0 s` / `2.1 s`, `max_w = 0.17..0.35 rad/s`) because roll/pitch integral cancels the wrong-propeller torque statically during the slow 1.5 s ramp, keeping `|wx|, |wy|` below `BLOCKED_GYRO = 0.35 rad/s` so `corner_us` never fires.
+2. **`night_review` (`vol/tests/night_review.rs::battery_and_failsafe_descent_interact_cleanly`, 400 Hz):**
+   - The test injects `gyro = [(t % 251) * 0.0002; 3]` (mean `+0.025 rad/s` > `Observer::BIAS_MAX = 0.020`) on all 3 axes with `accel = [0, 0, 9.81]` at `throttle = 0.80` for 10 s (`takeoff_confirmed = true` at `1.5 s`), then enters failsafe `Descent` at `throttle = 0.26` for 1 s (requiring `min_m > 0.15`).
+   - `Observer` saturates roll/pitch bias at `0.020`, leaving `+0.005 rad/s` residual bias on roll and pitch.
+   - Roll/pitch integral alone causes the failure: `i_clamp_rp_only_015` (yaw kept at `0.01`) drops `min_m` from `0.1894` to `0.0694` (`d1_i = [-0.0685, -0.0638, -0.0100]`, `d1_m[2] = 0.127`), whereas `i_clamp_yaw_only_015` (roll/pitch kept at `0.008`) keeps `min_m = 0.1919`.
+   - At `throttle = 0.26` on tick 1 of `Descent`, integral wound up at `throttle = 0.80` is not scaled to available low-throttle headroom. Even `|I_eff| <= 0.125 * throttle` yields `min_m = 0.133..0.139` (`< 0.150`).
+3. **Issue 278 / 259 refused gains:**
+   - **Same mechanism on `slow_wrong_prop`:** Round 3 `grand` (`3.45/0.16/0.28/0.0019`, yaw `0.72/0.35`) fails `slow_wrong_prop(0)` because of `ki = 0.28` alone (`i259_grand_only_akp` with `ki = 0.04` still cuts at `1392.5 ms` `Blocked`; `i259_grand_only_ki` with `angle_kp = 4.5, ki = 0.28` does NOT cut and confirms at `2.0 s`, `14.91°`). `i259_*_r3` passes `night_review` (`0.1565` / `0.1659`) only because `|I| <= 0.2` caps `|ki*I|` at `0.056`.
+   - **Different mechanism on other #259 checks:** `knock` (`grand` `back = 0.99 s >= 0.8 s`, softer `angle_kp = 3.45`) and `motor_limits` (`full_yaw = 4.81°/5.64°`, `low0 = 5.54°`, `low_act = 5.98°`, higher `yaw_kp = 0.72/0.85`).
+   - Issue 278 staged gains (`grand 4.1/0.136/0.22/0.002, yaw 0.33/0.33`; `petit 4.2/0.14/0.20/0.0012, yaw 0.27/0.20`, gated on `takeoff_confirmed`) pass all quick safety checks (`slow_wp`, `nr`, `knock`, `mlim`, `mgn`, `gust`) because `takeoff_confirmed` gates the higher gains.
+
+#### Step 2 — Comparison of 3 safe rules (tuning base `1390000`, `n = 12/group`, 1000 Hz)
+
+Raw tables: [integral-compare.tsv](integral-compare.tsv), [integral-sensitivity.tsv](integral-sensitivity.tsv), [integral-dangers.tsv](integral-dangers.tsv). Yaw integral is unchanged (`|I| <= 0.2`, `yaw_ki = 0.05`) in all 3 rules.
+
+1. **Rule 1 (`r1_safety_gate`)** — `Present` (`0.008`) until `safety.takeoff_confirmed`, then headroom cap `0.008 + 0.1875 * max(0, thr - 0.22)`. Safety: `PASS`. Weak-motor error: `grand -4.9%`, `petit -2.6%` (too small because `safety.rs`'s `0.10` yaw limit keeps `takeoff_confirmed` false with a weak motor).
+2. **Rule 2 (`r2_hr_k004_a025` / `r2_hr_k00625_a025`)** — continuous throttle-headroom cap `min(0.125, 0.008 + alpha * max(0, thr - 0.22))`, no timer. `ki = 0.04`: `grand -32.9%`, `petit -25.6%`, fails `slow_wp(petit, 14.0°)`. `ki = 0.0625`: `grand -45.1%`, `petit -35.9%`, fails `slow_wp(petit, 12.2°)`.
+3. **Rule 3 (`r3_ft_k050_h15_a025`, chosen)** — **Flight-Trim Authority**: roll/pitch integral stored in effort units. A calm-flight timer `flight_us` (clamped `[0, T_HOLD]`) resets to `0` (and `rp_i_eff = [0, 0]`) when `thr < 0.08`, increments by `dt` when `thr >= T_FLY && |gyro_x| < W_CALM && |gyro_y| < W_CALM`, and decrements by `dt` otherwise. Once `flight_us >= T_HOLD`, `rp_cap = min(EFF_MAX, 0.008 + ALPHA * max(0, thr - T_FLY))` and `rp_ki = KI_FLIGHT` (freezing growth when `|gyro_x| > W_FREEZE || |gyro_y| > W_FREEZE` or mixer saturated). While `flight_us < T_HOLD`, exact `Present` (`ki = 0.04`, `|I_eff| <= 0.008`).
+   - **Chosen dyadic constants:** `KI_FLIGHT = 0.50` (`>> 1`), `T_FLY = 0.22`, `T_HOLD = 1.5 s`, `ALPHA = 0.25` (`>> 2`), `EFF_MAX = 0.125`, `W_CALM = 2.5 rad/s`, `W_FREEZE = 3.0 rad/s`.
+   - **Physical meaning:** steady asymmetric trim (weak motor, CG shift, wind) is granted extra effort only after `1.5 s` of calm flight above `0.22` throttle, bounded by throttle headroom above `0.22` so low-throttle descent stays well above `0.15` per motor, frozen during knocks/tumbles, and reset on ground/low throttle. No jump at `flight_us == T_HOLD` when `thr <= T_FLY` because `cap == 0.008` on both sides.
+   - **Tuning result (`1390000`):** `grand` weak `-38.0%`, gust `-20.9%`, worst `-1.7%`, act `-0.1%`, cr `1/1`; `petit` weak `-30.6%`, gust `-4.9%`, worst `-1.7%`, act `-0.1%`, cr `0/0`; safety `PASS`.
+   - **±30% sensitivity (`r3_ft_k050_h15_a025`, `integral-sensitivity.tsv`):** 12/14 perturbations `PASS` all safety checks (`ki_flight ±30%`, `alpha ±30%`, `eff_max ±30%`, `w_calm ±30%`, `w_freeze ±30%`, `t_fly +30%`, `t_hold +30%`). Only `t_fly -30%` (`0.154`) fails `slow_wp(petit, 17.6°)` + `nr(0.129)`, and `t_hold -30%` (`1.05 s`) fails `slow_wp(petit, 17.1°)`. `r3_ft_k050_h15_a0375` was rejected because `alpha +30%` hit `nr(0.143)`.
+   - **5 dangers (`integral-dangers.tsv`):** all PASS — ground windup `0.00000`, `slow_wrong_prop` 400 Hz `1435.0/2060.0 ms` & 8000 Hz `1432.4/2057.4 ms` (identical to `Present`), `night_review` `min_m = 0.1621` (`> 0.15`), bounce landing `0.0004/0.0006` (no cut), 18 rad/s diagonal knock `115.38°/63.00°` (identical), lost prop 1 s `87.5/85.0 ms` (identical) & 2 s `grand 1067.5 → 1075.0 ms` (`petit` unchanged, no cut in 4 s), limit ramp `max |Δm| = 0.00179` per `0.001` throttle step (vs `0.00167` `Present`).
+
+#### Pre-registered Acceptance Rule (committed BEFORE running seeds `>= 1400000`)
+
+**Fresh seeds (used once, never used before):**
+- `1400000`: 7 groups of issue 291 (`Gust`, `Step`, `DescentReal`, `Knock`, `LowBat`, `WeakMotor`, `LateRead`), `n = 24/group/drone` (168 flights/drone) at `1000 Hz`, both kernels (`vol`, `fixed`).
+- `1410000`: same 7 groups, `n = 12/group/drone` (84 flights/drone) at `2000 Hz`, both kernels.
+- `1420000`: 6 adversarial attacks (`Thrust2x`, `Thrust05x`, `SlowMotor`, `DamagedProp`, `NoisyGyro`, `SatLost`), `n = 12/attack/drone` (72 flights/drone) at `2000 Hz`, both kernels.
+- `1430000`: lost propeller (`MidAirPropLoss` at 1 s and 2 s, 10 flights/drone) at `2000 Hz`, both kernels.
+
+**Pass criteria (EVERY point must pass on BOTH drones and BOTH kernels; any failure rejects the kernel change and reverts `software/vol` and `software/fixed` to `origin/main`):**
+1. Every existing test and safety check passes unchanged (`cargo fmt --check`, `clippy -D warnings`, `./software/drone test`, `./software/drone firmware`, `./software/drone crossfire` -> `GOOD`, `python3 -B outils/spec.py check`).
+2. No new crash or fall in any of the 7 groups of issue 291 (`1000 Hz` and `2000 Hz`) and no new crash in the 6 attacks (`2000 Hz`).
+3. `weak_motor` angle error down by at least `30.0%` on both drones (`grand-drone`, `petit-drone`) and both kernels (`vol`, `fixed`) at `1000 Hz` (and `2000 Hz`).
+4. No group worse by more than `5.0%` (mean angle error on all 7 groups, plus `Step` delay/overshoot and `DescentReal` wobble) on either drone or either kernel.
+5. Motor activity (`dU/ms`) not more than `10.0%` higher (overall mean and per group) on either drone or either kernel.
+6. Stability margins respected (`vols.rs::marges_de_stabilite` for `vol`, matching delay/gain margins for `fixed` at `1000` and `2000 Hz`).
+7. Worst Crossfire loop `<= 25,200` cycles on the linked `board-f103` motors ELF across the 6 flight replays of `SPEED.md`.
+8. All 5 danger checks pass (ground pre-takeoff, landing/bounce, knock, lost propeller, smooth output across limit changes).
+
+*Final results appended below only after the pre-registered commit and single run on `>= 1400000`.*
+
+---
+
 ### Reproduce
 ```sh
 export RUSTUP_HOME=/home/mtnqln/projects/drone/drone-quad/build/rust/rustup CARGO_HOME=$PWD/software/build/cargo CARGO_TARGET_DIR=$PWD/software/target
