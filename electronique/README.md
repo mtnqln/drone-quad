@@ -7,6 +7,7 @@
 
 Each drone would have its own GEPRC kit so both share the same Rust target.
 See the [status](STATUT.md) and the [rules](AGENTS.md).
+Measure the real parts with the [measuring sheet](MEASURE.md) (issue 26): ruler, kitchen scale, multimeter optional, no caliper.
 
 ## Board and wiring
 This applies to both drones. The buying files link here. Complete beginner guide: [Wiring guide](WIRING.md).
