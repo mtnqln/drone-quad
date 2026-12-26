@@ -314,7 +314,7 @@ Replaces the P3 results below and above. Simulation only: nothing here was measu
 - **Two opposite motors lost:** hopeless with this code. The four choices are the same within a few J from 8 m (43 to 45 J grand, 16 to 19 J petit).
 - **Detector:** right motor in every detection of one lost propeller; half in 85 ms, 95 % in 118 to 138 ms (grand) and 222 to 352 ms (petit). In 3 to 9 % of the flights nothing is detected, often because the kernel cut first.
 - **Healthy flights, 16 s each, knocks to 14 rad/s, gusts, 2 to 90 % battery, one motor down to 65 %, wake, landing, second takeoff** (seeds 930000 to 939999): 0 false alarms in 10,000 on each drone, so under 3 in 10,000 flights (95 %), or under 1 in 13 h of such flying. The detector of the first study gives 987 and 981 in 1,000.
-- **The present kernel also stops healthy motors** in these hard flights: 18 % (grand) and 6 % (petit), mostly `WildTakeoff` and `UpsideDown` in the air. It also cuts 3 % (grand) and 7 % (petit) of the flights just after the loss, mostly by `WildTakeoff`: vibration and gusts seem to keep the takeoff check open. To look at with the owner of the kernel; not verified on a real drone.
+- **The present kernel also stops healthy motors** in these hard flights: 18 % (grand) and 6 % (petit), mostly `WildTakeoff` and `UpsideDown` in the air. It also cuts 3 % (grand) and 7 % (petit) of the flights just after the loss, mostly by `WildTakeoff`. Explained and corrected in issue 282, below; gusts and vibration were not the cause.
 - **Cost, Cortex-M4F, longest path counted by `probe/lostprop_m4f.py`, not measured on a chip:** reading the messages 260 cycles at each loop, detector 1,829 at 500 Hz, descent 1,218 at each loop in place of the kernel. One loop at 8 kHz and 168 MHz has 21,000. No motor speeds on Crossfire: no detector there.
 
 **First final, failed** (seeds 900000 to 900299): same means within 1.5 J, but one `petit-drone` from 15 m climbed 130 m. The loss was seen after 1 s and the thrust learned meanwhile was wrong. Corrected, kept as a test, then 0 of 20,000 other flights above 10 m.
@@ -322,6 +322,46 @@ Replaces the P3 results below and above. Simulation only: nothing here was measu
 **Reference for people:** the USA limits drones over people without a certificate of airworthiness to the harm of [11 ft·lb (14.9 J)](https://www.law.cornell.edu/cfr/text/14/107.120) in category 2 and [25 ft·lb (33.9 J)](https://www.law.cornell.edu/cfr/text/14/107.130) in category 3; category 2 also bans open propellers that cut skin. These are limits of harm, not of falling energy, and not our law: used here only as an order of size.
 
 **Reproduce:** `lostprop replay | look | tune | ablate | quiet | sweep | high | final`, built with `cargo build --release -p research`. `python3 -B software/research/probe/lostprop_m4f.py software/build/lostprop-m4f`.
+
+### Wrong Stops in Hard Healthy Flights (issue 282)
+
+Simulation only. Command: `cargo run --release -p research --features shadow --bin takeoff`. The feature copies both flight kernels at build time; the copies can note a stop and fly on. The flights are those of `lostprop quiet`.
+
+**Before the change, 2,000 flights per drone** (seeds 40000 to 41999). A stop is wrong if the same flight without it comes back under control and stays so for 2 s. "f32" is `vol`, "integer" is `fixed`.
+
+| Drone | Kernel | Wrong, in the air | Right, in the air | Touching the ground | Wrong by `WildTakeoff` | Wrong by `UpsideDown` |
+|---|---|---:|---:|---:|---:|---:|
+| grand | f32 | 273 | 10 | 8 | 150 | 122 |
+| grand | integer | 343 | 11 | 8 | 217 | 125 |
+| petit | f32 | 110 | 1 | 2 | 31 | 77 |
+| petit | integer | 114 | 0 | 3 | 39 | 74 |
+
+**The guess of the issue was wrong.** Without gusts, or without vibration, the number of wrong stops stays the same (500 to 1,000 flights each). Two other causes, each proven by one change:
+
+1. **One weak motor keeps the takeoff check open.** The drone then turns slowly for the whole flight, 0.1 to 0.35 rad/s, and the check asked for less than 0.10. In over 10 % of the flights it never ended. A later knock that turns the drone, mostly over 7 rad/s, was then a `WildTakeoff`. Without this one condition: 0 such stops in 700 flights.
+2. **A short push down looked like upside down.** The filter of 30 ms kept a push of 2 to 3 m/s for longer than the 80 ms of the check, also after the takeoff. Without pushes: 0 such stops.
+
+**Needed for a wrong stop:** a knock. Half the size: 1.5 % (grand) and 1 % (petit) of the flights. None: 0 to 0.2 %. The sticks, the battery, the gusts and the vibration are not needed. `WildTakeoff` also needs a weak motor: with none under 90 % it falls by about two thirds. The campaigns of the simulator have knocks of this size (4 m/s and 22 rad/s) but no weak motor with a knock. So they never showed it. The 12,000 correct starts of issue 267 have a weak motor and gusts but no knock: 0 stops in the air.
+
+**The change, the same in both kernels.**
+
+- The yaw limit follows the highest rate seen, from 0.10 up to 0.35 rad/s, and each new highest rate starts the 1.5 s again: a reversed drive always grows, a weak motor does not.
+- This starts only after a lift, a change of 3 m/s² in the filtered vertical acceleration. Without it, a drone held on the ground by a missing propeller and turning slowly ended its check too early: 108 of 1,000 starts instead of 6 (petit).
+- The vertical acceleration of the upside-down check is limited to 15 m/s².
+
+**Tried and refused:** a higher fixed limit (0.20 to 0.35 rad/s): reversed yaw escaped in 4 of 1,500 takeoffs instead of 1. Ending the roll and pitch part alone: the yaw part still stopped healthy flights. Leaving out strong shocks instead of limiting them: motors on for up to 386 ms on the back instead of 134. A limit on the roll and pitch commands instead of the lift: does not separate a weak motor from a missing propeller.
+
+**Known gap:** in a perfect hover that never moves up or down, there is no lift and the check stays as before.
+
+**Rule, written before the final flights.** New seeds, used once, old and new kernels on the same flights: 10,000 hard healthy flights per drone (940000 to 949999), 2,000 gentle ones (`sticks=0 climb=0.1`, 990000 to 991999), 2,000 takeoffs for each of nine wiring faults (950000 to 951999, throttle down for 0.4 s first, because the rig drops the drone by 12 mm), 3,000 throws on the back (960000 to 962999), 300 lost propellers per height (970000 to 970299). For each drone and each kernel:
+
+1. wrong stops in the air: at most a tenth of the old number in the hard flights, a fifth in the gentle ones, and at most 1 % of the flights (a first draft said 0.5 %; the tuning flights gave 0 to 0.7 %);
+2. wiring: for each fault, the new kernel never misses more takeoffs than the old one, its 99 % and worst times are at most 20 ms longer, and its check ends before the stop in at most 1 % more of the takeoffs;
+3. on its back on the ground: 99 % of the motor times at most 20 ms longer;
+4. lost propeller: mean energy at most 3 % higher at each height (`vol` only);
+5. the 5,000 wiring starts and the full matrix of issue 267 stay in their deadlines, and the worst loop of the Crossfire stays under 25,200 cycles.
+
+If a point fails, it is written here as a failure.
 
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
