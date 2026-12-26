@@ -4,10 +4,11 @@ cd "$(dirname "$0")"
 export CARGO_HOME="$PWD/build/cargo"
 export CARGO_TARGET_DIR="$PWD/target"
 usage() {
-    echo "Usage : ./software/drone [demo|backtest|test|firmware|setup|ui] [grand-drone|petit-drone]"
+    echo "Usage : ./software/drone [demo|backtest|test|firmware|crossfire|setup|ui] [grand-drone|petit-drone]"
     echo "  ui         open the read-only local flight dashboard in a browser (demo without hardware)"
     echo "  setup      set up a board step by step: --sim without hardware, --port /dev/ttyACM0 with a board"
     echo "  firmware   run PC tests and build the images: F405 for one drone or both, and Crossfire"
+    echo "  crossfire  build the Crossfire image without motors, check it, say GOOD or DO NOT FLASH. Opens no port"
     echo "  demo       sept essais Rust rapides (par défaut)"
     echo "  backtest   rejouer les scénarios Rust des deux drones"
     echo "  test       tout vérifier, y compris les pannes et les interfaces"
@@ -19,6 +20,50 @@ fi
 if [ "${1-}" = ui ]; then
     shift
     exec cargo run --quiet --offline --locked -p ui -- "$@"
+fi
+# The only image that may be written on the Crossfire board. Never opens a port, never takes an image from outside.
+if [ "${1-}" = crossfire ]; then
+    good=
+    trap '[ -n "$good" ] || { echo; echo "DO NOT FLASH: ${why-the check did not end}"; }' EXIT
+    trap 'exit 1' HUP INT TERM
+    stop() { why=$1; exit 1; }
+    [ "$#" -eq 1 ] || stop "crossfire takes no argument, and never prepares an image with motors"
+    target=thumbv7m-none-eabi
+    [ -d "$(rustc --print sysroot)/lib/rustlib/$target" ] || stop "the Rust target $target is not installed"
+    mkdir -p "$CARGO_TARGET_DIR"
+    folder=$(mktemp -d "$CARGO_TARGET_DIR/crossfire.XXXXXX")
+    elf="$folder/ares-crossfire" image="$folder/image.bin" log="$folder/log.txt"
+    echo "1/3 PC tests and image without motors"
+    (
+        cd boards/ares-crossfire
+        # In a folder of its own, so another build cannot change the file.
+        cargo test --quiet --offline --locked &&
+            cargo build --quiet --offline --locked --release --target "$target" --no-default-features --target-dir "$folder/build"
+    ) >"$log" 2>&1 || { tail -n 30 "$log"; stop "the tests or the build failed, see $log"; }
+    cp "$folder/build/$target/release/board-f103" "$elf" || stop "the build gave no image"
+    rm -r "$folder/build"
+    cargo run --quiet --offline --locked --release -p virtual -- save "$elf" "$image" || stop "wrong image"
+    echo "2/3 Virtual board: all its tests, then 200 random boards. Some minutes"
+    VIRTUAL_IMAGES=$folder VIRTUAL_REQUIRED=1 CASES=200 cargo test --offline --locked --release -p virtual \
+        --test raw --test chip --test start --test campaign -- --include-ignored >"$log" 2>&1 ||
+        { tail -n 30 "$log"; stop "the virtual board found a fault, see $log"; }
+    # Each of the four files ran, with nothing skipped, ignored or left out.
+    [ "$(grep -c '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;' "$log")" -eq 4 ] &&
+        [ "$(grep -c '^test result:' "$log")" -eq 4 ] && ! grep -q SKIPPED "$log" || stop "a test was skipped, see $log"
+    echo "3/3 Same file as at the start"
+    cargo run --quiet --offline --locked --release -p virtual -- save "$elf" "$image.again" || stop "wrong image"
+    cmp "$image" "$image.again" || stop "the image changed during the tests"
+    rm "$image.again"
+    # The flash tool refuses an image without this file.
+    sha256sum "$image" >"$image.sha256"
+    good=1
+    echo
+    grep '^test result:' "$log" | awk '{n += $4} END {print "Tests of the virtual board: " n " passed, 0 skipped"}'
+    echo "Image:   $image"
+    echo "Size:    $(wc -c <"$image") bytes"
+    echo "SHA-256: $(cut -c1-64 "$image.sha256")"
+    echo "GOOD: without motors, passed on the virtual board. The real board stays not verified."
+    exit 0
 fi
 if [ "$#" -gt 2 ]; then usage >&2; exit 2; fi
 mode=${1-demo}

@@ -2,11 +2,26 @@
 use virtual_board::{chip::PADS, pins::Drive, *};
 
 const USAGE: &str = "Usage: virtual [motors] [fast]
+       virtual save ELF BIN
   motors  the image with motors, else the one without
-  fast    smallest count of cycles for each instruction, else the largest";
+  fast    smallest count of cycles for each instruction, else the largest
+  save    writes the bytes for the flash tool, only from an image without motors";
 
 fn main() {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
+    if let [what, from, to] = &arguments[..] {
+        if what == "save" {
+            let done = std::fs::read(from)
+                .map_err(|e| e.to_string())
+                .and_then(|file| virtual_board::raw::raw(&file))
+                .and_then(|raw| std::fs::write(to, raw).map_err(|e| e.to_string()));
+            if let Err(e) = done {
+                eprintln!("Refused, {from}: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
     if arguments.iter().any(|a| a != "motors" && a != "fast") {
         eprintln!("{USAGE}");
         std::process::exit(2);

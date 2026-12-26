@@ -6,6 +6,7 @@ pub mod chip;
 pub mod clocks;
 pub mod i2c;
 pub mod pins;
+pub mod raw;
 pub mod sensor;
 pub mod serial;
 pub mod timer;
@@ -233,6 +234,9 @@ impl Board {
     }
     pub fn chip_mut(&mut self) -> &mut Chip {
         &mut self.cpu.bus
+    }
+    pub fn flash(&self) -> &[u8] {
+        &self.cpu.memory[0].data
     }
     pub fn now(&self) -> Ps {
         self.cpu.bus.clocks.time.ps()
