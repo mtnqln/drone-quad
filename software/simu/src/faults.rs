@@ -724,206 +724,9 @@ fn pilot_frame(
 /// Run a `FaultTrial` at `hz` (400 or 8000 Hz) using the real `controle::Vol<F>`.
 pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
     fn run_const<const F: u32>(trial: &FaultTrial) -> Result<FaultReport, Erreur> {
-        let period = u64::from(1_000_000 / F);
-        let dt = 1.0 / f64::from(F);
-        let mut start = trial.start;
-        start.position[2] = start.position[2].max(HALF_HEIGHT);
-        let mut body = ContactBody::new(trial.physique, start, trial.fault);
-        body.force = body
-            .compute_forces(
-                start.position,
-                start.vitesse,
-                start.q,
-                start.omega,
-                start.poussees,
-                0,
-            )
-            .0;
-        let mut alea = Alea::new(trial.seed);
-        let phases = Capteurs::phases(&mut alea);
-        let sensors = Capteurs::new(trial.drone, trial.capteurs, phases);
-        let mut wind = trial.gusts.map(|g| Wind::new(g, trial.seed)).transpose()?;
-        let mut battery = trial.power.map(Battery::new).transpose()?;
-        let full_thrust = 4.0
-            * trial
-                .physique
-                .poussee_max_moteur
-                .min(trial.physique.poussee_max_chassis);
-
-        let init_angles = trial.kernel_angles.unwrap_or_else(|| trial.start.angles());
-        let mut kernel = Noyau::<F>::new(trial.drone, init_angles).ok_or(Erreur::Parametre)?;
-        let hold_z = if trial.start.position[2] < 0.2 {
-            2.0
-        } else {
-            trial.start.position[2]
-        };
-        let mut pilote = Pilote::new(trial.drone, Some(hold_z));
-        crate::study::trim(&mut pilote, trial.power);
-
-        let board_deg = match trial.fault {
-            PlantFault::BoardYawDeg(d) => d,
-            _ => 0,
-        };
-        let fault_ref_us = match trial.fault {
-            PlantFault::MidAirPropLoss { at_us, .. } | PlantFault::Impact { at_us, .. } => {
-                Some(at_us)
-            }
-            _ => None,
-        };
-
-        let mut report = FaultReport {
-            final_mode: Mode::Repos,
-            raised_us: None,
-            first_impact_us: None,
-            cut_us: None,
-            zero_output: false,
-            cut_reason: None,
-            accel_axis_at_cut: None,
-            time_to_cut_ms: None,
-            max_tilt_before_cut_deg: 0.0,
-            tilt_at_cut_deg: None,
-            max_tilt_total_deg: 0.0,
-            max_omega_before_cut: 0.0,
-            max_accel_m_s2: 0.0,
-            hardest_landing_m_s: 0.0,
-            max_altitude_m: trial.start.position[2],
-            motors_after_cut: false,
-            stayed_cut_while_on: true,
-            restarted_after_cycle: false,
-            end: trial.start,
-        };
-
-        let [ra, rb] = trial.drone.rotation_stationnaire_hz;
-        let rotor_hz_base = 0.5 * (ra + rb);
-        let weight = trial.drone.poids_n();
-        let mut rotor = 0.0;
-        let mut touched_after_drop = false;
-        let mut prev_on_ground = body.etat.au_sol;
-        let mut radio = pilote.trame(0, &body.etat);
-        let mut rng_axes = (u64::MAX, [0.0; 3], 0.0);
-        let mut saw_disarm_after_cut = false;
-
-        for k in 0..trial.duration_us / period {
-            let t_us = k * period;
-            let state = body.etat;
-            if t_us.is_multiple_of(20_000u64.max(period)) {
-                radio = pilot_frame(
-                    trial.program,
-                    &pilote,
-                    t_us,
-                    &state,
-                    touched_after_drop,
-                    &mut rng_axes,
-                );
-            }
-            if radio.armement && radio.gaz > 0.05 {
-                report.raised_us.get_or_insert(t_us);
-            }
-            let consigne = radio.lien_ok.then(|| Consigne {
-                age_us: t_us as i64 - radio.date_us as i64,
-                active: radio.armement,
-                axes: radio.axes,
-                gaz: radio.gaz,
-            });
-
-            let mut imu =
-                sensors.mesurer(t_us as f64 * 1e-6, &state, body.force, rotor, &alea.bruit());
-            if board_deg != 0 {
-                imu.gyro = rotate_board(imu.gyro, board_deg);
-                imu.accel = rotate_board(imu.accel, board_deg);
-            }
-            if trial.clip_accel {
-                imu.accel = imu.accel.map(|v| v.clamp(-157., 157.));
-            }
-            let accel_norm =
-                (imu.accel[0].powi(2) + imu.accel[1].powi(2) + imu.accel[2].powi(2)).sqrt();
-            report.max_accel_m_s2 = report.max_accel_m_s2.max(accel_norm);
-
-            let tours_hz =
-                rotor_hz_base * (state.poussees.iter().sum::<f64>().max(0.0) / weight).sqrt();
-            rotor = (rotor + TAU * tours_hz * dt) % TAU;
-
-            let mesures = Mesures {
-                temps_us: t_us,
-                imu_us: t_us,
-                gyro: imu.gyro,
-                accel: imu.accel,
-                regime: Some(tours_hz * 60.0),
-                aide_demandee: false,
-            };
-            kernel.tension(battery.as_ref().map(Battery::voltage_v));
-            let sortie: Sortie = kernel.pas(&mesures, consigne, None);
-            report.final_mode = sortie.mode;
-            report.zero_output |= radio.armement && radio.gaz > 0.05 && sortie.moteurs == [0.; 4];
-
-            let tilt_deg = state.cos_inclinaison().clamp(-1.0, 1.0).acos().to_degrees();
-            let omega_norm =
-                (state.omega[0].powi(2) + state.omega[1].powi(2) + state.omega[2].powi(2)).sqrt();
-            report.max_tilt_total_deg = report.max_tilt_total_deg.max(tilt_deg);
-            report.max_altitude_m = report.max_altitude_m.max(state.position[2]);
-
-            if matches!(sortie.mode, Mode::Arret | Mode::Coupure) && report.cut_us.is_none() {
-                report.cut_us = Some(t_us);
-                report.cut_reason = kernel.cut_reason();
-                report.accel_axis_at_cut =
-                    Some(imu.accel.map(f64::abs).into_iter().fold(0., f64::max));
-                report.tilt_at_cut_deg = Some(tilt_deg);
-                let start_ref = fault_ref_us
-                    .or(report.first_impact_us)
-                    .or(report.raised_us)
-                    .unwrap_or(0);
-                report.time_to_cut_ms = Some(t_us.saturating_sub(start_ref) as f64 * 1e-3);
-            }
-            if report.cut_us.is_none() {
-                report.max_tilt_before_cut_deg = report.max_tilt_before_cut_deg.max(tilt_deg);
-                report.max_omega_before_cut = report.max_omega_before_cut.max(omega_norm);
-            } else {
-                if !radio.armement {
-                    saw_disarm_after_cut = true;
-                }
-                if radio.armement && !saw_disarm_after_cut && sortie.mode == Mode::Pilote {
-                    report.stayed_cut_while_on = false;
-                }
-                if saw_disarm_after_cut && radio.armement && sortie.mode == Mode::Pilote {
-                    report.restarted_after_cycle = true;
-                }
-            }
-            if matches!(sortie.mode, Mode::Repos | Mode::Arret | Mode::Coupure) {
-                report.motors_after_cut |= sortie.moteurs != [0.0; 4];
-            }
-
-            let mut cmd = sortie.moteurs;
-            if let Some(w) = &mut wind {
-                let (mean, gust) = (trial.physique.vent, w.at(t_us));
-                body.p.vent = std::array::from_fn(|i| mean[i] + gust[i]);
-            }
-            if let Some(b) = &mut battery {
-                let load = state.poussees.iter().sum::<f64>() / full_thrust;
-                cmd = b.step(cmd, load, dt);
-            }
-            body.step(cmd, dt, t_us)?;
-
-            let wall_hit = body
-                .wall_x
-                .is_some_and(|wx| body.etat.position[0] + trial.physique.bras >= wx);
-            if wall_hit {
-                report.first_impact_us.get_or_insert(t_us);
-            }
-            if !prev_on_ground && body.etat.au_sol {
-                report.hardest_landing_m_s = report.hardest_landing_m_s.min(state.vitesse[2]);
-                if matches!(trial.program, StickProgram::GroundCrash { .. }) {
-                    report.first_impact_us.get_or_insert(t_us);
-                }
-                if let StickProgram::HardLanding { drop_us, .. } = trial.program {
-                    if t_us >= drop_us {
-                        touched_after_drop = true;
-                    }
-                }
-            }
-            prev_on_ground = body.etat.au_sol;
-        }
-        report.end = body.etat;
-        Ok(report)
+        let angles = trial.kernel_angles.unwrap_or_else(|| trial.start.angles());
+        let mut kernel = Noyau::<F>::new(trial.drone, angles).ok_or(Erreur::Parametre)?;
+        run_fault_with(trial, F, &mut kernel)
     }
 
     match hz {
@@ -934,6 +737,209 @@ pub fn run_fault(trial: &FaultTrial, hz: u32) -> Result<FaultReport, Erreur> {
         8000 => run_const::<8000>(trial),
         _ => Err(Erreur::Parametre),
     }
+}
+
+/// The same with another controller. It must already know `kernel_angles`.
+pub fn run_fault_with(
+    trial: &FaultTrial,
+    hz: u32,
+    kernel: &mut impl Controleur,
+) -> Result<FaultReport, Erreur> {
+    let period = u64::from(1_000_000 / hz);
+    let dt = 1.0 / f64::from(hz);
+    let mut start = trial.start;
+    start.position[2] = start.position[2].max(HALF_HEIGHT);
+    let mut body = ContactBody::new(trial.physique, start, trial.fault);
+    body.force = body
+        .compute_forces(
+            start.position,
+            start.vitesse,
+            start.q,
+            start.omega,
+            start.poussees,
+            0,
+        )
+        .0;
+    let mut alea = Alea::new(trial.seed);
+    let phases = Capteurs::phases(&mut alea);
+    let sensors = Capteurs::new(trial.drone, trial.capteurs, phases);
+    let mut wind = trial.gusts.map(|g| Wind::new(g, trial.seed)).transpose()?;
+    let mut battery = trial.power.map(Battery::new).transpose()?;
+    let full_thrust = 4.0
+        * trial
+            .physique
+            .poussee_max_moteur
+            .min(trial.physique.poussee_max_chassis);
+
+    let hold_z = if trial.start.position[2] < 0.2 {
+        2.0
+    } else {
+        trial.start.position[2]
+    };
+    let mut pilote = Pilote::new(trial.drone, Some(hold_z));
+    crate::study::trim(&mut pilote, trial.power);
+
+    let board_deg = match trial.fault {
+        PlantFault::BoardYawDeg(d) => d,
+        _ => 0,
+    };
+    let fault_ref_us = match trial.fault {
+        PlantFault::MidAirPropLoss { at_us, .. } | PlantFault::Impact { at_us, .. } => Some(at_us),
+        _ => None,
+    };
+
+    let mut report = FaultReport {
+        final_mode: Mode::Repos,
+        raised_us: None,
+        first_impact_us: None,
+        cut_us: None,
+        zero_output: false,
+        cut_reason: None,
+        accel_axis_at_cut: None,
+        time_to_cut_ms: None,
+        max_tilt_before_cut_deg: 0.0,
+        tilt_at_cut_deg: None,
+        max_tilt_total_deg: 0.0,
+        max_omega_before_cut: 0.0,
+        max_accel_m_s2: 0.0,
+        hardest_landing_m_s: 0.0,
+        max_altitude_m: trial.start.position[2],
+        motors_after_cut: false,
+        stayed_cut_while_on: true,
+        restarted_after_cycle: false,
+        end: trial.start,
+    };
+
+    let [ra, rb] = trial.drone.rotation_stationnaire_hz;
+    let rotor_hz_base = 0.5 * (ra + rb);
+    let weight = trial.drone.poids_n();
+    let mut rotor = 0.0;
+    let mut touched_after_drop = false;
+    let mut prev_on_ground = body.etat.au_sol;
+    let mut radio = pilote.trame(0, &body.etat);
+    let mut rng_axes = (u64::MAX, [0.0; 3], 0.0);
+    let mut saw_disarm_after_cut = false;
+
+    for k in 0..trial.duration_us / period {
+        let t_us = k * period;
+        let state = body.etat;
+        if t_us.is_multiple_of(20_000u64.max(period)) {
+            radio = pilot_frame(
+                trial.program,
+                &pilote,
+                t_us,
+                &state,
+                touched_after_drop,
+                &mut rng_axes,
+            );
+        }
+        if radio.armement && radio.gaz > 0.05 {
+            report.raised_us.get_or_insert(t_us);
+        }
+        let consigne = radio.lien_ok.then(|| Consigne {
+            age_us: t_us as i64 - radio.date_us as i64,
+            active: radio.armement,
+            axes: radio.axes,
+            gaz: radio.gaz,
+        });
+
+        let mut imu = sensors.mesurer(t_us as f64 * 1e-6, &state, body.force, rotor, &alea.bruit());
+        if board_deg != 0 {
+            imu.gyro = rotate_board(imu.gyro, board_deg);
+            imu.accel = rotate_board(imu.accel, board_deg);
+        }
+        if trial.clip_accel {
+            imu.accel = imu.accel.map(|v| v.clamp(-157., 157.));
+        }
+        let accel_norm =
+            (imu.accel[0].powi(2) + imu.accel[1].powi(2) + imu.accel[2].powi(2)).sqrt();
+        report.max_accel_m_s2 = report.max_accel_m_s2.max(accel_norm);
+
+        let tours_hz =
+            rotor_hz_base * (state.poussees.iter().sum::<f64>().max(0.0) / weight).sqrt();
+        rotor = (rotor + TAU * tours_hz * dt) % TAU;
+
+        let mesures = Mesures {
+            temps_us: t_us,
+            imu_us: t_us,
+            gyro: imu.gyro,
+            accel: imu.accel,
+            regime: Some(tours_hz * 60.0),
+            aide_demandee: false,
+        };
+        kernel.etat(t_us, &state);
+        kernel.tension(battery.as_ref().map(Battery::voltage_v));
+        let sortie: Sortie = kernel.pas(&mesures, consigne, None);
+        report.final_mode = sortie.mode;
+        report.zero_output |= radio.armement && radio.gaz > 0.05 && sortie.moteurs == [0.; 4];
+
+        let tilt_deg = state.cos_inclinaison().clamp(-1.0, 1.0).acos().to_degrees();
+        let omega_norm =
+            (state.omega[0].powi(2) + state.omega[1].powi(2) + state.omega[2].powi(2)).sqrt();
+        report.max_tilt_total_deg = report.max_tilt_total_deg.max(tilt_deg);
+        report.max_altitude_m = report.max_altitude_m.max(state.position[2]);
+
+        if matches!(sortie.mode, Mode::Arret | Mode::Coupure) && report.cut_us.is_none() {
+            report.cut_us = Some(t_us);
+            report.cut_reason = kernel.cut_reason();
+            report.accel_axis_at_cut = Some(imu.accel.map(f64::abs).into_iter().fold(0., f64::max));
+            report.tilt_at_cut_deg = Some(tilt_deg);
+            let start_ref = fault_ref_us
+                .or(report.first_impact_us)
+                .or(report.raised_us)
+                .unwrap_or(0);
+            report.time_to_cut_ms = Some(t_us.saturating_sub(start_ref) as f64 * 1e-3);
+        }
+        if report.cut_us.is_none() {
+            report.max_tilt_before_cut_deg = report.max_tilt_before_cut_deg.max(tilt_deg);
+            report.max_omega_before_cut = report.max_omega_before_cut.max(omega_norm);
+        } else {
+            if !radio.armement {
+                saw_disarm_after_cut = true;
+            }
+            if radio.armement && !saw_disarm_after_cut && sortie.mode == Mode::Pilote {
+                report.stayed_cut_while_on = false;
+            }
+            if saw_disarm_after_cut && radio.armement && sortie.mode == Mode::Pilote {
+                report.restarted_after_cycle = true;
+            }
+        }
+        if matches!(sortie.mode, Mode::Repos | Mode::Arret | Mode::Coupure) {
+            report.motors_after_cut |= sortie.moteurs != [0.0; 4];
+        }
+
+        let mut cmd = sortie.moteurs;
+        if let Some(w) = &mut wind {
+            let (mean, gust) = (trial.physique.vent, w.at(t_us));
+            body.p.vent = std::array::from_fn(|i| mean[i] + gust[i]);
+        }
+        if let Some(b) = &mut battery {
+            let load = state.poussees.iter().sum::<f64>() / full_thrust;
+            cmd = b.step(cmd, load, dt);
+        }
+        body.step(cmd, dt, t_us)?;
+
+        let wall_hit = body
+            .wall_x
+            .is_some_and(|wx| body.etat.position[0] + trial.physique.bras >= wx);
+        if wall_hit {
+            report.first_impact_us.get_or_insert(t_us);
+        }
+        if !prev_on_ground && body.etat.au_sol {
+            report.hardest_landing_m_s = report.hardest_landing_m_s.min(state.vitesse[2]);
+            if matches!(trial.program, StickProgram::GroundCrash { .. }) {
+                report.first_impact_us.get_or_insert(t_us);
+            }
+            if let StickProgram::HardLanding { drop_us, .. } = trial.program {
+                if t_us >= drop_us {
+                    touched_after_drop = true;
+                }
+            }
+        }
+        prev_on_ground = body.etat.au_sol;
+    }
+    report.end = body.etat;
+    Ok(report)
 }
 
 /// Helper to make a rotated initial-tilt state for tests (e.g. slope or ground crash).

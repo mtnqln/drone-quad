@@ -5,6 +5,9 @@
 //! `software/simulation/`, `aide` and `diagnostic` that of `software/ia/`.
 //! `boucle` links them to a `Controleur` without allocating memory during the flight.
 //! Frames: world East-North-Up, body forward-left-up. SI units, dates in µs.
+/// The f32 kernel, for tests that compare another one with it.
+pub use controle;
+
 pub mod aide;
 pub mod alea;
 pub mod boucle;
