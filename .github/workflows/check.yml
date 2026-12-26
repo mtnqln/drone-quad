@@ -1,5 +1,9 @@
 name: check
-on: [push, pull_request]
+# Once per change: the pull request, then main after the merge.
+on:
+  pull_request:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
