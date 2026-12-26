@@ -13,7 +13,7 @@ concurrency:
 jobs:
   software:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       RUSTUP_TOOLCHAIN: "1.98.1"
       # Same folders as ./software/drone.
@@ -60,3 +60,22 @@ jobs:
           python3 -B -m unittest discover -s software -t .
           python3 -B -m unittest discover -s software/vol/tools
           python3 -B -m unittest test_architecture test_mutations test_simulation test_integration_vol_ia
+  # Its window crates are outside the workspace, so it has its own job. No test opens a window.
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.98.1"
+      CARGO_HOME: ${{ github.workspace }}/software/build/cargo
+      CARGO_TARGET_DIR: ${{ github.workspace }}/software/target
+    defaults:
+      run:
+        working-directory: software/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt --no-self-update
+      - run: cargo fetch --locked
+      - run: cargo fmt --check
+      - run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - run: cargo test --offline --locked
