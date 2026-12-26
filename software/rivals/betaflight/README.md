@@ -2,12 +2,13 @@
 
 **No — we do not beat fair-tuned Betaflight `2026.12.2` SITL in our simulator at `1000 Hz` (matched Angle mode `37°`, `230/260 deg/s`, `AIRMODE` ON, gyro+accel only, no motor speed).** Our active `Present` kernel beats shipped Betaflight *defaults* (`S_real` `1.000` vs `2.929`/`3.330`), and ties `BF chosen` within the 95% CI vs `Present` with RPM (`0.886 [-20.9, +1.9]` grand; `0.905 [-17.8, +4.3]` petit), **but loses to `BF chosen` against fair `Present (no RPM)`** (`1.037 → 0.886`, `-14.6% [-24.3, -1.8]`; `1.045 → 0.905`, `-13.4% [-21.1, -1.6]`). `PresentTuned` *(not active, refused by its safety rule)* leads at `0.787 / 0.669`.
 
-Betaflight runs unchanged over `127.0.0.1` (`2026.12.2`, `f2dcc029b93038e3bb7db1f6add578cea8463cbb`, `EXTRA_FLAGS="-DENABLE_SIMULATOR_GYROPID_SYNC=1"`). No GPL flight source is read or copied.
+Betaflight runs unchanged over `127.0.0.1` (`2026.12.2`, `f2dcc029b93038e3bb7db1f6add578cea8463cbb`, `EXTRA_FLAGS="-DENABLE_SIMULATOR_GYROPID_SYNC=1"`). The SITL interface files were read for packet layouts, units and ports ([`protocol.rs`](src/protocol.rs) names them). No Betaflight code is copied, and its flight control source was not used.
 
 ## Pre-registered setup (committed `a7d4617` before running `0xD110_0000..0xD113_0000`)
 
 - **Seeds:** `TRAIN = 0xD110_0000` (`4` `TRAIN_REAL` groups × `1`, same loss as `PresentTuned`, `48 quasi + 48 refine` + 3 presets: `default`, `filter_lpf_dyn`, `filter_notch_lpf`; bounds `p_rp [10,120]`, `d_rp [5,80]`, `p_yaw [5,100]`, `i_yaw [5,140]`), `CHOOSE = 0xD111_0000` (10 configs, 6×2 flights, picked by `(fell, S_real)`), `FINAL = 0xD112_0000` (once: 7×12 = 84 flights/drone), `ATTACK = 0xD113_0000`.
 - **Chosen on `CHOOSE` (both beat `default`):** `grand` = `25,0,120,161,78,191,97,5,171,88,93` (`0.798` vs default `3.112`); `petit` = `36,14,51,79,63,14,96,24,60,131,66` (`0.785` vs default `3.979`). Format: `angle_p,angle_ff,p_rp,i_rp,d_rp,f_rp,p_y,i_y,g_lpf,d_lpf,notch`.
+- **What `S_real` counts:** 35 % gust angle error, 25 % step delay, 20 % step overshoot, 20 % descent wobble. It does **not** count weak motor, low battery, late readings or knocks: read the per-group errors for those.
 - **Metric note:** Frozen `S_real` has no `+10` knock penalty; `S_no_shake` removes the descent wobble term; `lossF = S_real + 10*crashed` vs `lossFell = S_real + 10*fell` separates falling from still shaking (`> 0.5 rad/s` RMS last 0.5 s).
 
 ## Final results (`FINAL = 0xD112_0000`, 84 flights/drone, 1000 Hz, `to=0`, `ab=false`)
@@ -24,6 +25,8 @@ Betaflight runs unchanged over `127.0.0.1` (`2026.12.2`, `f2dcc029b93038e3bb7db1
 | `petit` | `PresentTuned` *(not active)* | `0.669` (`-33.1% [-38.8, -21.4]` / `-36.0%`) | `0.759` | `0.7 / 0.7` | `19.12` | `0 / 0 / 0` |
 | `petit` | BF `2026.12.2` default | `3.330` (`+233.0% [+140, +551]` / `+219%`) | `2.420` | `93.3 / 3.3` | `33.59` | `0 / 9 / 9` |
 | `petit` | BF `2026.12.2` chosen | **`0.905`** (`-9.5% [-17.8, +4.3]` / **`-13.4% [-21.1, -1.6]`**) | `1.064` | `0.9 / 0.9` | **`20.65`** | `0 / 0 / 0` |
+
+**Our refused gains against `BF chosen`** (same flights, bootstrap redone in review): `PresentTuned` is better on `petit` (`-33.5 to -17.5 %`) and not clearly different on `grand` (`-22.9 to +1.5 %`). They are not in the firmware: they fail our safety rule (issue 278).
 
 **Per-group angle error (`BF chosen` vs `Present` / `Present no RPM`, 95% CI):**
 - `grand`: gust `+6.5% [-15.7, +38.5]` / `+6.2%`, step `+29.3% [+26.3, +31.9]` / `+29.5%`, descent **`-32.0% [-48.2, -11.9]`** / `-32.3%`, knock `+13.5% [+5.6, +19.1]` / `+13.2%`, low_bat **`-33.3% [-46.4, -18.4]`** / `-33.7%`, weak_motor **`-81.3% [-87.8, -71.9]`** / `-81.6%`, late_read **`-30.3% [-41.0, -16.7]`** / `-30.2%`.
