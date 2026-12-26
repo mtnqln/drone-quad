@@ -358,6 +358,36 @@ body {
   border-color: var(--danger-border);
 }
 
+.alarm-item:first-child[data-level="danger"] {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-width: 3px;
+  border-left-width: 12px;
+  padding: 16px 18px;
+}
+
+.alarm-item:first-child[data-level="danger"] .alarm-what {
+  font-size: clamp(1.25rem, 3.2vw, 1.7rem);
+}
+
+.alarm-item:first-child[data-level="danger"] .alarm-action,
+.alarm-item:first-child[data-level="danger"] .alarm-action strong {
+  color: var(--danger-ink);
+}
+
+.attitude-note {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  text-align: center;
+}
+
+.attitude-note[hidden] { display: none; }
+
 .alarm-top {
   display: flex;
   flex-wrap: wrap;
@@ -765,7 +795,7 @@ body {
   </header>
 
   <section class="stale-banner" id="stale-banner" role="alert" hidden>
-    <div class="stale-title">DATA IS OLD — STREAM STOPPED</div>
+    <div class="stale-title" id="stale-title">DATA IS OLD — STREAM STOPPED</div>
     <div class="stale-detail" id="stale-detail">No live update received. Do not trust the readings below.</div>
   </section>
 
@@ -790,6 +820,7 @@ body {
       <div class="drone-stage">
         <canvas id="drone-canvas" aria-label="3D view of the drone tilt"></canvas>
       </div>
+      <div class="attitude-note" id="attitude-note" hidden></div>
       <div class="angles-row">
         <div class="metric-box">
           <div class="metric-label">Roll</div>
@@ -903,6 +934,10 @@ body {
         <div class="kv"><span class="kv-k">Drone clock</span><span class="kv-v" id="ex-clock">Unknown</span></div>
         <div class="kv"><span class="kv-k">Sample / Stream rate</span><span class="kv-v" id="ex-rate">Unknown</span></div>
         <div class="kv"><span class="kv-k">Refusal codes</span><span class="kv-v" id="ex-codes">Unknown</span></div>
+      </div>
+      <div class="expert-group" id="ex-extra-group" hidden>
+        <h3>Source Details</h3>
+        <div id="ex-extra-list"></div>
       </div>
     </div>
   </details>
@@ -1103,6 +1138,15 @@ body {
     setTextOrUnknown($("val-pitch"), att && isNum(att[1]) ? fmtDeg(att[1], "down", "up") : "", !(att && isNum(att[1])));
     setTextOrUnknown($("val-yaw"), att && isNum(att[2]) ? fmtDeg(att[2], "left", "right") : "", !(att && isNum(att[2])));
 
+    const noteEl = $("attitude-note");
+    if (s.attitude_note) {
+      noteEl.textContent = s.attitude_note;
+      noteEl.hidden = false;
+    } else {
+      noteEl.textContent = "";
+      noteEl.hidden = true;
+    }
+
     // Battery summary
     $("battery-short").textContent = isNum(s.battery_v)
       ? "Battery: " + s.battery_v.toFixed(2) + " V"
@@ -1221,6 +1265,28 @@ body {
       setTextOrUnknown($("ex-codes"), "", true);
     }
 
+    const extraGroup = $("ex-extra-group");
+    const extraList = $("ex-extra-list");
+    extraList.textContent = "";
+    if (Array.isArray(s.extra_details) && s.extra_details.length > 0) {
+      for (const item of s.extra_details) {
+        const row = document.createElement("div");
+        row.className = "kv";
+        const k = document.createElement("span");
+        k.className = "kv-k";
+        k.textContent = item.label;
+        const v = document.createElement("span");
+        v.className = "kv-v";
+        v.textContent = item.value;
+        row.appendChild(k);
+        row.appendChild(v);
+        extraList.appendChild(row);
+      }
+      extraGroup.hidden = false;
+    } else {
+      extraGroup.hidden = true;
+    }
+
     drawDrone(s);
   }
 
@@ -1303,17 +1369,21 @@ body {
     }
 
     const att = s && Array.isArray(s.attitude_rad) ? s.attitude_rad : null;
-    if (!(att && isNum(att[0]) && isNum(att[1]) && isNum(att[2]))) {
+    if (!(att && isNum(att[0]) && isNum(att[1]))) {
       ctx.fillStyle = cMuted;
       ctx.font = "800 18px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("ATTITUDE UNKNOWN", cx, cy - 6);
       ctx.font = "600 13px system-ui, sans-serif";
-      ctx.fillText("Waiting for healthy inertial sensor", cx, cy + 16);
+      const sub = s && s.attitude_note ? s.attitude_note : "Waiting for healthy inertial sensor";
+      ctx.fillText(sub, cx, cy + 16, w - 24);
       return;
     }
 
-    const [roll, pitch, yaw] = att;
+    const roll = att[0];
+    const pitch = att[1];
+    const yawKnown = isNum(att[2]);
+    const yaw = yawKnown ? att[2] : 0;
     const motors = s && Array.isArray(s.motors) ? s.motors : [null, null, null, null];
 
     // M1..M4 exact positions in body frame (+X front, +Y left, +Z up)
@@ -1421,11 +1491,19 @@ body {
     ctx.font = "900 12px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("FRONT", frontTag.x, frontTag.y - 4);
+
+    if (!yawKnown) {
+      ctx.fillStyle = cMuted;
+      ctx.font = "700 12px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Yaw unknown (heading fixed)", 10, 18);
+    }
   }
 
   function updateFreshness() {
     const pill = $("stream-pill");
     const banner = $("stale-banner");
+    const title = $("stale-title");
     const detail = $("stale-detail");
     const now = performance.now();
 
@@ -1434,6 +1512,7 @@ body {
         pill.textContent = "OFFLINE";
         pill.dataset.fresh = "stale";
         banner.hidden = false;
+        title.textContent = "DATA IS OLD — STREAM STOPPED";
         detail.textContent = "Cannot connect to local data stream. Start ./software/drone ui and reload.";
         appEl.classList.add("is-stale");
       }
@@ -1445,10 +1524,20 @@ body {
       pill.textContent = "OLD DATA";
       pill.dataset.fresh = "stale";
       banner.hidden = false;
+      title.textContent = "DATA IS OLD — STREAM STOPPED";
       detail.textContent =
         "Stream stopped — last update was " +
         (ageMs / 1000).toFixed(1) +
         " s ago. The picture below is old; do not rely on it.";
+      appEl.classList.add("is-stale");
+    } else if (lastState && lastState.stale) {
+      pill.textContent = "OLD DATA";
+      pill.dataset.fresh = "stale";
+      banner.hidden = false;
+      title.textContent = lastState.stale.title || "DATA IS OLD";
+      detail.textContent =
+        (lastState.stale.detail || "") +
+        (lastState.stale.action ? " What to do: " + lastState.stale.action : "");
       appEl.classList.add("is-stale");
     } else {
       pill.textContent = "LIVE";

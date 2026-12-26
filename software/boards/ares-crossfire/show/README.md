@@ -14,6 +14,14 @@ export CARGO_HOME="$PWD/build/cargo"
 cargo run --quiet --offline --locked --release -p show -- /dev/ttyUSB0
 ```
 
+To open the read-only local web page instead of the text screen (optional `--port N`, `--no-open`):
+
+```sh
+cargo run --quiet --offline --locked --release -p show -- --page /dev/ttyUSB0
+```
+
+Both use the exact same words. Roll and pitch come from gravity only when the board is still; while it moves, tilt is hidden (`Unknown`). Yaw (turn angle), battery, motors and radio signal stay `Unknown`. After 1 second of silence, a stop, or an unplugged cable, the page warns immediately and clears old values so they never look live.
+
 A line with `ok` is right. A line with `!!` is wrong, and the arrow below says what to do. No permission? See [backup](../backup/README.md#messages).
 
 ## In this order

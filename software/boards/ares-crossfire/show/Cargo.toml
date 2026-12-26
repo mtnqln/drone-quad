@@ -8,3 +8,4 @@ description = "Shows on the PC what the Ares Crossfire board measures. Read-only
 [dependencies]
 backup = { path = "../backup" }
 drivers = { path = "../../../drivers" }
+ui = { path = "../../../ui" }

@@ -29,10 +29,10 @@ The demo runs a real 400 Hz flight of our Rust simulator (`simu`, `controle::Vol
 
 Axes are those of the kernel: roll right, nose down and turn left are positive. Sticks go the way of the thumb.
 
-Implement the single-method trait [`state::Source`](src/state.rs) returning one [`state::State`](src/state.rs) per call (with `is_demo: false` and the board's name in `source_name`), then pass it to [`server::run_blocking`](src/server.rs) or [`server::spawn`](src/server.rs).
+Implement the single-method trait [`state::Source`](src/state.rs) returning one [`state::State`](src/state.rs) per call (with `is_demo: false` and the board's name in `source_name`), then pass it to [`server::run_blocking`](src/server.rs) or [`server::spawn`](src/server.rs). Optional generic fields support per-axis unknown attitude (`Option<[Option<f32>; 3]>`), an `attitude_note`, source-reported `stale` state, `source_alarms` ordered before derived alarms when `Danger`, and `extra_details` shown in the expert panel.
 
 ## Tests
 
 ```sh
-cargo test --offline --locked --manifest-path software/ui/Cargo.toml
+cargo test --offline --locked --manifest-path software/Cargo.toml -p ui
 ```
