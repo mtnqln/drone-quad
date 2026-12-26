@@ -101,8 +101,20 @@ pub fn healthy<const F: u32>(
 pub fn hard_flight<const F: u32>(
     drone: &'static ParamsDrone,
     luck: Luck,
+    a: Alea,
+    load: Load,
+    board: impl FnMut(Tick) -> Option<V4>,
+) {
+    observe::<F>(drone, luck, a, load, 0, board)
+}
+
+/// Extra seconds keep the pilot but add no further knocks after the trial.
+pub fn observe<const F: u32>(
+    drone: &'static ParamsDrone,
+    luck: Luck,
     mut a: Alea,
     load: Load,
+    extra: u64,
     mut board: impl FnMut(Tick) -> Option<V4>,
 ) {
     let dt = 1. / f64::from(F);
@@ -113,7 +125,7 @@ pub fn hard_flight<const F: u32>(
     let mut stick: V3 = [0.; 3];
     let mut next_knock = a.entre(3., 6.);
     let (mut knock, mut knock_end) = (-9., 0.);
-    for k in 0..16 * u64::from(F) {
+    for k in 0..(16 + extra) * u64::from(F) {
         let t = k as f64 * dt;
         let t_us = k * 1_000_000 / u64::from(F);
         let doing = match t {
@@ -164,7 +176,7 @@ pub fn hard_flight<const F: u32>(
                 throttle = 0.08;
             }
         }
-        if t >= next_knock {
+        if t < 16. && t >= next_knock {
             next_knock = t + a.entre(1.5, 5.);
             let long = a.entre(0.004, 0.06);
             (knock, knock_end) = (t, t + long);

@@ -5,7 +5,7 @@
 use crate::{
     lostprop::{
         flight::Reading,
-        healthy::{hard_flight, hard_luck, Load, Tick},
+        healthy::{hard_luck, observe, Load, Tick},
         plant::{V3, V4},
     },
     shadow::{self, fixed, vol},
@@ -136,7 +136,7 @@ impl Brain {
                     &fixed::Sample {
                         time_us: t_us,
                         imu_us: t_us,
-                        // Up to 32 rad/s: a short reading above is held by the board.
+                        // Saturating cast. This rig omits the board's over-range timer.
                         gyro: r.gyro.map(|x| (x * 1024.).round() as i16),
                         accel: r.accel.map(|x| (x * 200.).round() as i16),
                         gyro_valid: true,
@@ -187,8 +187,25 @@ pub struct Flight {
     pub confirmed: Option<f64>,
     /// The kernel stopped for another reason (guard), s.
     pub guard: Option<f64>,
-    /// Turned over on the ground without any stop.
+    /// First contact above 60 degrees, even if the shadow already asked for a stop.
     pub wreck: Option<f64>,
+    /// Start of the ground contact that crossed 60 degrees.
+    pub contact: Option<f64>,
+    /// Recovery by the first study's 0.3 s test.
+    pub legacy: Option<bool>,
+    /// Largest motor command since crossing, including any bounce.
+    pub peak: f64,
+    pub first_command: f64,
+    pub last_command: f64,
+    /// Powered ground samples over 60 degrees before the first cut.
+    pub powered_ticks: u32,
+    pub ended_over: bool,
+    pub max_tilt: f64,
+    /// At least one controlled sample off the ground after crossing.
+    pub recovered: bool,
+    pub contact_peak: f64,
+    /// Powered ground time over 60 degrees up to 16 s, excluding follow-up.
+    pub at_horizon_ms: f64,
 }
 
 pub fn fly(
@@ -215,7 +232,9 @@ pub fn fly(
     let (mut most, mut still, mut good) = (0, 0., 0.);
     let dt = 1. / f64::from(HZ);
     shadow::ignore_stops(true);
-    hard_flight::<HZ>(drone, luck, a, load, |s| {
+    let mut contact = None;
+    let mut consecutive = 0;
+    observe::<HZ>(drone, luck, a, load, 3, |s| {
         let o = brain.step(s.k, s.reading, s.axes, s.throttle);
         trace(&s, &o);
         most = most.max(o.healthy_us / 1000);
@@ -244,28 +263,66 @@ pub fn fly(
             out.guard = Some(s.t);
         }
         let wreck = s.body.touching && tilt > 60.;
-        if wreck {
-            out.wreck = Some(s.t);
+        if s.body.touching {
+            contact.get_or_insert(s.t);
+        } else {
+            contact = None;
         }
-        let over = wreck || out.guard.is_some();
+        if wreck && out.wreck.is_none() {
+            out.wreck = Some(s.t);
+            out.contact = contact;
+        }
+        let controlled = tilt < 55. && s.body.omega[0].hypot(s.body.omega[1]) < 6.;
         if let Some(stop) = &mut out.stop {
-            // Under control for 0.3 s, then no crash until 2 s after the stop.
-            still = if tilt < 55. && s.body.omega[0].hypot(s.body.omega[1]) < 6. {
-                still + dt
-            } else {
-                0.
-            };
-            good = f64::max(good, still);
-            if over || s.t - stop.t >= WATCH_S {
-                stop.recovers = Some(!over && good >= STILL_S);
-                return None;
+            // Reproduce the first study alongside the continuous two-second test.
+            if out.legacy.is_none() && out.wreck.is_none_or(|t| t >= stop.t) {
+                still = if controlled { still + dt } else { 0. };
+                good = f64::max(good, still);
+                if wreck || o.off || s.t - stop.t >= WATCH_S || s.k + 1 == 16 * u64::from(HZ) {
+                    out.legacy = Some(!wreck && !o.off && good >= STILL_S);
+                }
+            }
+            if stop.recovers.is_none() {
+                consecutive = if controlled { consecutive + 1 } else { 0 };
+                if out.wreck.is_some() || o.off || consecutive > 2 * HZ || s.t - stop.t >= 3. {
+                    stop.recovers = Some(out.wreck.is_none() && !o.off && consecutive > 2 * HZ);
+                }
             }
         }
-        (!over).then_some(o.motors)
+        // Only commands before the first cut could have reached the motors.
+        if out.wreck.is_some() && out.stop.is_none() && !o.off {
+            let cmd = o.motors.into_iter().fold(0., f64::max);
+            if out.powered_ticks == 0 {
+                out.first_command = cmd;
+            }
+            out.peak = out.peak.max(cmd);
+            out.last_command = cmd;
+            out.max_tilt = out.max_tilt.max(tilt);
+            if wreck && cmd > 0. {
+                out.powered_ticks += 1;
+                out.contact_peak = out.contact_peak.max(cmd);
+                if s.k < 16 * u64::from(HZ) {
+                    out.at_horizon_ms += 1000. * dt;
+                }
+            }
+            out.recovered |= controlled && !s.body.touching;
+            if s.k + 1 == 16 * u64::from(HZ) {
+                out.ended_over = wreck && cmd > 0.;
+            }
+        }
+        if o.off
+            || out
+                .stop
+                .is_some_and(|stop| stop.recovers.is_some() && out.wreck.is_some())
+        {
+            return None;
+        }
+        let watching = out.stop.is_some_and(|stop| stop.recovers.is_none())
+            || (out.wreck.is_some_and(|t| s.t - t < 2.)
+                && (!out.recovered || out.ended_over)
+                && out.stop.is_none());
+        (s.k + 1 < 16 * u64::from(HZ) || watching).then_some(o.motors)
     });
-    if let Some(stop) = &mut out.stop {
-        stop.recovers.get_or_insert(good >= STILL_S);
-    }
     out
 }
 
@@ -276,6 +333,7 @@ pub struct Pins {
     /// Added to the yaw gyro, rad/s.
     pub zero: f64,
     pub confirmed: bool,
+    pub raised_us: Option<u64>,
     /// Time with the motors on, on its back on the ground, s: longest, now, and is it so.
     pub on_back: f64,
     back: (f64, bool),
@@ -290,6 +348,7 @@ impl Pins {
             volts: 12.,
             zero: 0.,
             confirmed: false,
+            raised_us: None,
             on_back: 0.,
             back: (0., false),
             reason: None,
@@ -320,9 +379,12 @@ impl Controleur for Pins {
         let k = m.temps_us * u64::from(HZ) / 1_000_000;
         // The rig drops the drone by 12 mm at the start. Let it come to rest first.
         let throttle = if m.temps_us < REST_US { 0. } else { pilot.gaz };
+        if throttle > 0.05 {
+            self.raised_us.get_or_insert(m.temps_us);
+        }
         let o = self.brain.step(k, &reading, pilot.axes, throttle);
-        self.confirmed = o.confirmed;
-        if !o.off {
+        self.confirmed |= o.confirmed && !o.off;
+        if !o.off && o.motors != [0.; 4] {
             self.on_back = self.on_back.max(self.back.0);
         }
         self.reason = self.reason.or(shadow::asked());

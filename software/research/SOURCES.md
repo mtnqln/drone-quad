@@ -382,6 +382,194 @@ If a point fails, it is written here as a failure.
 
 **Next, for a human to decide:** the yaw rule without the limit of 15 m/s² would leave the `UpsideDown` stops, 38 to 65 % of the wrong ones. It was not flown on new seeds. It needs its own rule and seeds. The code of the tried change is in the commit "Takeoff check: a steady slow turn and a short push are not faults". Two ignored tests, `healthy_knocks` and `healthy_stops`, show the defect.
 
+#### Second study of issue 282
+
+**Review of the first study.** The two safety files match main again
+after `7fd46a7`. In `a42cd6a` the limit rose to 125% of a new peak.
+Smaller rises did not reset the clock. In [a synthetic test](tests/measurement.rs),
+yaw rose from 0.16 to 0.19 rad/s in 1.8 s after lift, then jumped to 2
+against drive. Both tried kernels confirmed at 1.7345 s and missed
+`WildTakeoff`. Both original kernels cut. This is a sensor trace, not
+proof that a specific wiring error follows it.
+
+The copies hook the same four reasons in the same order. Ignoring a
+cut leaves the commands intact up to that tick. Only the first request
+counts. The integer rig rounds and saturates its inputs and has no
+battery reading. For example, 156.899 m/s² rounds to the rail in
+integer and trips the 50 ms guard. It stays below the rail in f32.
+Guard cuts are separate. The rig omits the board's gyro over-range
+timer. The first study reused wiring draws across faults and loss
+draws across heights. The 40000 series was exploratory. The original
+healthy campaign of issue 264 used 930000–939999.
+
+Three counting problems mattered.
+
+- Recovery once meant any 0.3 s of control with no wreck before the
+  earlier of two seconds or the end. On grand seed 940037 this called
+  the cut wrong without two continuous seconds of control. On petit
+  seed 40006 the cut at 15.9345 s left only 65 ms. It recovers with
+  follow-up. Failure to show recovery does not prove a cut was right.
+- The rig overwrote confirmation every tick, including idle after a
+  cut. It now remembers confirmation before a cut. It also times
+  from actual applied throttle instead of subtracting a fixed 380 ms
+  from a time based on the pilot's unmodified ramp.
+- The old wreck counter ended the flight at the first ground sample
+  above 60°. It said nothing about motor time or the end at 16 s.
+
+**Replay of 940000–949999 on grand.** The old counts reproduce exactly.
+Each column compares main with `a42cd6a`. Times below sum powered ground
+samples above 60° through the first cut or end, allowing two seconds
+of follow-up for a late unresolved contact. A bounce can split this
+time. These are commanded outputs. Rotor spin-down was not measured.
+
+| Observation | f32 | Integer |
+|---|---:|---:|
+| Original wrong airborne count | 1419 → 53 | 1678 → 69 |
+| Ground contact past 60° before a cut | 150 → 174 | 143 → 172 |
+| Added / removed / shared | 26 / 2 / 148 | 29 / 0 / 143 |
+| Added after airborne WildTakeoff / UpsideDown | 12 / 14 | 18 / 9 |
+| Added after ground WildTakeoff | 0 | 2 |
+| Shared with longer / shorter powered contact | 42 / 2 | 65 / 3 |
+| Still over and powered at 16 s | 2 → 2 | 2 → 3 |
+
+[Each added or longer contact](contacts-282.csv) gives the seed, old cut,
+start of contact, crossing, next cut and times in seconds (−1 if absent),
+powered contact in ms, and the largest of the four commands at crossing,
+at peak since crossing and on the last powered tick. Run
+`compare_takeoff.py OLD NEW --details` on paired `audit` files.
+
+- After an airborne cut was avoided, powered contact lasted 11.5–409.5 ms
+  (f32) or 6–321.5 ms (integer). At crossing 25/26 and 24/27 already
+  commanded one motor at 100%. The next cut was Crash in 8/14 flights,
+  UpsideDown in 4/3 and the guard in 1/0. The remaining 13/10 flew on
+  without a cut and regained low tilt and rate off the ground at least
+  once. A brief touch alone meets no crash rule. Integer 949340 was
+  still powered at 16 s.
+- In integer 943483 and 948243 the old WildTakeoff cut 8 and 6 ms
+  after contact, before the crossing. With the check closed, one motor
+  reached 100%. UpsideDown and Crash cut after 108 and 138.5 ms,
+  including 92 and 130.5 ms over 60°.
+- On the shared longer contacts the old cut was UpsideDown in 32/29
+  and WildTakeoff in 10/36. Limiting the filter weakened the former.
+  Confirmation turned off the latter. Peak command reached 100%.
+  The added time reached 576.5/489.5 ms. Crash needs sustained opposed
+  motion, UpsideDown needs sustained negative Z, and Blocked needs
+  580 ms of almost stationary high effort. None guarantees a quick
+  cut during a rolling impact.
+
+**Decision rule fixed before the new flights.** Compare against `origin/main`
+at `45bcaaf`. Use the same draw once per comparison, paired across versions
+and arithmetic. No draw crosses drones, loads, heights or faults. At 2 kHz
+use `takeoff` with these arguments in order. Each block starts at the given
+seed and advances by one. The rig takes grand first, then petit.
+
+| Arguments | Seeds |
+|---|---|
+| `audit 10000 1100000 grand` | 1100000–1109999 |
+| `audit 10000 1110000 petit` | 1110000–1119999 |
+| `audit 2000 1120000 grand gentle` | 1120000–1121999 |
+| `audit 2000 1122000 petit gentle` | 1122000–1123999 |
+| `faults 2000 1124000` | 1124000–1159999, nine blocks per drone |
+| `backs 3000 1160000` | 1160000–1165999 |
+| `loss 300 1166000` | 1166000–1168999, five heights per drone |
+
+The candidate keeps the 30 ms filter and 80 ms hold. At the cut the
+latest Z must also be below −3.5 m/s² or estimated roll or pitch must
+reach 1.25 rad in magnitude. After filtered Z exceeds 12.8 m/s², an
+uncommanded yaw above the limit restarts the healthy timer and sets
+the limit to the rate magnitude plus 0.02 rad/s, capped at 0.35. Start
+at 0.10. Tuning started at 1000000. With no margin, 5 and 7 wrong
+stops remained in 300 gentle grand flights. With 0.02, 7 and 12 remained
+in 1,200. The margin can still hide slower growth.
+
+Apply all six tests separately to each drone and kernel unless specified.
+
+1. At most one tenth as many wrong airborne cuts in hard flights and
+   one fifth in gentle flights (sticks 0, climb 0.1). At most 1% in
+   each set. Check both the original count and two continuous seconds
+   below 55° and 6 rad/s combined roll and pitch within three seconds
+   of the cut. Allow follow-up past 16 s without new knocks. A guard
+   cut or ground contact above 60° before recovery rules it out.
+2. For each wiring fault, no more misses, at most 20 ms more at p99
+   and worst, at most 20 more checks ended before the cut. Use actual
+   first throttle above 0.05 after 400 ms at rest. Keep the 9999 ms
+   score for a miss and the original p99 index floor(0.99 × (n − 1)).
+3. On the back (ground contact past 120°), p99 of positive motor
+   times may rise by **at most 20 ms**. Report the worst too.
+4. Lost propeller, f32 only, mean impact plus rotation energy at most
+   3% higher at each of 1, 2, 4, 8 and 15 m.
+5. Keep all issue 267 deadlines in 5,000 starts and the full matrix.
+   At most 25,200 cycles at the highest of six Crossfire replays.
+6. No more flights ending on the ground above 60° with power still
+   on at 16 s. No such seed may have more powered time there than
+   before. Also check for longer powered contact on shared crashes
+   that end with a cut on the ground. Count only ticks with a positive
+   motor command and tilt above 60° on the ground, never shadow power
+   after a cut. Report new contacts after avoided airborne cuts separately.
+
+Keep neither kernel change if any test fails.
+
+**Second result, paired finals.** Rejected. Both kernels stay at main.
+The [rejected patch](rejected-282.patch) is for simulation only.
+
+1. Passed both recovery counts. The first pair in each cell uses the
+   original count, the second requires two continuous seconds.
+
+| Drone | Kernel | Hard / 10,000 | Gentle / 2,000 |
+|---|---|---:|---:|
+| grand | f32 | 1446 → 64, 1078 → 43 | 226 → 15, 202 → 11 |
+| grand | integer | 1709 → 72, 1326 → 58 | 275 → 17, 250 → 13 |
+| petit | f32 | 597 → 5, 434 → 3 | 31 → 2, 28 → 1 |
+| petit | integer | 570 → 7, 432 → 5 | 32 → 4, 28 → 3 |
+
+2. Passed. [All 36 wiring rows](wiring-282.csv) matched for misses,
+   p99, worst and prior confirmation. Of 18,000 per group, misses were
+   1498, 2033, 2231 and 2274 in table order, unchanged. Both still
+   miss faults at low power. A score of 9999 means no cut in 7 s.
+3. Passed. Grand f32 p99 stayed at 188.5 ms, worst 330 ms (272 cases
+   each). Integer stayed at 152 and 201.5 ms (302 → 305 cases).
+   Neither petit kernel had a powered back contact. No percentile
+   can be inferred for petit.
+4. Passed. Mean energy in J at 1, 2, 4, 8 and 15 m, all landed.
+   The largest increase was 0.281%.
+   - Grand 12.133 → 12.110, 21.955 → 21.954, unchanged 41.308,
+     77.356 and 135.746.
+   - Petit 6.001 → 6.003, unchanged 9.211 and 15.018,
+     24.555 → 24.549, 40.488 → 40.602.
+5. Passed. Zero deadline misses in both runs of the 5,000 issue 267
+   starts and all required matrix cases (60 cases × 3 profiles).
+   Three of 4,000 fresh starts cut 2.5 ms later on the back, still
+   within 200 ms. The raw sample can disagree for a tick. The six
+   [Crossfire replays](../boards/ares-crossfire/SPEED.md) peaked at
+   25,143 → 25,102 cycles over 89,996 ticks. Rust 1.98.1, issue 275
+   counter changes, arguments `8003f7a 10e8 288 8` for both images.
+6. **Failed on powered time before a ground cut.** At 16 s the
+   powered counts alone were unchanged (one hard grand flight per
+   kernel, zero elsewhere, same times). But on shared hard crashes
+   with both cuts on the ground the candidate ran longer on 10 grand
+   f32, 23 grand integer and one petit integer, up to 152.5, 433 and
+   85 ms extra. All reached full command on at least one motor.
+   On grand integer 1106573, takeoff ended at 2.8845 s. A ground
+   WildTakeoff at 13.002 s became Crash at 13.472 s. Powered contact
+   past 60° rose from 36 to 469 ms. Every such delay replaced
+   WildTakeoff. Keeping the original filter solved only one cause.
+
+In hard grand flights the old first-contact count rose from 127 to
+153 and 124 to 154. Of the 30 and 33 newly counted, 29 and 33 had
+been stopped in the air. Four and three disappeared. Petit stayed
+at 2 and 3. In gentle flights grand went from 13 to 17 and 2 to 3,
+all five additions after avoided air cuts. Petit stayed at zero.
+
+**Reproduction.** From `software/`, build `cargo build --offline --release
+-p research --features shadow --bin takeoff` separately with main and
+the simulation patch in two isolated source copies. Give each its
+own target folder under `build/`. Run the listed blocks only on fresh
+draws. `KERNELS` changes the shadow copies alone. The loss test needs
+the matching linked kernel. For the historical comparison use main
+and `a42cd6a` with `audit 10000 940000 grand`. The tests in
+`cargo test --offline -p research --features shadow --test measurement`
+use the main kernels. No hardware was tested.
+
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
 | Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |
