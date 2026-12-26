@@ -1,19 +1,37 @@
-//! Equal-budget CLI tuning parameters, deterministic R-sequence sampler, and TSV persistence.
+//! Equal-budget CLI tuning parameters, documented no-RPM filter presets,
+//! deterministic R-sequence sampler, and TSV persistence (Round 2, issue 291).
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
+use simu::params::ParamsDrone;
+
 pub const DIM: usize = 11;
 pub const N_QUASI: usize = 48;
 pub const N_REFINE: usize = 48;
-pub const TOP_K_CHOOSE: usize = 7; // + default = 8 configs evaluated on CHOOSE_BASE
+pub const TOP_K_CHOOSE: usize = 7; // + 3 documented starting points = 10 configs on CHOOSE_BASE
 
-/// Disjoint pre-registered seed bases (`README.md`).
-pub const TRAIN_BASE: u64 = 0xD100_0000;
-pub const CHOOSE_BASE: u64 = 0xD101_0000;
-pub const FINAL_BASE: u64 = 0xD102_0000;
-pub const ATTACK_BASE: u64 = 0xD103_0000;
+/// Disjoint pre-registered Round 2 seed bases (`README.md`).
+pub const TRAIN_BASE: u64 = 0xD110_0000;
+pub const CHOOSE_BASE: u64 = 0xD111_0000;
+pub const FINAL_BASE: u64 = 0xD112_0000;
+pub const ATTACK_BASE: u64 = 0xD113_0000;
+
+/// Parameter ranges `[lo, hi]` for the 11-dimensional Betaflight CLI tuning vector.
+/// Widened lower floors for `p_rp`, `d_rp`, `p_yaw`, `i_yaw` after Round 2 Part A showed
+/// slow-motor yaw limit cycles on `tau_moteur = 25 ms`.
+const ANGLE_P_RANGE: (f64, f64) = (25.0, 160.0);
+const ANGLE_FF_RANGE: (f64, f64) = (0.0, 150.0);
+const P_RP_RANGE: (f64, f64) = (10.0, 120.0);
+const I_RP_RANGE: (f64, f64) = (20.0, 180.0);
+const D_RP_RANGE: (f64, f64) = (5.0, 80.0);
+const F_RP_RANGE: (f64, f64) = (0.0, 220.0);
+const P_YAW_RANGE: (f64, f64) = (5.0, 100.0);
+const I_YAW_RANGE: (f64, f64) = (5.0, 140.0);
+const G_LPF_RANGE: (f64, f64) = (60.0, 350.0);
+const D_LPF_RANGE: (f64, f64) = (30.0, 150.0);
+const NOTCH_RANGE: (f64, f64) = (35.0, 110.0);
 
 /// 11-dimensional Betaflight CLI tuning vector (PID, feedforward, filters).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,9 +49,13 @@ pub struct BfParams {
     pub gyro_notch1_hz: u16,
 }
 
-fn lerp_u16(lo: f64, hi: f64, u: f64) -> u16 {
+fn lerp_u16((lo, hi): (f64, f64), u: f64) -> u16 {
     let t = u.clamp(0.0, 1.0);
     (lo + (hi - lo) * t).round() as u16
+}
+
+fn unlerp_u16((lo, hi): (f64, f64), v: u16) -> f64 {
+    ((f64::from(v) - lo) / (hi - lo)).clamp(0.0, 1.0)
 }
 
 impl BfParams {
@@ -43,21 +65,43 @@ impl BfParams {
         let notch = if u[10] < 0.25 {
             0
         } else {
-            lerp_u16(35.0, 110.0, (u[10] - 0.25) / 0.75)
+            lerp_u16(NOTCH_RANGE, (u[10] - 0.25) / 0.75)
         };
         Self {
-            angle_p_gain: lerp_u16(25.0, 160.0, u[0]),
-            angle_feedforward: lerp_u16(0.0, 150.0, u[1]),
-            p_rp: lerp_u16(20.0, 130.0, u[2]),
-            i_rp: lerp_u16(20.0, 180.0, u[3]),
-            d_rp: lerp_u16(10.0, 85.0, u[4]),
-            f_rp: lerp_u16(0.0, 220.0, u[5]),
-            p_yaw: lerp_u16(20.0, 130.0, u[6]),
-            i_yaw: lerp_u16(20.0, 180.0, u[7]),
-            gyro_lpf1_hz: lerp_u16(60.0, 350.0, u[8]),
-            dterm_lpf1_hz: lerp_u16(30.0, 150.0, u[9]),
+            angle_p_gain: lerp_u16(ANGLE_P_RANGE, u[0]),
+            angle_feedforward: lerp_u16(ANGLE_FF_RANGE, u[1]),
+            p_rp: lerp_u16(P_RP_RANGE, u[2]),
+            i_rp: lerp_u16(I_RP_RANGE, u[3]),
+            d_rp: lerp_u16(D_RP_RANGE, u[4]),
+            f_rp: lerp_u16(F_RP_RANGE, u[5]),
+            p_yaw: lerp_u16(P_YAW_RANGE, u[6]),
+            i_yaw: lerp_u16(I_YAW_RANGE, u[7]),
+            gyro_lpf1_hz: lerp_u16(G_LPF_RANGE, u[8]),
+            dterm_lpf1_hz: lerp_u16(D_LPF_RANGE, u[9]),
             gyro_notch1_hz: notch,
         }
+    }
+
+    /// Encode concrete CLI integer parameters back into `[0, 1]^11`.
+    pub fn to_unit(self) -> Vec<f64> {
+        let u_notch = if self.gyro_notch1_hz == 0 {
+            0.0
+        } else {
+            0.25 + 0.75 * unlerp_u16(NOTCH_RANGE, self.gyro_notch1_hz)
+        };
+        vec![
+            unlerp_u16(ANGLE_P_RANGE, self.angle_p_gain),
+            unlerp_u16(ANGLE_FF_RANGE, self.angle_feedforward),
+            unlerp_u16(P_RP_RANGE, self.p_rp),
+            unlerp_u16(I_RP_RANGE, self.i_rp),
+            unlerp_u16(D_RP_RANGE, self.d_rp),
+            unlerp_u16(F_RP_RANGE, self.f_rp),
+            unlerp_u16(P_YAW_RANGE, self.p_yaw),
+            unlerp_u16(I_YAW_RANGE, self.i_yaw),
+            unlerp_u16(G_LPF_RANGE, self.gyro_lpf1_hz),
+            unlerp_u16(D_LPF_RANGE, self.dterm_lpf1_hz),
+            u_notch,
+        ]
     }
 
     /// Format CLI lines to override Betaflight defaults via `--config`.
@@ -153,6 +197,50 @@ impl BfParams {
             dterm_lpf1_hz: vals[9],
             gyro_notch1_hz: vals[10],
         })
+    }
+}
+
+/// Documented no-RPM filter preset 1 (Betaflight Filter Tuning docs only, no source read):
+/// lower dynamic gyro/D-term low-pass filters for machines without bidirectional DShot RPM.
+pub fn preset_filter_lpf_dyn() -> &'static str {
+    "set simplified_gyro_filter = OFF\n\
+     set simplified_dterm_filter = OFF\n\
+     set gyro_lpf1_dyn_min_hz = 150\n\
+     set gyro_lpf1_dyn_max_hz = 300\n\
+     set gyro_lpf2_static_hz = 250\n\
+     set dterm_lpf1_dyn_min_hz = 50\n\
+     set dterm_lpf1_dyn_max_hz = 100\n\
+     set dterm_lpf2_static_hz = 100\n"
+}
+
+/// Documented no-RPM filter preset 2 (Betaflight Filter Tuning docs only, no source read):
+/// static gyro notch at the frame's first vibration mode + static conservative LPFs.
+pub fn preset_filter_notch_lpf(drone: &ParamsDrone) -> String {
+    let notch_hz = drone.filtre_coupe_bande_hz.round() as u16;
+    let cutoff = ((u32::from(notch_hz) * 7) / 10).max(20);
+    format!(
+        "set simplified_gyro_filter = OFF\n\
+         set simplified_dterm_filter = OFF\n\
+         set gyro_lpf1_dyn_min_hz = 0\n\
+         set gyro_lpf1_static_hz = 150\n\
+         set gyro_lpf2_static_hz = 300\n\
+         set dterm_lpf1_dyn_min_hz = 0\n\
+         set dterm_lpf1_static_hz = 75\n\
+         set dterm_lpf2_static_hz = 120\n\
+         set gyro_notch1_hz = {notch_hz}\n\
+         set gyro_notch1_cutoff = {cutoff}\n"
+    )
+}
+
+/// Resolve a named preset (`default`, `filter_lpf_dyn`, `filter_notch_lpf`) or an 11-field CSV.
+pub fn cli_from_spec(spec: &str, drone: &ParamsDrone) -> String {
+    match spec {
+        "default" => String::new(),
+        "filter_lpf_dyn" => preset_filter_lpf_dyn().to_string(),
+        "filter_notch_lpf" => preset_filter_notch_lpf(drone),
+        csv => BfParams::from_csv(csv)
+            .expect("valid preset name or 11-field csv")
+            .to_cli(),
     }
 }
 
@@ -290,20 +378,49 @@ pub fn top_distinct(records: &[TrialRecord], k: usize) -> Vec<TrialRecord> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use simu::params_generes::{GRAND_DRONE, PETIT_DRONE};
+
+    #[test]
+    fn round2_seeds_are_disjoint_and_correct() {
+        assert_eq!(TRAIN_BASE, 0xD110_0000);
+        assert_eq!(CHOOSE_BASE, 0xD111_0000);
+        assert_eq!(FINAL_BASE, 0xD112_0000);
+        assert_eq!(ATTACK_BASE, 0xD113_0000);
+    }
 
     #[test]
     fn bf_params_bounds_and_csv_roundtrip() {
         let p_lo = BfParams::from_unit(&[0.0; DIM]);
         assert_eq!(p_lo.angle_p_gain, 25);
+        assert_eq!(p_lo.p_rp, 10);
+        assert_eq!(p_lo.d_rp, 5);
+        assert_eq!(p_lo.p_yaw, 5);
+        assert_eq!(p_lo.i_yaw, 5);
         assert_eq!(p_lo.gyro_notch1_hz, 0);
         assert_eq!(BfParams::from_csv(&p_lo.to_csv()), Some(p_lo));
+        assert_eq!(BfParams::from_unit(&p_lo.to_unit()), p_lo);
 
         let p_hi = BfParams::from_unit(&[1.0; DIM]);
         assert_eq!(p_hi.angle_p_gain, 160);
+        assert_eq!(p_hi.p_rp, 120);
+        assert_eq!(p_hi.d_rp, 80);
+        assert_eq!(p_hi.p_yaw, 100);
+        assert_eq!(p_hi.i_yaw, 140);
         assert_eq!(p_hi.gyro_notch1_hz, 110);
         assert!(p_hi.to_cli().contains("set gyro_notch1_cutoff = 77"));
         assert!(p_hi.to_cli().contains("set simplified_pids_mode = OFF"));
         assert_eq!(BfParams::from_csv(&p_hi.to_csv()), Some(p_hi));
+        assert_eq!(BfParams::from_unit(&p_hi.to_unit()), p_hi);
+    }
+
+    #[test]
+    fn filter_presets_match_drone_modes() {
+        assert!(cli_from_spec("default", &GRAND_DRONE).is_empty());
+        assert!(
+            cli_from_spec("filter_lpf_dyn", &GRAND_DRONE).contains("gyro_lpf1_dyn_min_hz = 150")
+        );
+        assert!(cli_from_spec("filter_notch_lpf", &GRAND_DRONE).contains("gyro_notch1_hz = 68"));
+        assert!(cli_from_spec("filter_notch_lpf", &PETIT_DRONE).contains("gyro_notch1_hz = 45"));
     }
 
     #[test]

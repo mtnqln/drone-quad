@@ -26,6 +26,6 @@ pub use protocol::{
     RC_PACKET_SIZE, SERVO_PACKET_SIZE, SERVO_RAW_PACKET_SIZE,
 };
 pub use runner::{
-    present_tuned_gains, run_controller_flight, run_kernel_flight, DelayWrapper, KernelKind,
-    NoRpmWrapper,
+    present_tuned_gains, run_controller_flight, run_controller_flight_diag, run_kernel_flight,
+    run_kernel_flight_diag, DelayWrapper, FlightDiag, KernelKind, KnockDetail, NoRpmWrapper,
 };

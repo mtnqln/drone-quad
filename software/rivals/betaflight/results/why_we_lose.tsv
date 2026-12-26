@@ -1,0 +1,13 @@
+change	g_gust_pct	g_weak_pct	g_desc_pct	g_S_real	g_dU	g_cr	p_gust_pct	p_weak_pct	p_desc_pct	p_S_real	p_dU	p_cr	mean_3metric_pct	safety
+ki_035_iclamp_020	-36.62	-68.50	-23.05	0.8269	31.39	0	-29.86	-72.15	-33.23	0.8154	27.01	0	-43.90	slow_wrong_prop(tilt=6.4°),night_review(min_m=0.009)
+combo_unstaged	-36.04	-71.09	-22.79	0.8832	31.86	0	-29.48	-70.98	-32.88	0.8759	27.72	0	-43.88	slow_wrong_prop(tilt=5.8°),night_review(min_m=0.008)
+ki_020_iclamp_015	-34.48	-60.66	-19.28	0.8498	31.39	0	-28.21	-66.51	-29.21	0.8280	27.04	0	-39.72	slow_wrong_prop(tilt=10.8°),night_review(min_m=0.010)
+combo_staged_1s	-25.64	-52.32	-13.74	1.0625	31.79	0	-18.35	-54.28	-25.24	1.0090	27.64	0	-31.60	slow_wrong_prop(tilt=5.9°),night_review(min_m=0.008)
+higher_stiffness	-24.85	-44.97	-22.28	0.9341	32.19	0	-22.80	-46.77	-22.42	1.0727	28.40	0	-30.68	slow_wrong_prop(tilt=9.3°),grand-drone_del(ag=2.292)
+true_angle_oracle	-27.73	-6.51	-22.13	0.8461	31.34	0	-27.56	-8.00	-31.47	0.8572	27.08	0	-20.57	PASS
+i_clamp_eff_015	-10.50	-26.09	-3.44	0.9625	31.34	0	-8.94	-30.25	-5.67	0.9586	27.04	0	-14.15	night_review(min_m=0.073)
+combo_staged_takeoff	-16.05	-5.61	10.76	1.0267	31.54	0	-6.36	-9.29	-4.09	0.9849	27.26	0	-5.11	night_review(min_m=0.008)
+decouple_yaw_aw	0.00	0.00	-0.29	0.9999	31.33	0	0.00	0.00	-0.56	0.9996	27.05	0	-0.14	PASS
+descent_boost_025	0.00	-0.00	0.01	1.0001	31.33	0	0.01	-0.00	-0.14	1.0005	27.08	0	-0.02	PASS
+baseline_present	0.00	0.00	0.00	1.0000	31.33	0	0.00	0.00	0.00	1.0000	27.05	0	0.00	PASS
+d_clamp_020_lpf60	0.08	-0.17	0.24	0.9962	22.65	0	0.44	-0.04	-0.48	1.0118	19.55	0	0.01	grand-drone_gn(ag=0.225),petit-drone_gn(ag=0.340)

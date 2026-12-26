@@ -274,9 +274,35 @@ impl StepTracker {
     }
 }
 
+/// Detailed diagnostics for knock recovery and oscillation analysis.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KnockDetail {
+    pub fell: bool,
+    pub still_shaking: bool,
+    pub rms_omega_pre: f64,
+    pub rms_omega_end: f64,
+    pub rms_axis_end: [f64; 3],
+    pub zero_crossings_end: [u32; 3],
+    pub end_max_tilt_deg: f64,
+    pub end_z_m: f64,
+    pub motor_min: f64,
+    pub motor_mean: f64,
+    pub motor_max: f64,
+    pub stopped_or_cut: bool,
+    pub impacted: bool,
+}
+
+/// Complete flight output pairing frozen `FlightResult` with diagnostic details.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FlightDiag {
+    pub res: FlightResult,
+    pub knock: KnockDetail,
+}
+
 struct MetricsAcc {
     group: Option<Group>,
     duree_us: u64,
+    knock_at_us: Option<u64>,
     dt_s: f64,
     crashed: bool,
     stopped_or_cut: bool,
@@ -288,9 +314,18 @@ struct MetricsAcc {
     motor_dm_sq: f64,
     motor_n: u64,
     prev_motors: Option<[f64; 4]>,
+    motor_min: f64,
+    motor_max: f64,
+    motor_sum: f64,
+    motor_val_n: u64,
     steps: [StepTracker; 4],
+    pre_omega_sq: f64,
+    pre_n: u64,
     knock_max_tilt_end: f64,
     knock_omega_sq_end: f64,
+    knock_axis_sq_end: [f64; 3],
+    knock_last_sign_end: [i8; 3],
+    knock_zero_crossings_end: [u32; 3],
     knock_n_end: u64,
     last_z: f64,
 }
@@ -300,6 +335,7 @@ impl MetricsAcc {
         Self {
             group: spec.group,
             duree_us: spec.essai.duree_us,
+            knock_at_us: spec.knock.map(|k| k.at_us),
             dt_s: 1.0 / f64::from(hz),
             crashed: false,
             stopped_or_cut: false,
@@ -311,9 +347,18 @@ impl MetricsAcc {
             motor_dm_sq: 0.0,
             motor_n: 0,
             prev_motors: None,
+            motor_min: f64::INFINITY,
+            motor_max: f64::NEG_INFINITY,
+            motor_sum: 0.0,
+            motor_val_n: 0,
             steps: spec.step_edges.map(StepTracker::new),
+            pre_omega_sq: 0.0,
+            pre_n: 0,
             knock_max_tilt_end: 0.0,
             knock_omega_sq_end: 0.0,
+            knock_axis_sq_end: [0.0; 3],
+            knock_last_sign_end: [0; 3],
+            knock_zero_crossings_end: [0; 3],
             knock_n_end: 0,
             last_z: spec.essai.depart.position[2],
         }
@@ -361,6 +406,12 @@ impl MetricsAcc {
         }
 
         if sortie.mode == Mode::Pilote {
+            for m in sortie.moteurs {
+                self.motor_min = self.motor_min.min(m);
+                self.motor_max = self.motor_max.max(m);
+                self.motor_sum += m;
+                self.motor_val_n += 1;
+            }
             if let Some(prev) = self.prev_motors {
                 let d2: f64 = sortie
                     .moteurs
@@ -377,28 +428,71 @@ impl MetricsAcc {
             self.prev_motors = Some(sortie.moteurs);
         }
 
+        if let Some(at_us) = self.knock_at_us {
+            if t_us >= 500_000 && t_us < at_us {
+                let [wx, wy, wz] = avant.omega;
+                self.pre_omega_sq += (wx * wx + wy * wy + wz * wz) / 3.0;
+                self.pre_n += 1;
+            }
+        } else if self.group == Some(Group::Knock) && (500_000..1_000_000).contains(&t_us) {
+            let [wx, wy, wz] = avant.omega;
+            self.pre_omega_sq += (wx * wx + wy * wy + wz * wz) / 3.0;
+            self.pre_n += 1;
+        }
+
         if self.group == Some(Group::Knock) && t_us >= self.duree_us.saturating_sub(500_000) {
             self.knock_max_tilt_end = self.knock_max_tilt_end.max(tilt);
-            let [wx, wy, wz] = avant.omega;
-            self.knock_omega_sq_end += (wx * wx + wy * wy + wz * wz) / 3.0;
+            let w = avant.omega;
+            self.knock_omega_sq_end += (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) / 3.0;
+            for (i, &wi) in w.iter().enumerate() {
+                self.knock_axis_sq_end[i] += wi * wi;
+                let s = if wi > 0.0 {
+                    1
+                } else if wi < 0.0 {
+                    -1
+                } else {
+                    0
+                };
+                if s != 0 {
+                    if self.knock_last_sign_end[i] != 0 && s != self.knock_last_sign_end[i] {
+                        self.knock_zero_crossings_end[i] += 1;
+                    }
+                    self.knock_last_sign_end[i] = s;
+                }
+            }
             self.knock_n_end += 1;
         }
     }
 
-    fn finish(mut self) -> FlightResult {
-        if self.group == Some(Group::Knock) {
-            let rms_w = if self.knock_n_end > 0 {
-                (self.knock_omega_sq_end / self.knock_n_end as f64).sqrt()
-            } else {
-                f64::INFINITY
-            };
-            let recovered = !self.stopped_or_cut
-                && !self.impacted
-                && self.last_z >= 0.5
-                && self.knock_max_tilt_end <= 45.0_f64.to_radians()
-                && rms_w <= 0.5;
-            self.crashed = !recovered;
-        }
+    fn finish_diag(mut self) -> FlightDiag {
+        let rms_omega_pre = if self.pre_n > 0 {
+            (self.pre_omega_sq / self.pre_n as f64).sqrt()
+        } else {
+            0.0
+        };
+        let rms_omega_end = if self.knock_n_end > 0 {
+            (self.knock_omega_sq_end / self.knock_n_end as f64).sqrt()
+        } else if self.group == Some(Group::Knock) {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        let rms_axis_end = if self.knock_n_end > 0 {
+            std::array::from_fn(|i| (self.knock_axis_sq_end[i] / self.knock_n_end as f64).sqrt())
+        } else {
+            [0.0; 3]
+        };
+        let (fell, still_shaking) = if self.group == Some(Group::Knock) {
+            let fell = self.stopped_or_cut
+                || self.impacted
+                || self.last_z < 0.5
+                || self.knock_max_tilt_end > 45.0_f64.to_radians();
+            let shaking = !fell && rms_omega_end > 0.5;
+            self.crashed = fell || shaking;
+            (fell, shaking)
+        } else {
+            (self.crashed, false)
+        };
 
         let err_deg = if self.angle_err_n > 0 {
             (self.angle_err_sq / self.angle_err_n as f64)
@@ -458,7 +552,7 @@ impl MetricsAcc {
             0.0
         };
 
-        FlightResult {
+        let res = FlightResult {
             crashed: self.crashed,
             gust_err_deg: err_deg,
             delay_ms,
@@ -467,7 +561,35 @@ impl MetricsAcc {
             motor_act_du_ms,
             angle_err_deg: err_deg,
             ..FlightResult::default()
-        }
+        };
+        let knock = KnockDetail {
+            fell,
+            still_shaking,
+            rms_omega_pre,
+            rms_omega_end,
+            rms_axis_end,
+            zero_crossings_end: self.knock_zero_crossings_end,
+            end_max_tilt_deg: self.knock_max_tilt_end.to_degrees(),
+            end_z_m: self.last_z,
+            motor_min: if self.motor_val_n > 0 {
+                self.motor_min
+            } else {
+                0.0
+            },
+            motor_mean: if self.motor_val_n > 0 {
+                self.motor_sum / self.motor_val_n as f64
+            } else {
+                0.0
+            },
+            motor_max: if self.motor_val_n > 0 {
+                self.motor_max
+            } else {
+                0.0
+            },
+            stopped_or_cut: self.stopped_or_cut,
+            impacted: self.impacted,
+        };
+        FlightDiag { res, knock }
     }
 }
 
@@ -631,12 +753,12 @@ fn run_knock_loop(
     }
 }
 
-/// Run a single contest flight with any `Controleur` and optional `observer` hook.
-pub fn run_controller_flight(
+/// Run a single contest flight with any `Controleur` and return full diagnostics.
+pub fn run_controller_flight_diag(
     spec: &FlightSpec,
     hz: u32,
     ctrl: &mut impl Controleur,
-) -> FlightResult {
+) -> FlightDiag {
     let mut wrapped = LateWrapper::new(MutRef(ctrl), spec.late);
     let mut acc = MetricsAcc::new(spec, hz);
 
@@ -650,7 +772,16 @@ pub fn run_controller_flight(
             acc.crashed = true;
         }
     }
-    acc.finish()
+    acc.finish_diag()
+}
+
+/// Run a single contest flight with any `Controleur`.
+pub fn run_controller_flight(
+    spec: &FlightSpec,
+    hz: u32,
+    ctrl: &mut impl Controleur,
+) -> FlightResult {
+    run_controller_flight_diag(spec, hz, ctrl).res
 }
 
 /// Forward `Controleur` for `&mut C`.
@@ -692,16 +823,22 @@ fn dispatch_kernel<const F: u32>(
     kind: KernelKind,
     extra_delay_ticks: usize,
     drop_rpm: bool,
-) -> FlightResult {
+) -> FlightDiag {
     let Some(noyau) = make_noyau::<F>(
         spec.essai.drone,
         spec.essai.depart.angles(),
         spec.battery_limits,
         kind,
     ) else {
-        return FlightResult {
-            crashed: true,
-            ..FlightResult::default()
+        return FlightDiag {
+            res: FlightResult {
+                crashed: true,
+                ..FlightResult::default()
+            },
+            knock: KnockDetail {
+                fell: true,
+                ..KnockDetail::default()
+            },
         };
     };
     let mut wrapped = DelayWrapper::new(NoRpmWrapper::new(noyau, drop_rpm), extra_delay_ticks);
@@ -719,7 +856,34 @@ fn dispatch_kernel<const F: u32>(
             acc.crashed = true;
         }
     }
-    acc.finish()
+    acc.finish_diag()
+}
+
+/// Run one flight using `Noyau<F>` and return full diagnostics.
+pub fn run_kernel_flight_diag(
+    spec: &FlightSpec,
+    kind: KernelKind,
+    hz: u32,
+    extra_delay_ticks: usize,
+    drop_rpm: bool,
+) -> FlightDiag {
+    match hz {
+        400 => dispatch_kernel::<400>(spec, kind, extra_delay_ticks, drop_rpm),
+        1000 => dispatch_kernel::<1000>(spec, kind, extra_delay_ticks, drop_rpm),
+        2000 => dispatch_kernel::<2000>(spec, kind, extra_delay_ticks, drop_rpm),
+        4000 => dispatch_kernel::<4000>(spec, kind, extra_delay_ticks, drop_rpm),
+        8000 => dispatch_kernel::<8000>(spec, kind, extra_delay_ticks, drop_rpm),
+        _ => FlightDiag {
+            res: FlightResult {
+                crashed: true,
+                ..FlightResult::default()
+            },
+            knock: KnockDetail {
+                fell: true,
+                ..KnockDetail::default()
+            },
+        },
+    }
 }
 
 /// Run one flight using `Noyau<F>` with optional extra output delay and optional RPM blackout.
@@ -730,17 +894,7 @@ pub fn run_kernel_flight(
     extra_delay_ticks: usize,
     drop_rpm: bool,
 ) -> FlightResult {
-    match hz {
-        400 => dispatch_kernel::<400>(spec, kind, extra_delay_ticks, drop_rpm),
-        1000 => dispatch_kernel::<1000>(spec, kind, extra_delay_ticks, drop_rpm),
-        2000 => dispatch_kernel::<2000>(spec, kind, extra_delay_ticks, drop_rpm),
-        4000 => dispatch_kernel::<4000>(spec, kind, extra_delay_ticks, drop_rpm),
-        8000 => dispatch_kernel::<8000>(spec, kind, extra_delay_ticks, drop_rpm),
-        _ => FlightResult {
-            crashed: true,
-            ..FlightResult::default()
-        },
-    }
+    run_kernel_flight_diag(spec, kind, hz, extra_delay_ticks, drop_rpm).res
 }
 
 #[cfg(test)]
@@ -831,6 +985,45 @@ mod tests {
                         &format!("{} {}Hz {} PresentTuned", drone.nom, hz, g.name()),
                         ours_t,
                         ref_t,
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn diag_separates_fell_and_shaking_and_matches_flight_result() {
+        let groups = [
+            Group::Gust,
+            Group::Step,
+            Group::DescentReal,
+            Group::Knock,
+            Group::LowBat,
+            Group::WeakMotor,
+            Group::LateRead,
+        ];
+        for drone in [&GRAND_DRONE, &PETIT_DRONE] {
+            for g in groups {
+                let spec = FlightSpec::sample(drone, 0xD102_0000, g, 0, 1000);
+                let diag = run_kernel_flight_diag(&spec, KernelKind::Present, 1000, 0, false);
+                let res = run_kernel_flight(&spec, KernelKind::Present, 1000, 0, false);
+                assert_close("diag vs res", diag.res, res);
+                assert_eq!(
+                    diag.knock.fell || diag.knock.still_shaking,
+                    diag.res.crashed,
+                    "{} {}: fell={} shaking={} crashed={}",
+                    drone.nom,
+                    g.name(),
+                    diag.knock.fell,
+                    diag.knock.still_shaking,
+                    diag.res.crashed
+                );
+                if g == Group::Knock {
+                    assert!(
+                        diag.knock.rms_omega_pre.is_finite() && diag.knock.rms_omega_pre >= 0.0
+                    );
+                    assert!(
+                        diag.knock.rms_omega_end.is_finite() && diag.knock.rms_omega_end >= 0.0
                     );
                 }
             }
