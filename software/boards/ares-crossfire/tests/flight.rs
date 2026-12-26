@@ -15,6 +15,14 @@ use simu::{
     pilote::Pilote,
 };
 
+// Optional input for count.rs. Keep the tests and their assertions in the loop.
+fn trace(event: std::fmt::Arguments<'_>) {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ENABLED.get_or_init(|| std::env::var_os("TRACE_FLIGHT").is_some()) {
+        println!("@{event}");
+    }
+}
+
 /// The radio must be steady for 1 s before arming.
 const ARM: u64 = 1_100_000;
 const FAULT: u64 = 4_000_000;
@@ -96,6 +104,7 @@ impl Io for Bus {
         self.line = Line::Broken;
     }
     fn motors(&mut self, values: [u16; 4]) -> bool {
+        trace(format_args!("motor {values:?}"));
         assert!(values.iter().all(|&x| x <= 2000));
         self.now += FAST_US;
         if self.now < self.pulse_end || self.pads_dead {
@@ -181,6 +190,7 @@ impl Flight {
         } else {
             self.bus.line = Line::Free;
         }
+        trace(format_args!("{read:?} {} {bytes:?}", self.bus.now));
         self.board.complete((!bad).then_some(bytes), &mut self.bus);
     }
 
@@ -256,20 +266,27 @@ impl Controleur for Flight {
         };
         self.bus.pads_dead = self.case == Case::PadsDead && t >= FAULT;
         if !blocked {
+            trace(format_args!("tick {tick}"));
             let count = self.wire.iter().take_while(|(at, _)| *at <= tick).count();
+            for &(_, byte) in &self.wire[..count] {
+                trace(format_args!("rx {byte}"));
+            }
             let rx = self.wire.drain(..count).map(|(_, byte)| RxByte {
                 byte,
                 damaged: false,
             });
             // The interrupt starts a little late, never the same.
             self.bus.now = self.bus.now.max(tick + t / PERIOD_US % 4);
+            trace(format_args!("timer {}", self.bus.now));
             self.board.timer(rx, &mut self.bus);
             for read in [Read::Accel, Read::Gyro] {
                 self.readings(m, tick + late_us(read));
                 self.bus.now = self.bus.now.max(tick + late_us(read));
+                trace(format_args!("timer {}", self.bus.now));
                 self.board.timer(core::iter::empty(), &mut self.bus);
                 self.repair(t);
             }
+            trace(format_args!("main"));
             self.main_thread(t);
             self.readings(m, tick + PERIOD_US);
         }
@@ -298,6 +315,7 @@ impl Controleur for Flight {
 }
 
 fn fly(case: Case) {
+    trace(format_args!("case {case:?}"));
     let mut flight = Flight::new(case);
     let seconds = if case == Case::Silence { 15 } else { 6 };
     let mut run = Essai::new(&PETIT_DRONE, Etat::default(), seconds * 1_000_000, 218);

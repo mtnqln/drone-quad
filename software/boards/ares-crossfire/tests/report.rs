@@ -103,7 +103,17 @@ fn the_pc_shows_what_the_board_measures() {
     ] {
         assert!(text.contains(words), "{words}\n{text}");
     }
+    #[cfg(not(feature = "motors"))]
     assert!(!text.contains("!!"), "{text}");
+    #[cfg(feature = "motors")]
+    {
+        assert_eq!(text.matches("!!").count(), 1, "{text}");
+        assert!(text.contains("!! Program          WITH MOTORS"), "{text}");
+        assert!(
+            text.contains("Unplug the battery and take the propellers off NOW"),
+            "{text}"
+        );
+    }
 
     // The receiver stops sending: the last good frame must not look alive.
     for tick in 3001..=3600u64 {
@@ -269,4 +279,55 @@ fn registers_and_marker() {
         assert_eq!(reset_cause(bits | 3), name);
     }
     assert!(MARKER.starts_with(b"DRONEQUAD:ares-crossfire:") && MARKER.ends_with(b"motors\0"));
+}
+
+#[test]
+fn one_byte_after_each_light_job_keeps_five_reports_per_second() {
+    let (mut board, mut slow) = Board::new(0).unwrap();
+    let mut bus = Bus::default();
+    let mut report = Report::new(8, "power");
+    let mut lines = 0;
+    let mut slots = 0;
+    let mut pace = board_f103::report::Pace::default();
+    for tick in 1..=2000 {
+        bus.now = tick * PERIOD_US;
+        board.timer(core::iter::empty(), &mut bus);
+        while let Some(read) = bus.reading.take() {
+            bus.now += 210;
+            let bytes = match read {
+                Read::Gyro => [0, 0, 0, 0, 0, tick as u8, 0],
+                Read::Accel => [1, 0, 0, 0, 0, 8, 0],
+            };
+            board.complete(Some(bytes), &mut bus);
+        }
+        let d = slow.slow(board.pop().unwrap()).unwrap();
+        board.publish(d, &mut bus);
+        slots += usize::from(slow.accumulating());
+        pace.published(slow.accumulating());
+        if pace.idle() {
+            lines += usize::from(report.byte(bus.now, || Now::run(&board)) == Some(b'\n'));
+        }
+    }
+    // First two ticks have no acceleration. Of the next 1998, 399 close a window.
+    assert_eq!((slots, lines), (1599, 5));
+}
+
+#[test]
+fn no_usb_on_backlog_and_no_saved_permission() {
+    let mut pace = board_f103::report::Pace::default();
+    assert!(!pace.idle());
+    pace.published(true);
+    pace.published(true);
+    assert!(!pace.idle());
+    pace.published(true);
+    assert!(pace.idle());
+    assert!(!pace.idle());
+    pace.published(false);
+    assert!(!pace.idle());
+    pace.published(false);
+    assert!(pace.idle());
+    pace.published(false);
+    pace.published(true);
+    pace.published(true);
+    assert!(!pace.idle());
 }

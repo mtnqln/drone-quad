@@ -279,3 +279,53 @@ fn arming_needs_a_steady_radio_and_a_level_board() {
         assert_eq!(g.board.state(), wanted);
     }
 }
+
+#[test]
+fn empty_checks_and_full_queue_preserve_fifo_order() {
+    let mut g = Ground::new(None);
+    let mut next = None;
+    assert!(!g.board.has_job());
+    for sequence in 1..=12 {
+        if (sequence - 1) % 6 == 0 {
+            g.board.pop_into(&mut next);
+            assert!(next.is_none());
+            for _ in 0..6 {
+                g.t += PERIOD_US;
+                g.bus.now = g.t;
+                g.board.timer(core::iter::empty(), &mut g.bus);
+                g.end();
+                g.end();
+            }
+        }
+        g.board.pop_into(&mut next);
+        assert_eq!(g.board.has_job(), sequence % 6 != 0);
+        let d = g.slow.slow(next.unwrap()).unwrap();
+        assert_eq!(d.sequence(), sequence);
+        g.board.publish(d, &mut g.bus);
+    }
+    g.board.pop_into(&mut next);
+    assert!(next.is_none());
+}
+
+#[test]
+fn raw_readings_keep_the_configured_rotation() {
+    use board_f103::pins::IMU_ROTATION;
+    use drivers::icm42688::Rotation;
+    let rotation = Rotation::new(IMU_ROTATION).unwrap();
+    let mut g = Ground::new(None);
+    for x in [i16::MIN, -1, 0, 1, i16::MAX] {
+        let [a, b] = x.to_be_bytes();
+        g.t += PERIOD_US;
+        g.bus.now = g.t;
+        g.board.timer(core::iter::empty(), &mut g.bus);
+        assert_eq!(g.bus.reading.take(), Some(Read::Gyro));
+        g.board
+            .complete(Some([a, b, 0, 1, 255, 254, 0]), &mut g.bus);
+        assert_eq!(g.board.look().gyro, rotation.apply_i16([x, 1, -2]));
+        assert_eq!(g.bus.reading.take(), Some(Read::Accel));
+        g.board
+            .complete(Some([1, 0, 1, a, b, 255, 254]), &mut g.bus);
+        assert_eq!(g.board.look().accel, rotation.apply_i16([1, x, -2]));
+        g.t += PERIOD_US;
+    }
+}

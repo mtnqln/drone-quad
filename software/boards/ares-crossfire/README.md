@@ -11,8 +11,8 @@ drift of the internal clock: a crystal up to 5 % too fast could still pass, and 
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| `ares-crossfire` | 53,536 B, 82 % of 64 KiB | 1,164 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
-| `ares-crossfire-motors` | 54,152 B, 83 % | 1,164 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
+| `ares-crossfire` | 56,740 B, 87 % of 64 KiB | 1,212 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 57,352 B, 88 % | 1,212 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
 The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 
@@ -21,8 +21,8 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 | Time | What happens | Processor |
 |---:|---|---|
 | 0 | TIM3: gyro reading starts, then the radio bytes are decoded | free after 1 to 45 µs |
-| ~213 µs | Last gyro byte (DMA): fast part, then the motor pulse | 42 µs at most |
-| ~255 µs | Every second loop: status and acceleration reading starts | free |
+| ~213 µs | Last gyro byte (DMA): fast part, then the motor pulse | up to 39.2 µs in replay |
+| ~253 µs | Every second loop: status and acceleration reading starts | free |
 | ~490 µs | Its end. If it passes the next tick, the gyro follows after the STOP | at most 10 µs of waiting |
 
 - [`chain.rs`](src/chain.rs) decides all this without a register. The board and the simulator run the same file.
@@ -36,7 +36,7 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 - In flight a lost reading keeps the last value for at most 2.5 ms. On the ground it disarms.
 - **Arming:** the rules of the F405 board, `drivers::arming::Lock`. Switch seen off, radio steady for 1 s, throttle low, level, assist
   switch (channel 6) off, sensor and kernel ready. A refusal or a stop stays until the switch is off again. Before the loop, the drone must be still and level for 100 ms.
-- **From sensor to motor:** 0.98 ms filter in the chip, 0 to 125 µs sample age, ~213 µs bus, ~42 µs fast part, 125 to 250 µs pulse:
+- **From sensor to motor:** 0.98 ms filter in the chip, 0 to 125 µs sample age, ~213 µs bus, ~39 µs fast part, 125 to 250 µs pulse:
   about 1.4 to 1.6 ms. The kernel filter and the ESC come on top. Bus overhead (10 µs) and motor registers are estimates.
 
 ## Text to the PC over USB
@@ -44,32 +44,32 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 Both images send one line of text about five times per second on USART1 (`PA9`, 115,200 baud), and one line after a stop. The tool and the
 page to follow are in [`show`](show/README.md). The receiver of USART1 stays off.
 
-- [`report.rs`](src/report.rs) makes the line one value at a time. The main thread sends **one byte** when it has no job, then looks for a job again.
-  No interrupt, no DMA, no waiting: a byte only goes when the register is empty.
-- The fast part is an interrupt, so it cuts this work. Interrupts are off only to copy the values, at most 710 cycles (10 µs), five times per second.
-- The slow part can start up to 2,155 cycles (30 µs) later, at the start of a line. `tests/delay.rs` flies on with 2 ms.
+- [`report.rs`](src/report.rs) sends at most one byte after a single light job,
+  once the FIFO is empty and the UART is ready. It skips a backlog and a tick
+  with an attitude update. Consecutive resets can still report every other tick.
+  No UART wait, interrupt or DMA. Boot and halt keep their own transmit paths.
+- At 2 kHz there are normally about 1,600 light slots per second. A 200-byte
+  line now takes about 125 ms to arrive. Each replay still completed five
+  lines per second. Sustained stalls or long lines can reduce that rate.
+- Interrupts can cut the formatting. Only the snapshot needs the mask.
+  The replay includes line starts, formatting, checksum and transmit.
 - `halt` takes the pads low first, then sends the reason on the internal 8 MHz clock. The start-up reports a missing crystal, a silent or unknown
   sensor, and a drone that is not still.
 
 ## Processor budget at 2 kHz, 36,000 cycles per loop
 
-Counted with [`m3`](../../m3/README.md) on the simulated flights of `tests/flight.rs`: 137,992 fast
-parts, same motor values as on the PC each time. The program that did it is not in the repository. Low to high bound. "Worst" is the worst seen, not a proof.
+Counted on the PC with the linked image with motors and six simulated flights. High estimates. Not measured on the chip.
 
-| Part | Mean | Worst |
+| Share of a loop | Before issue 252 | Now |
 |---|---:|---:|
-| Tick with radio decoding | 230 to 334 | 2,335 to 3,439 |
-| Gyro end: fast part, job for the slow part | 1,963 to 2,819 | 2,204 to 3,183 |
-| End of the acceleration, per loop | 198 to 297 | 395 to 594 |
-| Two late checks | 354 to 498 | 400 to 560 |
-| Slow part | 3,389 to 4,866 | 11,229 to 16,135 |
-| Answer to the fast part, interrupts off | 196 to 289 | 235 to 347 |
-| Report over USB | 80 to 200 | 1,295 to 2,155 |
-| ***Estimate***: ~15 interrupt entries, bus, DMA and motor registers, STOP | 2,000 | 3,000 |
-| **Sum** | **8,400 to 11,300, 23 to 31 %** | **21,100 to 29,400, 59 to 82 %** |
+| Mean | 85 % | 35 % |
+| Worst, in flights with faults | 174 % | 69 % |
+| Main program stuck for 2 ms, then five late jobs | 143 % | 88 % |
+| Longest time with interrupts off | 17 µs | 4.5 µs |
 
-A late check that gives up a reading takes the place of the gyro end, 2,142 to 3,083. After three lost ticks the kernel catches up inside these worst values. RAM: stack at most about 6 KB, from the
-frames in the image (main 4,340, slow part 816, tick 660, four nested interrupts ~250), plus 1.2 KB static. *Estimate.*
+- An earlier table said 82 % at worst. It left out the empty wake-ups and copies, so it was too low.
+- Above 100 %, the slow part comes later. The fast part is an interrupt and does not wait for it: 39 µs from the gyro to the motor pulse.
+- Method, all numbers and how to repeat them: [SPEED.md](SPEED.md).
 
 ## Faults
 
@@ -108,7 +108,7 @@ So a stop pulse of 125 µs can become 137 µs plus `t_monitor`: 10 % of throttle
 
 1. Every pad with a multimeter, `ACTIVE_MOTORS`, motor order and direction.
 2. Default image: the six pads stay low during power-up, reset and run.
-3. All the steps of [`show`](show/README.md), over USB. Lost readings must stay near 0. Compare the durations with the table above, at 72 cycles per µs
+3. All the steps of [`show`](show/README.md), over USB. Lost readings must stay near 0. Compare the durations with [SPEED.md](SPEED.md), at 72 cycles per µs
    (they include the interrupts that come in between).
 4. With a logic analyser: bus timing, the gyro that follows an acceleration, one pulse per loop.
 5. Pull SDA low, then SCL, stop the radio, block each part in a test image: measure the stop times, and what the ESC does.

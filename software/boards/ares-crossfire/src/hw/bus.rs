@@ -320,8 +320,8 @@ pub fn repair() -> bool {
     good
 }
 
-pub fn broken() -> bool {
-    phase() == Phase::Broken
+pub fn broken(cs: &cortex_m::interrupt::CriticalSection) -> bool {
+    STATE.borrow(cs).get().phase == Phase::Broken
 }
 
 /// For the start-up only, before the interrupt of the DMA is on.

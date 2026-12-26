@@ -12,7 +12,7 @@ mod app {
     use board_f103::{
         boot::Boot,
         chain::Board,
-        report::{reset_cause, Cause, Meter, Now, Report, Stop},
+        report::{reset_cause, Cause, Meter, Now, Pace, Report, Stop},
         PERIOD_US,
     };
     use cortex_m::{asm::wfi, interrupt::free};
@@ -41,9 +41,9 @@ mod app {
         let mut repairs = 0;
         let mut meter = Meter::default();
         let damaged = serial::lost();
+        let mut pace = Pace::default();
         loop {
-            // The motors stop alone if this thread stops. It has the lowest priority.
-            if bus::broken() && hw::micros() >= retry_us {
+            if free(bus::broken) && hw::micros() >= retry_us {
                 if bus::repair() {
                     repairs += 1;
                     // SAFETY: interrupts off.
@@ -53,27 +53,24 @@ mod app {
                     retry_us = hw::micros() + PERIOD_US;
                 }
             }
-            let (job, talk) = free(|_| {
-                // SAFETY: interrupts off.
-                let job = unsafe { board(|b, _| b.pop()) }.flatten();
-                let now = hw::micros();
-                let talk = usb::ready() && report.busy(now);
-                if job.is_none() && !talk && !(bus::broken() && now >= retry_us) {
-                    // An interrupt that comes here still wakes the processor.
-                    wfi();
-                }
-                (job, talk)
-            });
-            let start = hw::cycles();
-            if let Some(job) = job {
-                if let Some(d) = slow.slow(job) {
+            let mut job = None;
+            // SAFETY: interrupts off.
+            free(|_| unsafe { board(|b, _| b.pop_into(&mut job)) });
+            if let Some(job) = &job {
+                let start = hw::cycles();
+                if let Some(d) = slow.slow_ref(job) {
                     meter.add(hw::cycles().wrapping_sub(start));
                     // SAFETY: interrupts off.
                     free(|_| unsafe { board(|b, _| b.publish(d, &mut Hardware)) });
+                    pace.published(slow.accumulating());
                 }
-            } else if talk {
+            } else if pace.idle() && usb::ready() {
                 // One byte, then the jobs again.
-                let byte = report.byte(hw::micros(), || {
+                let now = hw::micros();
+                if !report.busy(now) {
+                    continue;
+                }
+                let byte = report.byte(now, || {
                     // SAFETY: interrupts off.
                     let copy = free(|_| unsafe { board(|b, m| (Now::run(b), m.take())) });
                     let (now, fast) = copy.unwrap_or_default();
@@ -86,6 +83,17 @@ mod app {
                     }
                 });
                 byte.into_iter().for_each(usb::send);
+            } else {
+                // Check under the mask so an interrupt here still wakes us.
+                while free(|cs| {
+                    // SAFETY: interrupts off.
+                    let queued = unsafe { board(|b, _| b.has_job()) }.unwrap_or(false);
+                    if queued || (bus::broken(cs) && hw::micros() >= retry_us) {
+                        return false;
+                    }
+                    wfi();
+                    true
+                }) {}
             }
         }
     }
