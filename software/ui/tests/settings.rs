@@ -850,11 +850,7 @@ fn invalid_values_and_combinations_are_refused_and_multiple_changes_go_together(
 
 #[test]
 fn unchanged_known_values_confirm_at_same_revision_after_full_review() {
-    let h = spawn_harness(
-        SimBoard::with_saved_defaults(),
-        SettingsLimits::default(),
-        30,
-    );
+    let h = spawn_harness(SimBoard::new(), SettingsLimits::default(), 30);
     // Without a read there is no reviewed snapshot: confirm is refused, nothing is sent.
     let no_read = h.confirm(0);
     assert_error(&no_read, "read the board before confirming");
@@ -927,11 +923,7 @@ fn unchanged_known_values_confirm_at_same_revision_after_full_review() {
 
 #[test]
 fn changed_values_confirm_with_old_and_new_and_stale_save_is_refused() {
-    let h = spawn_harness(
-        SimBoard::with_saved_defaults(),
-        SettingsLimits::default(),
-        30,
-    );
+    let h = spawn_harness(SimBoard::new(), SettingsLimits::default(), 30);
     let read = h.read();
     assert_ok(&read);
 
