@@ -48,7 +48,7 @@ pub fn start(link: &mut dyn Link) -> Result<(), Error> {
     stop("No answer from the ROM bootloader. The board is probably in normal mode: unplug it and do the BOOT step again.")
 }
 
-fn ack(link: &mut dyn Link, step: &'static str) -> Result<(), Error> {
+pub fn ack(link: &mut dyn Link, step: &'static str) -> Result<(), Error> {
     match link.byte(WAIT)? {
         ACK => Ok(()),
         NACK => Err(Error::Refused(step)),
@@ -60,7 +60,7 @@ fn take(link: &mut dyn Link, n: usize) -> Result<Vec<u8>, Error> {
     (0..n).map(|_| link.byte(WAIT)).collect()
 }
 
-fn read(link: &mut dyn Link, place: Place) -> Result<Vec<u8>, Error> {
+pub fn read(link: &mut dyn Link, place: Place) -> Result<Vec<u8>, Error> {
     link.send(&Frame::read_memory())?;
     ack(link, "read")?;
     link.send(&Frame::address(place))?;
@@ -71,6 +71,10 @@ fn read(link: &mut dyn Link, place: Place) -> Result<Vec<u8>, Error> {
 }
 
 pub fn identify(link: &mut dyn Link) -> Result<Chip, Error> {
+    identify_with_commands(link).map(|(chip, _)| chip)
+}
+
+pub fn identify_with_commands(link: &mut dyn Link) -> Result<(Chip, Vec<u8>), Error> {
     link.send(&Frame::get())?;
     ack(link, "command list")?;
     let n = link.byte(WAIT)?;
@@ -133,12 +137,15 @@ pub fn identify(link: &mut dyn Link) -> Result<Chip, Error> {
         ));
     }
     let options = options.try_into().expect("16 bytes");
-    Ok(Chip {
-        id,
-        bootloader: list[0],
-        kbytes,
-        options,
-    })
+    Ok((
+        Chip {
+            id,
+            bootloader: list[0],
+            kbytes,
+            options,
+        },
+        list[1..].to_vec(),
+    ))
 }
 
 /// Reads the whole flash twice, and the identity before and after. All must agree.

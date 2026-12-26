@@ -9,7 +9,7 @@ use fake::DANGEROUS;
 fn places() -> Vec<Place> {
     (0..MAX_BLOCKS)
         .map(Place::Flash)
-        .chain([Place::FlashSize, Place::Options])
+        .chain([Place::FlashSize, Place::Options, Place::UniqueId])
         .collect()
 }
 
@@ -129,4 +129,32 @@ fn sha256_is_right() {
 #[test]
 fn saved_files_are_ignored_by_git() {
     assert_eq!(include_str!("../.gitignore"), "/saved/\n");
+}
+
+#[test]
+fn the_shared_reader_still_has_no_way_to_send_arbitrary_data() {
+    assert_eq!(Frame::length(Place::UniqueId).bytes(), [11, 244]);
+    assert_eq!(
+        Frame::address(Place::UniqueId).bytes(),
+        [0x1f, 0xff, 0xf7, 0xe8, 0xff]
+    );
+    // Adding a public constructor requires extending the exhaustive command test.
+    let constructors: Vec<_> = include_str!("../src/frame.rs")
+        .lines()
+        .filter(|s| s.contains("pub fn") && s.contains("-> Self"))
+        .map(|s| s.split('(').next().unwrap().trim())
+        .collect();
+    assert_eq!(
+        constructors,
+        [
+            "pub fn wake",
+            "pub fn get",
+            "pub fn version",
+            "pub fn id",
+            "pub fn read_memory",
+            "pub fn address",
+            "pub fn length",
+            "pub fn msp"
+        ]
+    );
 }
