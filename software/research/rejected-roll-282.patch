@@ -1,0 +1,218 @@
+--- a/software/fixed/src/safety.rs
++++ b/software/fixed/src/safety.rs
+@@ -78,4 +78,6 @@
+     spin: u32,
+     flip: u32,
++    braking_us: u32,
++    braking_peak: i64,
+     peak: i64,
+     yaw_peak: i32,
+@@ -152,4 +154,27 @@
+             (r[i], gain[i]) = self.axes[i].track(d[i], gyro[i], if i == 2 { 60000 } else { 80000 });
+         }
++        // Sustained braking, but roll and pitch together still reach a peak.
++        // Each product is below (129e6)^2, including at the gyro limit.
++        let dot = |v: [i32; 3]| {
++            i64::from(v[0]) * i64::from(gyro[0]) + i64::from(v[1]) * i64::from(gyro[1])
++        };
++        // The mixer bounds |dx| + |dy| by 0.5. Skip the products at low rates.
++        if gyro[0].abs().max(gyro[1].abs()) >= 1_200_000 && -dot(d) >= 600_000_000_000 {
++            let speed2 = dot(gyro);
++            if self.braking_us == 0 {
++                self.braking_peak = 0;
++            }
++            self.braking_us = self.braking_us.saturating_add(dt);
++            self.braking_peak = self.braking_peak.max(speed2);
++            if self.braking_us >= 65_000
++                && tilt >= 750_000
++                && speed2 >= 81_000_000_000_000
++                && speed2 >= self.braking_peak
++            {
++                return Some(Crash);
++            }
++        } else {
++            self.braking_us = 0;
++        }
+         if self.confirmed {
+             if hold(
+@@ -248,7 +273,4 @@
+             if throttle > 120000 {
+                 // Products < 129e6 * 128e6. Squared rate in millionths < 33e9.
+-                let dot = |v: [i32; 3]| {
+-                    i64::from(v[0]) * i64::from(gyro[0]) + i64::from(v[1]) * i64::from(gyro[1])
+-                };
+                 let speed = dot(gyro) / 1_000_000;
+                 let held = self.axes[0]
+@@ -311,2 +333,59 @@
+     }
+ }
++#[cfg(test)]
++mod rolling {
++    use super::*;
++    fn check(s: &mut Safety, rate: i32, tilt: i32, drive: i32) -> Option<CutReason> {
++        s.check(
++            [0; 3],
++            [tilt, 0, 0],
++            [rate, 0, 0],
++            2000,
++            &Drive {
++                axes: [-drive, 0, 0],
++                motors: [0; 4],
++                error: [0; 3],
++            },
++            [2500, 500000],
++        )
++    }
++    #[test]
++    fn roll_against_brakes() {
++        let mut s = Safety {
++            confirmed: true,
++            ..Default::default()
++        };
++        for _ in 0..25 {
++            assert_eq!(check(&mut s, 9000000, 750000, 250000), None);
++        }
++        assert_eq!(
++            check(&mut s, 9000000, 750000, 250000),
++            Some(CutReason::Crash)
++        );
++    }
++    #[test]
++    fn braking_and_recovery() {
++        for (rate, tilt, drive) in [
++            (8999999, 750000, 250000),
++            (9000000, 749999, 250000),
++            (9000000, 750000, 60000),
++        ] {
++            let mut s = Safety {
++                confirmed: true,
++                ..Default::default()
++            };
++            for _ in 0..30 {
++                assert_eq!(check(&mut s, rate, tilt, drive), None);
++            }
++        }
++        let mut s = Safety {
++            confirmed: true,
++            ..Default::default()
++        };
++        for i in 0..30 {
++            assert_eq!(check(&mut s, 14000000 - i * 100000, 1000000, 250000), None);
++        }
++        assert_eq!(check(&mut s, 14000000, 1000000, 0), None);
++        assert_eq!(check(&mut s, 14000000, 1000000, 250000), None);
++    }
++}
+--- a/software/vol/src/safety.rs
++++ b/software/vol/src/safety.rs
+@@ -106,4 +106,6 @@
+     corner_us: u32,
+     spin_us: u32,
++    braking_us: u32,
++    braking_peak: f32,
+     rp_peak2: f32,
+     yaw_peak: f32,
+@@ -137,4 +139,6 @@
+             corner_us: 0,
+             spin_us: 0,
++            braking_us: 0,
++            braking_peak: 0.,
+             rp_peak2: 0.,
+             yaw_peak: 0.,
+@@ -238,4 +242,5 @@
+         self.diagonal_us = 0;
+         self.spin_us = 0;
++        self.braking_us = 0;
+         self.rp_peak2 = 0.;
+         self.flip_us = 0;
+@@ -307,4 +312,5 @@
+             self.diagonal_us = 0;
+             self.spin_us = 0;
++            self.braking_us = 0;
+             self.rp_peak2 = 0.;
+             self.tumble_us = [0; 3];
+@@ -350,4 +356,24 @@
+         let max_tilt = angles[0].abs().max(angles[1].abs());
+
++        // A rolling impact can drive the body faster even under sustained braking.
++        // Look for a fresh peak in combined roll and pitch, even after takeoff.
++        if -(dx * gyro[0] + dy * gyro[1]) >= 0.6 {
++            let speed2 = gyro[0] * gyro[0] + gyro[1] * gyro[1];
++            if self.braking_us == 0 {
++                self.braking_peak = 0.;
++            }
++            self.braking_us = self.braking_us.saturating_add(dt_us);
++            self.braking_peak = self.braking_peak.max(speed2);
++            if self.braking_us >= 65_000
++                && max_tilt >= 0.75
++                && speed2 >= 81.
++                && speed2 >= self.braking_peak
++            {
++                return self.trip(CutReason::Crash);
++            }
++        } else {
++            self.braking_us = 0;
++        }
++
+         // In flight a level spin can land more slowly than a fall. Require
+         // sustained spin with little motor headroom, then a hard impact.
+@@ -612,2 +638,50 @@
+     }
+ }
++#[cfg(test)]
++mod rolling {
++    use super::*;
++    fn check(s: &mut Safety, rate: f32, tilt: f32, drive: f32) -> Option<CutReason> {
++        s.step(
++            [0.; 3],
++            [tilt, 0., 0.],
++            [rate, 0., 0.],
++            [0., 0., 10.],
++            [0.5 + drive, 0.5 + drive, 0.5 - drive, 0.5 - drive],
++            0.5,
++            2500,
++            0.0025,
++        )
++    }
++    #[test]
++    fn roll_against_brakes() {
++        let mut s = Safety {
++            takeoff_confirmed: true,
++            ..Default::default()
++        };
++        for _ in 0..25 {
++            assert_eq!(check(&mut s, 9., 0.75, 0.25), None);
++        }
++        assert_eq!(check(&mut s, 9., 0.75, 0.25), Some(CutReason::Crash));
++    }
++    #[test]
++    fn braking_and_recovery() {
++        for (rate, tilt, drive) in [(8.99, 0.75, 0.25), (9., 0.74, 0.25), (9., 0.75, 0.06)] {
++            let mut s = Safety {
++                takeoff_confirmed: true,
++                ..Default::default()
++            };
++            for _ in 0..30 {
++                assert_eq!(check(&mut s, rate, tilt, drive), None);
++            }
++        }
++        let mut s = Safety {
++            takeoff_confirmed: true,
++            ..Default::default()
++        };
++        for i in 0..30 {
++            assert_eq!(check(&mut s, 14. - i as f32 * 0.1, 1., 0.25), None);
++        }
++        assert_eq!(check(&mut s, 14., 1., 0.), None);
++        assert_eq!(check(&mut s, 14., 1., 0.25), None);
++    }
++}
+--- a/software/research/build.rs
++++ b/software/research/build.rs
+@@ -58,5 +58,5 @@
+         ("Blocked", 2),
+         ("UpsideDown", 1),
+-        ("Crash", 4),
++        ("Crash", 5),
+     ] {
+         let cut = format!("return Some({r});");

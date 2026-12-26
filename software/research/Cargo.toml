@@ -9,3 +9,11 @@ controle = { path = "../vol" }
 simu = { path = "../simu" }
 fixed = { path = "../fixed" }
 m3 = { path = "../m3" }
+
+[features]
+# Copies of the flight kernels that can ignore a stop, for the command `takeoff`.
+shadow = []
+
+[[bin]]
+name = "takeoff"
+required-features = ["shadow"]

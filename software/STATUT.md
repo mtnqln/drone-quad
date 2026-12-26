@@ -1,5 +1,7 @@
 # Software status
 
+**Takeoff stops (issue 282)** — [Second simulation study](research/SOURCES.md#second-study-of-issue-282) rejected. Both kernels stay unchanged. The candidate reduced wrong airborne cuts but kept full motor command longer after some crashes, up to 433 ms extra on the ground. Next, preserve the ground stop when the yaw check ends early. Hardware unverified.
+
 **Takeoff wiring (issue 267)** — Both kernels met the original deadlines on [5,000 simulated Crossfire starts](boards/ares-crossfire/WIRING.md). No new stops in 12,000 correctly wired starts. Seven underpowered ground stops still fail the strict flight test. Multiple reversed motors can stay powered on the ground. Next, study how to verify direction independently and recover near vertical. Hardware unverified.
 
 **Crossfire defect hunt (issue 257)** — 13,008 random flights of the real board code, [11,008 compared with f32](boards/ares-crossfire/tests/hunt.rs), drone values assumed. Two defects fixed: one gyro reading over 32 rad/s stopped the motors in flight, and the descent throttle could climb away after a radio loss. Next, a human measures the thrust and accepts the 50 ms gyro tolerance.
