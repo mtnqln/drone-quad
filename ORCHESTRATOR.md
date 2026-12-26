@@ -151,7 +151,7 @@ Launch them in the background. codex can neither commit nor take a lock: do it f
 
 ## Before merging
 1. Read the diff, not only the agent's report.
-2. Rerun yourself `python3 outils/spec.py check`, `python3 -m unittest discover -s outils` and `./software/drone test`. CI only runs `spec.py check`.
+2. Rerun yourself `python3 outils/spec.py check`, `python3 -m unittest discover -s outils` and `./software/drone test`. CI also runs the Rust checks when `software/` or the interfaces change.
 3. Check links, totals, and that each cited source is in Git.
 4. Have important PRs reviewed by an agent other than the author.
 5. Wait for CI, then `gh pr merge N --merge --match-head-commit SHA`.
