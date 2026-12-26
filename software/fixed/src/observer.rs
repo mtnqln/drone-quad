@@ -386,6 +386,7 @@ impl Observer {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
 
     #[test]
@@ -452,6 +453,81 @@ mod tests {
                 next() >> (next() as u32 % 28),
                 next() >> (next() as u32 % 28),
             );
+        }
+    }
+    /// Quotients made of extreme digits, remainders 0, 1, half, d - 2 and d - 1, both signs. Also
+    /// how far the first guess of a digit is: at most 2 above, never below. The reason:
+    /// rest / (high * 65536) - rest / d = rest * low / (high * 65536 * d) < low / high < 2,
+    /// because rest < d * 65536, low < 65536 and high >= 32768.
+    #[test]
+    fn division_at_every_edge() {
+        let mut divisors = std::vec![1u32 << 31];
+        for shift in 0..31 {
+            for near in [-3i64, -2, -1, 0, 1, 2, 3] {
+                for more in [0, 0x7fff, 0xffff] {
+                    let d = (1i64 << shift) + near + (more << shift >> 16);
+                    divisors.extend(u32::try_from(d).ok().filter(|d| *d > 0));
+                }
+            }
+        }
+        let digits = [
+            0u32, 1, 2, 0x7ffe, 0x7fff, 0x8000, 0x8001, 0xfffd, 0xfffe, 0xffff,
+        ];
+        let (mut worst, mut count) = (0, 0);
+        for &d in &divisors {
+            for q in digits.iter().flat_map(|a| digits.map(|b| a << 16 | b)) {
+                for r in [0, 1, d / 2, d.saturating_sub(2), d - 1] {
+                    let n = u64::from(q) * u64::from(d) + u64::from(r.min(d - 1));
+                    let norm = d << d.leading_zeros();
+                    let mut rest = u128::from(n) << d.leading_zeros();
+                    for bits in [16, 0] {
+                        let digit = (rest >> bits) / u128::from(norm);
+                        let guess = (rest >> (bits + 16)) / u128::from(norm >> 16);
+                        worst = worst.max(guess.checked_sub(digit).unwrap());
+                        rest -= (digit * u128::from(norm)) << bits;
+                    }
+                    let Ok(n) = i64::try_from(n) else { continue };
+                    for (n, d) in [(n, i64::from(d)), (-n, i64::from(d)), (n, -i64::from(d))] {
+                        let Ok(small) = i32::try_from(d) else {
+                            continue;
+                        };
+                        assert_eq!(divide(n, small).0, narrow(n / d).0, "{n} / {d}");
+                        count += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(worst, 2);
+        assert!(count > 500_000, "{count}");
+        for n in [i64::MIN, i64::MIN + 1, i64::MAX] {
+            for d in [i32::MIN, -65536, -1, 1, 65535, 65536, i32::MAX] {
+                let wide = i128::from(n) / i128::from(d);
+                let expected = wide.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+                assert_eq!(divide(n, d).0, expected, "{n} / {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn small_conversions_at_every_edge() {
+        let old = |x: i32| ((i64::from(x) << 24) + 500000 * i64::from(x.signum())) / 1_000_000;
+        // One step before, on and after each change of the whole part, up to the largest input.
+        for part in 0..8192 {
+            for near in [-7813, -7812, -1, 0, 1, 7812, 7813] {
+                let x = (part * 15625 + near).min(127_999_999);
+                assert_eq!([q(x).0, q(-x).0].map(i64::from), [old(x), old(-x)]);
+            }
+        }
+        for us in 2000..=7500 {
+            for n in [
+                i64::from(i32::MAX),
+                127_000_000 * i64::from(us),
+                i64::from(us),
+            ] {
+                for n in (n - 1..=n + 1).flat_map(|n| [n, -n]) {
+                    assert_eq!(i64::from(average(n, us)), n / i64::from(us));
+                }
+            }
         }
     }
 }
