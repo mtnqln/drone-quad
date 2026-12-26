@@ -69,6 +69,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "research"
+version = "0.1.0"
+dependencies = [
+ "controle",
+ "fixed",
+ "m3",
+ "simu",
+]
+
+[[package]]
 name = "settings"
 version = "0.1.0"
 dependencies = [
