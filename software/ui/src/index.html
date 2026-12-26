@@ -778,9 +778,285 @@ body {
   .motor-row { grid-template-columns: 96px minmax(0, 1fr) 66px; }
   .motor-name { font-size: 0.82rem; }
 }
+[hidden] { display: none !important; }
+
+/* The flight state is a demo: hide it beside the settings of a board. */
+body[data-settings="on"] .source-group,
+body[data-settings="on"] #stream-pill,
+body[data-settings="on"] #stale-banner,
+body[data-settings="on"] #verdict-card,
+body[data-settings="on"] .main-grid,
+body[data-settings="on"] #expert-panel { display: none !important; }
+.settings-card { gap: 12px; }
+.settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-card .card-title { margin: 0; }
+.settings-badge {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 800;
+  font-size: 0.85rem;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 2px solid var(--unknown-border);
+  background: var(--unknown-bg);
+  color: var(--unknown-ink);
+}
+.settings-badge[data-kind="simulated"] {
+  border-color: var(--fly-border);
+  background: var(--fly-bg);
+  color: var(--fly-ink);
+}
+.settings-badge[data-kind="serial_unverified"] {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.settings-lead { margin: 0; color: var(--muted); font-weight: 600; }
+.settings-banner {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border: 2px solid var(--warn-border);
+  border-left-width: 8px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 600;
+}
+.settings-line {
+  font-weight: 700;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+.settings-alert {
+  border: 2px solid var(--border);
+  border-left-width: 8px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 700;
+  background: var(--surface-alt);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.settings-alert[data-kind="info"] { border-color: var(--fly-border); background: var(--fly-bg); color: var(--fly-ink); }
+.settings-alert[data-kind="ok"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-ink); }
+.settings-alert[data-kind="warn"], .settings-alert[data-kind="danger"] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.settings-alert[data-kind="warn"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-ink); }
+.settings-unknown {
+  border: 3px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+}
+.settings-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.settings-busy { font-weight: 700; color: var(--muted); }
+.btn {
+  appearance: none;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 2px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn:focus-visible { border-color: var(--accent); outline: 3px solid var(--accent); outline-offset: 2px; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.settings-summary-line { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.86rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--unknown-border);
+  background: var(--unknown-bg);
+  color: var(--unknown-ink);
+}
+.settings-pill[data-kind="ok"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-ink); }
+.settings-pill[data-kind="info"] { border-color: var(--fly-border); background: var(--fly-bg); color: var(--fly-ink); }
+.settings-pill[data-kind="warn"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-ink); }
+.settings-pill[data-kind="danger"] { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-ink); }
+.settings-arming, .settings-memory {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.settings-guide, .settings-review {
+  border-top: 2px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-guide h3, .settings-review h3 { margin: 0; font-size: 1.05rem; font-weight: 800; }
+.settings-help { margin: 0; color: var(--muted); font-weight: 600; }
+.settings-step {
+  background: var(--surface-alt);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings-step-progress {
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.settings-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-question { font-size: 1.1rem; font-weight: 800; padding: 0; }
+.settings-now { margin: 0; font-weight: 700; color: var(--muted); }
+.settings-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.settings-choice:hover { border-color: var(--accent); }
+.settings-choice:focus-within { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
+.settings-choice input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.settings-choice-main { display: flex; flex-direction: column; gap: 2px; }
+.settings-choice-label { font-weight: 800; }
+.settings-choice-detail { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+.settings-input-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-number {
+  width: 8rem;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.settings-number:focus-visible { border-color: var(--accent); outline: 3px solid var(--accent); outline-offset: 1px; }
+.settings-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.change-item {
+  background: var(--surface-alt);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.change-name { font-weight: 800; }
+.change-help { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+.change-values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-weight: 800; }
+.change-old { color: var(--muted); }
+.change-new { color: var(--ink); }
+.change-unit { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+.expert-settings { margin-top: 4px; }
+.expert-settings-list { display: flex; flex-direction: column; gap: 10px; }
+.expert-setting {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.expert-setting-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.expert-setting-name { font-weight: 800; font-size: 1rem; }
+.expert-setting-now { font-weight: 700; color: var(--muted); overflow-wrap: anywhere; }
+.expert-setting-help { margin: 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+.expert-setting-control { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.expert-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.expert-field input, .expert-field select {
+  min-height: 44px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.expert-field input[type="number"] { width: 6rem; }
+.expert-field select { max-width: 100%; }
+.expert-field input:focus-visible, .expert-field select:focus-visible {
+  border-color: var(--accent);
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.expert-setting-accepts { margin: 0; font-size: 0.82rem; color: var(--muted); }
+
+@media (max-width: 440px) {
+  .settings-head { align-items: flex-start; }
+  .settings-nav .btn { flex: 1 1 auto; }
+  .expert-field input[type="number"] { width: 5rem; }
+}
 </style>
 </head>
-<body>
+<body data-settings="__SETTINGS_MODE__">
 <div class="app" id="app">
   <header class="topbar">
     <div class="source-group">
@@ -793,6 +1069,79 @@ body {
       <button type="button" class="theme-btn" id="theme-btn">Dark theme</button>
     </div>
   </header>
+
+  <section class="card settings-card" id="settings-card" hidden aria-labelledby="settings-title">
+    <div class="settings-head">
+      <h2 class="card-title" id="settings-title">Drone Settings</h2>
+      <span class="settings-badge" id="settings-board-kind">Board: not read</span>
+    </div>
+    <p class="settings-lead">Change settings without typing commands. You will see the old and new values and confirm them before saving to the board memory.</p>
+    <div class="settings-banner" id="settings-unverified" hidden>
+      <strong>Not verified on real hardware.</strong> This serial settings path uses the same code as setup --port, but it has not been tested on a real flight controller yet.
+    </div>
+    <div class="settings-line" id="settings-board-line">Board: not read yet.</div>
+    <div class="settings-alert" id="settings-status" role="status" aria-live="polite" hidden></div>
+    <div class="settings-alert" id="settings-error" role="alert" hidden></div>
+    <div class="settings-unknown" id="settings-unknown" hidden>
+      <strong>Values unknown.</strong>
+      <span id="settings-unknown-text">Values unknown. Nothing on this page is shown as saved. Read the board again before changing anything.</span>
+    </div>
+    <div class="settings-toolbar">
+      <button type="button" class="btn" id="settings-read">Read board again</button>
+      <span class="settings-busy" id="settings-busy" role="status" hidden></span>
+    </div>
+    <div class="settings-alert" id="settings-unsupported" role="status" hidden>
+      <strong>No settings editor yet.</strong>
+      <span id="settings-unsupported-text">This board has no settings editor yet. No fields are shown because there is nothing to edit.</span>
+    </div>
+    <div id="settings-content" hidden>
+      <div class="settings-summary-line">
+        <span class="settings-pill" id="settings-connection">Connection: unknown</span>
+        <span class="settings-pill" id="settings-phase">Settings: unknown</span>
+      </div>
+      <div class="settings-arming" id="settings-arming" hidden></div>
+      <div class="settings-memory" id="settings-memory" hidden></div>
+
+      <section class="settings-guide" id="settings-guide" aria-labelledby="settings-guide-title">
+        <h3 id="settings-guide-title">Guided setup</h3>
+        <p class="settings-help" id="settings-guide-intro">One question at a time. You can skip any question and change more settings in the expert list below.</p>
+        <div class="settings-step" id="settings-step">
+          <div class="settings-step-progress" id="settings-step-progress">Question 1 of 4</div>
+          <div id="settings-step-body"></div>
+          <div class="settings-nav">
+            <button type="button" class="btn" id="settings-back">Back</button>
+            <button type="button" class="btn" id="settings-skip">Skip this question</button>
+            <button type="button" class="btn btn-primary" id="settings-next">Next question</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-review" id="settings-review" hidden aria-labelledby="settings-review-title">
+        <h3 id="settings-review-title" tabindex="-1">Check old and new values</h3>
+        <p class="settings-help" id="settings-review-help">Check the old and new values before confirming. Nothing is saved to board memory yet.</p>
+        <ul class="change-list" id="settings-changes"></ul>
+        <div class="settings-nav">
+          <button type="button" class="btn btn-primary" id="settings-confirm">Confirm changes</button>
+          <button type="button" class="btn btn-primary" id="settings-save" hidden>Save to board memory</button>
+        </div>
+      </section>
+
+      <details class="expert-panel expert-settings" id="settings-expert">
+        <summary class="expert-summary">
+          <span>Expert settings — all 16 settings</span>
+          <span class="expert-toggle-hint" id="settings-expert-hint">Open</span>
+        </summary>
+        <div class="expert-body">
+          <p class="settings-help">For advanced users. Change only what you understand; wrong wiring or sensor values can flip the drone.</p>
+          <div class="expert-settings-list" id="settings-expert-list"></div>
+          <div class="settings-nav">
+            <button type="button" class="btn btn-primary" id="settings-expert-apply">Apply expert changes for review</button>
+            <button type="button" class="btn" id="settings-expert-reset">Reset expert fields to board values</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </section>
 
   <section class="stale-banner" id="stale-banner" role="alert" hidden>
     <div class="stale-title" id="stale-title">DATA IS OLD — STREAM STOPPED</div>
@@ -1569,10 +1918,739 @@ body {
     };
   }
 
+  const SETTINGS_MODE = "__SETTINGS_MODE__";
+  const SETTINGS_TOKEN = "__SETTINGS_TOKEN__";
+  const GUIDE_QUESTIONS = [
+    {
+      name: "feel",
+      title: "How should the sticks feel near the centre?",
+      help: "This changes the response near the centre of the sticks. All three choices reach the same limits at full stick.",
+      kind: "choices",
+      options: [
+        { value: "calm", label: "Calm", detail: "Gentle near the centre; good for learning." },
+        { value: "normal", label: "Normal", detail: "A balanced response." },
+        { value: "lively", label: "Lively", detail: "Quick near the centre; for experienced pilots." }
+      ]
+    },
+    {
+      name: "max_tilt",
+      title: "How far should the drone lean at full stick?",
+      help: "Higher numbers let it lean more and move faster. 50 is about 29 degrees; 10 is about 6 degrees; 65 is about 37 degrees.",
+      kind: "number",
+      inputLabel: "Tilt limit",
+      min: 10,
+      max: 65
+    },
+    {
+      name: "max_yaw_rate",
+      title: "How fast should the drone turn at full stick?",
+      help: "Higher numbers turn faster. 200 is about 115 degrees per second; 50 is about 29 degrees per second.",
+      kind: "number",
+      inputLabel: "Turn speed limit",
+      min: 50,
+      max: 450
+    },
+    {
+      name: "radio",
+      title: "What signal does your receiver send?",
+      help: "Choose the protocol your receiver uses. SBUS needs an inverted signal line.",
+      kind: "choices",
+      options: [
+        { value: "ibus", label: "iBUS (FlySky)", detail: "Most FlySky receivers. Uses a normal signal line." },
+        { value: "sbus", label: "SBUS (RadioLink)", detail: "Needs an inverted signal line." }
+      ]
+    }
+  ];
+
+  let settingsSnapshot = null;
+  let settingsBusy = false;
+  let guidedValues = {};
+  let guideIndex = 0;
+  let autoReadTimer = null;
+  let autoReadAttempts = 0;
+
+  function settingsEnabled() {
+    return SETTINGS_MODE === "on" && SETTINGS_TOKEN.length > 0;
+  }
+
+  function mk(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function initSettings() {
+    if (!settingsEnabled()) return;
+    $("settings-card").hidden = false;
+    $("settings-read").addEventListener("click", () => readSettings(false));
+    $("settings-back").addEventListener("click", () => {
+      if (settingsBusy || guideIndex === 0) return;
+      clearLocalSettingsError();
+      guideIndex -= 1;
+      renderGuideStep();
+    });
+    $("settings-skip").addEventListener("click", skipGuideQuestion);
+    $("settings-next").addEventListener("click", nextGuideQuestion);
+    $("settings-confirm").addEventListener("click", confirmSettings);
+    $("settings-save").addEventListener("click", saveSettings);
+    $("settings-expert-apply").addEventListener("click", applyExpertChanges);
+    $("settings-expert-reset").addEventListener("click", () => {
+      if (settingsBusy || !settingsSnapshot || !settingsSnapshot.values_known) return;
+      renderExpertSettings(settingsSnapshot);
+      showSettingsStatus("Expert fields reset to the board values.", "info");
+    });
+    const expert = $("settings-expert");
+    expert.addEventListener("toggle", () => {
+      $("settings-expert-hint").textContent = expert.open ? "Close" : "Open";
+    });
+    const footer = document.querySelector(".footer");
+    if (footer) {
+      footer.textContent = "Local dashboard (127.0.0.1) — settings editor changes settings, but cannot arm motors or send live commands. Old and new values are checked before confirming.";
+    }
+    readSettings(true);
+  }
+
+  function syncSettingsBusy(busy) {
+    const busyEl = $("settings-busy");
+    busyEl.hidden = !busy;
+    busyEl.textContent = busy ? "Talking to the board… Please wait." : "";
+    const card = $("settings-card");
+    card.setAttribute("aria-busy", busy ? "true" : "false");
+    card.classList.toggle("is-settings-busy", busy);
+  }
+
+  function clearAutoRead() {
+    if (autoReadTimer !== null) {
+      clearTimeout(autoReadTimer);
+      autoReadTimer = null;
+    }
+  }
+
+  function readSettings(isAuto) {
+    if (settingsBusy) return;
+    clearAutoRead();
+    if (!isAuto) autoReadAttempts = 0;
+    sendSettings({ action: "read" }, { actionType: "read", allowAutoRead: true, isAuto: !!isAuto });
+  }
+
+  function sendSettings(payload, opts) {
+    if (settingsBusy) return Promise.resolve();
+    opts = opts || {};
+    settingsBusy = true;
+    syncSettingsBusy(true);
+    const timeoutMs = opts.actionType === "save" ? 20000 : 9000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch("/api/settings", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Settings-Token": SETTINGS_TOKEN
+      },
+      body: JSON.stringify(payload),
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      signal: controller.signal
+    }).then((response) => response.text().then((text) => {
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch (_) {
+        data = { ok: false, error: "The local server gave an answer the page could not read." };
+      }
+      if (!response.ok && data && data.error && !Array.isArray(data.settings)) {
+        data = { ok: false, error: data.error };
+      }
+      return data;
+    })).then((data) => {
+      clearTimeout(timer);
+      settingsBusy = false;
+      syncSettingsBusy(false);
+      handleSettingsReply(data, opts);
+    }).catch((err) => {
+      clearTimeout(timer);
+      settingsBusy = false;
+      syncSettingsBusy(false);
+      const reason = err && err.name === "AbortError"
+        ? "The board did not answer in time."
+        : "The answer from the local server was lost.";
+      handleSettingsLost(reason + " Values are unknown. Read the board again before trusting anything.", opts.allowAutoRead);
+    });
+  }
+
+  function handleSettingsReply(data, opts) {
+    if (!data || typeof data !== "object") {
+      handleSettingsLost("The local server gave an answer the page could not read. Values are unknown. Read the board again before trusting anything.", opts.allowAutoRead);
+      return;
+    }
+    if (data.supported === false) {
+      settingsSnapshot = data;
+      renderSettingsUnsupported(data);
+      return;
+    }
+    if (!Array.isArray(data.settings) || typeof data.phase !== "string") {
+      showSettingsError(data.error || "The settings request was refused.");
+      return;
+    }
+    settingsSnapshot = data;
+    if (data.values_known !== true) {
+      renderSettingsUnknown(data);
+      if (opts.allowAutoRead && shouldAutoRead(data)) scheduleSettingsRead();
+      return;
+    }
+    renderSettingsSnapshot(data, opts);
+  }
+
+  function shouldAutoRead(data) {
+    if (data.phase !== "unknown") return false;
+    return !/armed|still in progress|worker stopped|no settings/i.test(data.error || "");
+  }
+
+  function handleSettingsLost(message, allowAutoRead) {
+    const prior = settingsSnapshot;
+    const settings = prior && Array.isArray(prior.settings)
+      ? prior.settings.map((s) => Object.assign({}, s, { value: null }))
+      : [];
+    const snap = {
+      ok: false,
+      error: message,
+      message: null,
+      supported: !(prior && prior.supported === false),
+      board: prior && prior.board ? prior.board : "",
+      board_kind: prior && prior.board_kind ? prior.board_kind : "",
+      connection: "unknown",
+      phase: "unknown",
+      values_known: false,
+      revision: 0,
+      memory_note: null,
+      arming: null,
+      confirmed: false,
+      saved: false,
+      can_confirm: false,
+      can_save: false,
+      settings: settings,
+      changes: []
+    };
+    settingsSnapshot = snap;
+    renderSettingsUnknown(snap);
+    if (allowAutoRead) scheduleSettingsRead();
+  }
+
+  function scheduleSettingsRead() {
+    if (autoReadTimer !== null || settingsBusy) return;
+    const note = $("settings-unknown-text");
+    if (autoReadAttempts >= 1) {
+      if (note) note.textContent = "Values unknown. Automatic read did not work. Press Read board again before changing anything. Nothing is shown as saved.";
+      return;
+    }
+    autoReadAttempts += 1;
+    if (note) note.textContent = "Values unknown. The page is trying to read the board again automatically. Nothing is shown as saved.";
+    autoReadTimer = setTimeout(() => {
+      autoReadTimer = null;
+      readSettings(true);
+    }, 700);
+  }
+
+  function boardKindLabel(kind) {
+    if (kind === "simulated") return "Simulated board (demo)";
+    if (kind === "serial_unverified") return "Serial board — NOT VERIFIED on hardware";
+    return "Board";
+  }
+
+  function renderBoardHeader(data) {
+    const kindEl = $("settings-board-kind");
+    kindEl.textContent = boardKindLabel(data.board_kind);
+    kindEl.dataset.kind = data.board_kind || "";
+    const unverified = $("settings-unverified");
+    unverified.hidden = data.board_kind !== "serial_unverified" || data.supported === false;
+    const line = $("settings-board-line");
+    if (data.board_kind === "serial_unverified") {
+      line.textContent = "Board: " + (data.board || "serial board") + " — serial settings path, not verified on hardware.";
+    } else if (data.board) {
+      line.textContent = "Board: " + data.board;
+    } else {
+      line.textContent = "Board: not read yet.";
+    }
+  }
+
+  function renderSettingsUnsupported(data) {
+    clearAutoRead();
+    autoReadAttempts = 0;
+    renderBoardHeader(data);
+    $("settings-content").hidden = true;
+    $("settings-unknown").hidden = true;
+    $("settings-error").hidden = true;
+    $("settings-error").textContent = "";
+    $("settings-status").hidden = true;
+    $("settings-status").textContent = "";
+    const box = $("settings-unsupported");
+    box.hidden = false;
+    const msg = data.error || data.message || "This board has no settings editor yet. No fields are shown because there is nothing to edit.";
+    $("settings-unsupported-text").textContent = " " + msg;
+    $("settings-read").textContent = "Check the board again";
+  }
+
+  function renderSettingsUnknown(data) {
+    clearAutoRead();
+    renderBoardHeader(data);
+    $("settings-content").hidden = true;
+    $("settings-unsupported").hidden = true;
+    $("settings-status").hidden = true;
+    $("settings-status").textContent = "";
+    let msg = data.error || data.message || "The board values are unknown.";
+    if (/armed/i.test(msg) && !/arm switch/i.test(msg)) {
+      msg += " Turn the arm switch off, then read the board again.";
+    }
+    const err = $("settings-error");
+    err.hidden = false;
+    err.dataset.kind = "danger";
+    delete err.dataset.local;
+    err.textContent = msg;
+    const unk = $("settings-unknown");
+    unk.hidden = false;
+    $("settings-unknown-text").textContent = "Values unknown. Nothing on this page is shown as saved. Read the board again before changing anything.";
+  }
+
+  function connLabel(c) {
+    if (c === "connected") return "connected";
+    if (c === "disconnected") return "cable out or board unavailable";
+    return "unknown";
+  }
+
+  function phaseLabel(s) {
+    if (s.saved) return "Settings: confirmed and saved";
+    if (s.phase === "save_failed") return "Settings: save failed — do not fly";
+    if (s.confirmed) return "Settings: confirmed, not saved yet";
+    if (s.phase === "pending") return "Settings: not confirmed yet";
+    if (s.phase === "ready") return "Settings: ready";
+    if (s.phase === "disconnected") return "Settings: cable out — do not trust values";
+    if (s.phase === "unknown") return "Settings: unknown — do not trust values";
+    return "Settings: " + (s.phase || "unknown");
+  }
+
+  function renderSettingsSnapshot(snap, opts) {
+    clearAutoRead();
+    autoReadAttempts = 0;
+    opts = opts || {};
+    renderBoardHeader(snap);
+    $("settings-unsupported").hidden = true;
+    $("settings-unknown").hidden = true;
+    $("settings-content").hidden = false;
+
+    const errEl = $("settings-error");
+    if (snap.ok === false && snap.error) {
+      errEl.hidden = false;
+      errEl.dataset.kind = snap.phase === "save_failed" ? "danger" : "warn";
+      delete errEl.dataset.local;
+      let msg = snap.error;
+      if (/armed/i.test(msg) && !/arm switch/i.test(msg)) {
+        msg += " Turn the arm switch off, then read the board again.";
+      }
+      errEl.textContent = msg;
+    } else {
+      errEl.hidden = true;
+      errEl.textContent = "";
+      delete errEl.dataset.local;
+    }
+
+    const statusEl = $("settings-status");
+    if (snap.ok !== false && snap.message) {
+      statusEl.hidden = false;
+      statusEl.dataset.kind = snap.saved ? "ok" : "info";
+      statusEl.textContent = snap.message;
+    } else if (snap.ok !== false && snap.saved) {
+      statusEl.hidden = false;
+      statusEl.dataset.kind = "ok";
+      statusEl.textContent = "Saved. The board reports these settings as confirmed and saved.";
+    } else {
+      statusEl.hidden = true;
+      statusEl.textContent = "";
+    }
+
+    const conn = $("settings-connection");
+    conn.textContent = "Connection: " + connLabel(snap.connection);
+    conn.dataset.kind = snap.connection === "connected" ? "ok" : snap.connection === "disconnected" ? "danger" : "warn";
+    const phase = $("settings-phase");
+    phase.textContent = phaseLabel(snap);
+    phase.dataset.kind = snap.saved ? "ok"
+      : (snap.phase === "save_failed" || snap.phase === "disconnected" || snap.phase === "unknown") ? "danger"
+      : snap.confirmed ? "warn" : "info";
+
+    const armEl = $("settings-arming");
+    if (snap.arming) {
+      armEl.hidden = false;
+      armEl.textContent = "Board arming status: " + snap.arming;
+    } else {
+      armEl.hidden = true;
+      armEl.textContent = "";
+    }
+    const memEl = $("settings-memory");
+    if (snap.memory_note) {
+      memEl.hidden = false;
+      memEl.textContent = "Board note: " + snap.memory_note;
+    } else {
+      memEl.hidden = true;
+      memEl.textContent = "";
+    }
+
+    const refresh = !!snap.ok || opts.actionType !== "write" || snap.phase === "save_failed";
+    if (refresh) {
+      guidedValues = {};
+      for (const s of snap.settings) {
+        if (GUIDE_QUESTIONS.some((q) => q.name === s.name)) {
+          guidedValues[s.name] = s.value === null || s.value === undefined ? "" : String(s.value);
+        }
+      }
+      guideIndex = 0;
+      renderExpertSettings(snap);
+    }
+
+    const hasChanges = Array.isArray(snap.changes) && snap.changes.length > 0;
+    const needsSave = snap.confirmed && !snap.saved;
+    const showReview = hasChanges || needsSave;
+    const reviewWasHidden = $("settings-review").hidden;
+    $("settings-guide").hidden = showReview;
+    $("settings-review").hidden = !showReview;
+    if (showReview) {
+      renderSettingsReview(snap);
+      if (reviewWasHidden && opts.actionType === "write" && snap.ok) {
+        $("settings-review-title").focus();
+      }
+    } else {
+      $("settings-changes").textContent = "";
+    }
+    if (!showReview) renderGuideStep();
+  }
+
+  function renderSettingsReview(snap) {
+    const title = $("settings-review-title");
+    const help = $("settings-review-help");
+    const list = $("settings-changes");
+    list.textContent = "";
+    const changes = Array.isArray(snap.changes) ? snap.changes : [];
+    for (const c of changes) {
+      const li = mk("li", "change-item");
+      li.appendChild(mk("div", "change-name", c.name));
+      if (c.help) li.appendChild(mk("div", "change-help", c.help));
+      const vals = mk("div", "change-values");
+      vals.appendChild(mk("span", "change-old", "Old: " + c.old));
+      vals.appendChild(document.createTextNode(" → "));
+      vals.appendChild(mk("span", "change-new", "New: " + c.new));
+      li.appendChild(vals);
+      if (c.unit) li.appendChild(mk("div", "change-unit", "Unit: " + c.unit));
+      list.appendChild(li);
+    }
+    const confirmBtn = $("settings-confirm");
+    const saveBtn = $("settings-save");
+    if (snap.confirmed && !snap.saved) {
+      title.textContent = "Save to board memory";
+      help.textContent = changes.length
+        ? "These changes are confirmed. Save them to the board memory so they stay after a restart. The board will restart."
+        : "The board reports these settings as confirmed but not saved yet. Save them to board memory so they stay after a restart. The board will restart.";
+      confirmBtn.hidden = true;
+      confirmBtn.disabled = true;
+      saveBtn.hidden = false;
+      saveBtn.disabled = !snap.can_save || settingsBusy;
+      saveBtn.textContent = "Save to board memory";
+    } else {
+      title.textContent = "Check old and new values";
+      help.textContent = "Check the old and new values below. Nothing is saved to memory until you confirm, then save.";
+      confirmBtn.hidden = false;
+      confirmBtn.disabled = !snap.can_confirm || settingsBusy;
+      confirmBtn.textContent = snap.can_confirm ? "Looks right — confirm changes" : "Confirm changes";
+      saveBtn.hidden = true;
+      saveBtn.disabled = true;
+    }
+  }
+
+  function renderGuideStep() {
+    if (!settingsSnapshot || !Array.isArray(settingsSnapshot.settings)) return;
+    const q = GUIDE_QUESTIONS[guideIndex];
+    const setting = settingsSnapshot.settings.find((s) => s.name === q.name);
+    const current = setting && setting.value !== null && setting.value !== undefined ? String(setting.value) : "";
+    $("settings-step-progress").textContent = "Question " + (guideIndex + 1) + " of " + GUIDE_QUESTIONS.length;
+    const body = $("settings-step-body");
+    body.textContent = "";
+    const fs = mk("fieldset", "settings-fieldset");
+    fs.appendChild(mk("legend", "settings-question", q.title));
+    fs.appendChild(mk(
+      "p",
+      "settings-now",
+      "Current board value: " + (current === "" ? "Unknown" : current) + (setting && setting.unit ? " (" + setting.unit + ")" : "")
+    ));
+    if (q.help) fs.appendChild(mk("p", "settings-help", q.help));
+    let chosen = guidedValues[q.name];
+    if (chosen === undefined) chosen = current;
+    if (q.kind === "choices") {
+      for (const opt of q.options) {
+        const label = mk("label", "settings-choice");
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = "guide-" + q.name;
+        input.value = opt.value;
+        input.checked = chosen === opt.value;
+        input.addEventListener("change", () => {
+          if (input.checked) guidedValues[q.name] = opt.value;
+        });
+        const main = mk("span", "settings-choice-main");
+        main.appendChild(mk("span", "settings-choice-label", opt.label));
+        if (opt.detail) main.appendChild(mk("span", "settings-choice-detail", opt.detail));
+        label.appendChild(input);
+        label.appendChild(main);
+        fs.appendChild(label);
+      }
+    } else {
+      const row = mk("div", "settings-input-row");
+      const inputId = "guide-input-" + q.name;
+      const label = mk("label", "settings-choice-label", q.inputLabel || "Number");
+      label.htmlFor = inputId;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.id = inputId;
+      input.className = "settings-number";
+      input.min = String(q.min);
+      input.max = String(q.max);
+      input.step = "1";
+      input.inputMode = "numeric";
+      input.value = chosen;
+      input.addEventListener("input", () => { guidedValues[q.name] = input.value; });
+      input.addEventListener("change", () => { guidedValues[q.name] = input.value; });
+      const range = mk("span", "settings-help", "Allowed: " + q.min + " to " + q.max + ".");
+      row.appendChild(label);
+      row.appendChild(input);
+      row.appendChild(range);
+      fs.appendChild(row);
+    }
+    body.appendChild(fs);
+    $("settings-back").disabled = guideIndex === 0 || settingsBusy;
+    $("settings-skip").textContent = guideIndex === GUIDE_QUESTIONS.length - 1 ? "Skip and review" : "Skip this question";
+    $("settings-next").textContent = guideIndex === GUIDE_QUESTIONS.length - 1 ? "Review changes" : "Next question";
+  }
+
+  function nextGuideQuestion() {
+    if (settingsBusy) return;
+    const q = GUIDE_QUESTIONS[guideIndex];
+    const val = guidedValues[q.name];
+    if (val === undefined || String(val).trim() === "") {
+      showSettingsLocalError((q.kind === "choices" ? "Choose an answer" : "Enter a number") + " first, or press Skip.");
+      return;
+    }
+    clearLocalSettingsError();
+    if (guideIndex < GUIDE_QUESTIONS.length - 1) {
+      guideIndex += 1;
+      renderGuideStep();
+    } else {
+      applyGuidedChanges();
+    }
+  }
+
+  function skipGuideQuestion() {
+    if (settingsBusy) return;
+    const q = GUIDE_QUESTIONS[guideIndex];
+    const setting = settingsSnapshot && Array.isArray(settingsSnapshot.settings)
+      ? settingsSnapshot.settings.find((s) => s.name === q.name)
+      : null;
+    guidedValues[q.name] = setting && setting.value !== null && setting.value !== undefined ? String(setting.value) : "";
+    clearLocalSettingsError();
+    if (guideIndex < GUIDE_QUESTIONS.length - 1) {
+      guideIndex += 1;
+      renderGuideStep();
+    } else {
+      applyGuidedChanges();
+    }
+  }
+
+  function applyGuidedChanges() {
+    if (settingsBusy || !settingsSnapshot) return;
+    const changes = [];
+    for (const q of GUIDE_QUESTIONS) {
+      const setting = settingsSnapshot.settings.find((s) => s.name === q.name);
+      const current = setting && setting.value !== null && setting.value !== undefined ? String(setting.value) : "";
+      const chosen = guidedValues[q.name];
+      if (chosen === undefined) continue;
+      const value = String(chosen).trim();
+      if (value !== "" && value !== current) changes.push({ name: q.name, value: value });
+    }
+    if (changes.length === 0) {
+      showSettingsStatus("No changes chosen. Pick a different answer or open the expert list below.", "info");
+      return;
+    }
+    sendSettings({ action: "write", changes: changes }, { actionType: "write", allowAutoRead: true });
+  }
+
+  function numberInput(value, min, max) {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.step = "1";
+    input.inputMode = "numeric";
+    if (min !== null && min !== undefined) input.min = String(min);
+    if (max !== null && max !== undefined) input.max = String(max);
+    input.value = value === null || value === undefined ? "" : String(value);
+    return input;
+  }
+
+  function selectInput(value, choices) {
+    const select = document.createElement("select");
+    const options = Array.isArray(choices) ? choices.slice() : [];
+    const current = value === null || value === undefined ? "" : String(value);
+    if (options.length === 0 || !options.includes(current)) {
+      const blank = document.createElement("option");
+      blank.value = "";
+      blank.textContent = "Choose…";
+      select.appendChild(blank);
+    }
+    for (const choice of options) {
+      const option = document.createElement("option");
+      option.value = choice;
+      option.textContent = choice;
+      select.appendChild(option);
+    }
+    select.value = current;
+    return select;
+  }
+
+  function renderExpertSettings(snap) {
+    const list = $("settings-expert-list");
+    list.textContent = "";
+    if (!snap || !Array.isArray(snap.settings)) return;
+    for (const s of snap.settings) {
+      const row = mk("div", "expert-setting");
+      row.dataset.setting = s.name;
+      row.dataset.kindType = s.kind ? s.kind.type : "";
+      const top = mk("div", "expert-setting-top");
+      top.appendChild(mk("span", "expert-setting-name", s.name));
+      const shown = s.value === null || s.value === undefined || s.value === "" ? "Unknown" : String(s.value);
+      top.appendChild(mk("span", "expert-setting-now", "Current: " + shown + (s.unit ? " (" + s.unit + ")" : "")));
+      row.appendChild(top);
+      row.appendChild(mk("p", "expert-setting-help", s.help || ""));
+      const controls = mk("div", "expert-setting-control");
+      const tokens = (s.value === null || s.value === undefined ? "" : String(s.value)).split(/\s+/).filter(Boolean);
+      const kind = s.kind || {};
+      const type = kind.type || "";
+      const choices = Array.isArray(kind.choices) ? kind.choices : [];
+      function field(labelText, control, part) {
+        const wrap = mk("label", "expert-field");
+        wrap.appendChild(document.createTextNode(labelText));
+        control.dataset.part = String(part);
+        control.setAttribute("aria-label", s.name + " " + labelText);
+        wrap.appendChild(control);
+        controls.appendChild(wrap);
+      }
+      if (type === "stick") {
+        field("Channel", numberInput(tokens[0] || "", kind.min || 1, kind.max || 14), 0);
+        field("Direction", selectInput(tokens[1] || "normal", choices.length ? choices : ["normal", "reversed"]), 1);
+      } else if (type === "rotation") {
+        const labels = ["Forward axis", "Left axis", "Up axis"];
+        for (let i = 0; i < 3; i += 1) {
+          field(labels[i], selectInput(tokens[i] || "", choices), i);
+        }
+      } else if (type === "outputs") {
+        const labels = ["Rear right output", "Front right output", "Rear left output", "Front left output"];
+        for (let i = 0; i < 4; i += 1) {
+          field(labels[i], numberInput(tokens[i] || "", 1, 4), i);
+        }
+      } else if (type === "directions") {
+        const labels = ["M1 rear right", "M2 front right", "M3 rear left", "M4 front left"];
+        for (let i = 0; i < 4; i += 1) {
+          field(labels[i], selectInput(tokens[i] || "normal", choices.length ? choices : ["normal", "reversed"]), i);
+        }
+      } else if (type === "channel" || type === "number") {
+        field("Value", numberInput(tokens[0] || "", kind.min, kind.max), 0);
+      } else if (choices.length > 0) {
+        field("Value", selectInput(tokens[0] || choices[0], choices), 0);
+      } else {
+        field("Value", numberInput(tokens[0] || "", kind.min, kind.max), 0);
+      }
+      row.appendChild(controls);
+      row.appendChild(mk(
+        "p",
+        "expert-setting-accepts",
+        "Allowed: " + (s.accepts || "see board") + (s.unit ? " · Unit: " + s.unit : "")
+      ));
+      list.appendChild(row);
+    }
+  }
+
+  function collectExpertChanges() {
+    if (!settingsSnapshot || !Array.isArray(settingsSnapshot.settings)) return [];
+    const changes = [];
+    const rows = $("settings-expert-list").querySelectorAll(".expert-setting");
+    rows.forEach((row) => {
+      const name = row.dataset.setting;
+      const setting = settingsSnapshot.settings.find((s) => s.name === name);
+      if (!setting) return;
+      const parts = Array.from(row.querySelectorAll("[data-part]")).sort((a, b) => Number(a.dataset.part) - Number(b.dataset.part));
+      let value = "";
+      if (parts.length === 1) {
+        value = String(parts[0].value).trim();
+      } else if (parts.length > 1) {
+        value = parts.map((p) => String(p.value).trim()).join(" ").trim();
+      }
+      const current = setting.value === null || setting.value === undefined ? "" : String(setting.value);
+      if (value !== current) changes.push({ name: name, value: value });
+    });
+    return changes;
+  }
+
+  function applyExpertChanges() {
+    if (settingsBusy || !settingsSnapshot || !settingsSnapshot.values_known) return;
+    const changes = collectExpertChanges();
+    if (changes.length === 0) {
+      showSettingsStatus("No changes in the expert list. Edit a value first.", "info");
+      return;
+    }
+    sendSettings({ action: "write", changes: changes }, { actionType: "write", allowAutoRead: true });
+  }
+
+  function confirmSettings() {
+    if (settingsBusy || !settingsSnapshot || !settingsSnapshot.can_confirm) return;
+    sendSettings({ action: "confirm", revision: settingsSnapshot.revision }, { actionType: "confirm", allowAutoRead: true });
+  }
+
+  function saveSettings() {
+    if (settingsBusy || !settingsSnapshot || !settingsSnapshot.can_save) return;
+    sendSettings({ action: "save", revision: settingsSnapshot.revision }, { actionType: "save", allowAutoRead: true });
+  }
+
+  function showSettingsStatus(message, kind) {
+    const el = $("settings-status");
+    el.hidden = false;
+    el.dataset.kind = kind || "info";
+    el.textContent = message;
+  }
+
+  function showSettingsError(message) {
+    const el = $("settings-error");
+    el.hidden = false;
+    el.dataset.kind = "warn";
+    delete el.dataset.local;
+    el.textContent = message;
+  }
+
+  function showSettingsLocalError(message) {
+    const el = $("settings-error");
+    el.hidden = false;
+    el.dataset.kind = "warn";
+    el.dataset.local = "true";
+    el.textContent = message;
+  }
+
+  function clearLocalSettingsError() {
+    const el = $("settings-error");
+    if (el.dataset.local === "true") {
+      el.hidden = true;
+      el.textContent = "";
+      delete el.dataset.local;
+    }
+  }
+
   window.addEventListener("resize", () => drawDrone(lastState));
   setInterval(updateFreshness, 120);
   drawDrone(null);
   connect();
+  initSettings();
 })();
 </script>
 </body>

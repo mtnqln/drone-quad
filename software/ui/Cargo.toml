@@ -9,3 +9,5 @@ description = "Read-only local web interface for the flight controller, with a s
 controle = { path = "../vol" }
 drivers = { path = "../drivers" }
 simu = { path = "../simu" }
+settings = { path = "../settings" }
+setup = { path = "../setup" }
