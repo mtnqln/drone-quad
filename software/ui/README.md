@@ -67,6 +67,9 @@ Safety rules in settings mode:
   after a timeout or lost answer. An unmodified board whose values are all known can be
   confirmed after the full review. Values are never shown as saved until the board
   restarts and reports them confirmed and saved.
+- The questions and labels are also in Rust, in [`guide`](src/guide.rs), for the
+  [desktop window](../desktop/README.md). `tests/guide.rs` compares them with the page:
+  change both together.
 - The Crossfire board has no settings editor yet: the page says so instead of showing
   empty fields.
 

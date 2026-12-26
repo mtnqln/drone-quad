@@ -16,6 +16,9 @@ pub struct Palette {
     pub warning: Color32,
     pub stop: Color32,
     pub unknown: Color32,
+    pub settings: Color32,
+    /// Text on a button of a full colour.
+    pub on_accent: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -35,6 +38,8 @@ pub const DARK: Palette = Palette {
     warning: rgb(0xd9b36c),
     stop: rgb(0xe08585),
     unknown: rgb(0xa7b2bf),
+    settings: rgb(0x8fb8de),
+    on_accent: rgb(0x0c0e11),
 };
 
 pub const LIGHT: Palette = Palette {
@@ -50,6 +55,8 @@ pub const LIGHT: Palette = Palette {
     warning: rgb(0x7a4f00),
     stop: rgb(0xb3261e),
     unknown: rgb(0x4e5b6a),
+    settings: rgb(0x1f5f99),
+    on_accent: rgb(0xffffff),
 };
 
 impl Palette {

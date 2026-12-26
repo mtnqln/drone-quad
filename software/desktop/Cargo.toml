@@ -3,10 +3,11 @@ name = "desktop"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Read-only desktop window for the flight screen of the `ui` crate."
+description = "Desktop window for the flight and settings screens of the `ui` crate."
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+setup = { path = "../setup" }
 simu = { path = "../simu" }
 ui = { path = "../ui" }
 

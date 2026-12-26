@@ -1,17 +1,26 @@
 #![forbid(unsafe_code)]
-//! Read-only desktop window for the flight screen. It takes snapshots from a
-//! [`ui::state::Source`] and has no way to send anything back.
+//! Desktop window for the screens of the `ui` crate. The flight screen takes snapshots from a
+//! [`ui::state::Source`] and has no way to send anything back. The settings are another window,
+//! on a simulated board only, without any flight state.
 
+pub mod editor;
 pub mod feed;
 pub mod look;
 pub mod page;
+pub mod settings_page;
 pub mod shots;
 pub mod view;
 
 use eframe::egui;
 use feed::Feed;
+use settings_page::SettingsPage;
+use setup::sim::SimBoard;
 use std::time::{Duration, Instant};
-use ui::{server::STREAM_INTERVAL, state::Source};
+use ui::{
+    server::STREAM_INTERVAL,
+    settings::{BoardKind, SettingsLimits, SettingsService},
+    state::Source,
+};
 use view::{View, MAX_AGE};
 
 /// The longest rest between two pictures, also without news from the source.
@@ -19,6 +28,7 @@ const HEARTBEAT: Duration = Duration::from_millis(120);
 
 enum Content {
     Live(Feed, page::Page),
+    Settings(Box<SettingsPage>),
     Shots(Box<shots::Shots>),
 }
 
@@ -35,7 +45,7 @@ impl eframe::App for App {
     /// fly" for a moment. So this window is always painted, less often when it is covered.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let covered = ctx.input(|i| i.viewport().visible()) == Some(false);
-        let recent = matches!(self.content, Content::Live(..))
+        let recent = !matches!(self.content, Content::Shots(..))
             && self.covered.is_some_and(|t| t.elapsed() < HEARTBEAT);
         if covered && !recent {
             self.covered = Some(Instant::now());
@@ -54,6 +64,7 @@ impl eframe::App for App {
                 }
                 shots.show(ui);
             }
+            Content::Settings(page) => page.show(ui),
             Content::Live(feed, page) => {
                 // Read `stopped` first: a last snapshot can still come just before the end.
                 let stopped = feed.stopped();
@@ -81,6 +92,7 @@ fn next_look(sample: Option<&feed::Sample>, now: Instant) -> Duration {
 }
 
 fn open(
+    title: &str,
     content: impl FnOnce(&egui::Context) -> std::io::Result<Content>,
     started: Option<Instant>,
 ) -> eframe::Result {
@@ -103,7 +115,7 @@ fn open(
         ..Default::default()
     };
     eframe::run_native(
-        "Drone status",
+        title,
         options,
         Box::new(move |cc| {
             look::install(&cc.egui_ctx);
@@ -120,6 +132,7 @@ fn open(
 /// Shows `source` until the person closes the window.
 pub fn run(source: impl Source + Send + 'static) -> eframe::Result {
     open(
+        "Drone status",
         |ctx| {
             let ctx = ctx.clone();
             let feed = Feed::start(source, STREAM_INTERVAL, move || ctx.request_repaint())?;
@@ -129,9 +142,27 @@ pub fn run(source: impl Source + Send + 'static) -> eframe::Result {
     )
 }
 
+/// Opens the settings of a simulated board. There is no real board here, on purpose.
+pub fn run_settings() -> eframe::Result {
+    open(
+        "Drone settings",
+        |_| {
+            let board = Box::new(SimBoard::with_saved_defaults());
+            let limits = SettingsLimits::default();
+            let service = SettingsService::spawn(board, BoardKind::Simulated, limits)?;
+            Ok(Content::Settings(Box::new(SettingsPage::new(service))))
+        },
+        None,
+    )
+}
+
 /// Takes the pictures of all the cases, then closes. `started` is the start of the program.
 pub fn run_shots(shots: shots::Shots, started: Instant) -> eframe::Result {
-    open(|_| Ok(Content::Shots(Box::new(shots))), Some(started))
+    open(
+        "Drone pictures",
+        |_| Ok(Content::Shots(Box::new(shots))),
+        Some(started),
+    )
 }
 
 #[cfg(test)]

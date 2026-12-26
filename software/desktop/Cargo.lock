@@ -633,6 +633,7 @@ version = "0.1.0"
 dependencies = [
  "drivers",
  "eframe",
+ "setup",
  "simu",
  "ui",
 ]

@@ -5,6 +5,7 @@
 //! No command can ever be sent to a board from this crate.
 
 pub mod demo;
+pub mod guide;
 pub mod server;
 pub mod settings;
 pub mod state;
