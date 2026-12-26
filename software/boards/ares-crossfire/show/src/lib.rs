@@ -567,6 +567,7 @@ pub fn stop_words(why: &str, detail: i64) -> (String, &'static str) {
         "sensor-refuses" => (format!("the motion sensor refuses the setting 0x{detail:02X}"), note),
         "sensor-no-data" => ("the motion sensor answers but does not measure".into(), again),
         "clock" => ("a clock of the chip does not start".into(), again),
+        "reset-loop" => (format!("the program restarted {detail} times in a row, so it stays stopped, motors off"), "Read the other STOP reason, it is the cause. Unplug, wait 5 seconds, plug in. If it comes back, tell us."),
         "software" | "processor" => (format!("an error in our program ({why})"), "Tell us what you did just before."),
         _ => (format!("unknown reason {why}"), "This tool and the program on the board are not from the same version."),
     }

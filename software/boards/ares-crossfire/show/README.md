@@ -42,7 +42,7 @@ transmitter. Send us the screen of steps 2, 6 and 8.
 
 ## If it does not start
 - `Board waits`: it must be flat, still and at 1 g. The values on the screen say which one is wrong.
-- `THE BOARD STOPPED`: the board tells why, then starts again every second or two. `Last start` then shows `WATCHDOG`, which is normal here.
+- `THE BOARD STOPPED`: the board tells why, then starts again every second or two. `Last start` then shows `WATCHDOG`, which is normal here. After 5 times in a row it stays stopped, motors off, and says `reset-loop` with the cause, until you unplug it.
 - `NOTHING READABLE`: wrong port, BOOT mode, or another program on the board.
 - To save the raw text, use any serial monitor: 115200 baud, 8N1, about 5 lines per second. Two programs cannot share the port.
 
