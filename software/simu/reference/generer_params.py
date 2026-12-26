@@ -39,6 +39,11 @@ def liste(valeurs) -> str:
     return "[" + ", ".join(nombre(v) for v in valeurs) + "]"
 
 
+def nom_constante(drone: str) -> str:
+    """Rust constant name of a drone: grand-drone -> GRAND_DRONE."""
+    return drone.upper().replace("-", "_")
+
+
 def constante_rust(nom_const: str, drone: str) -> str:
     specs = charger_specs(drone)
     dyn = ParametresDynamique.depuis_specs(specs)
@@ -97,11 +102,11 @@ def generer() -> str:
     for cle, valeurs in signes.items():
         morceaux.append(f"pub const {cle}: [f64; 4] = {liste(valeurs)};\n")
     morceaux.append("\n")
-    noms = {"grand-drone": "GRAND_DRONE", "petit-drone": "PETIT_DRONE"}
     for drone in DRONES:
-        morceaux.append(constante_rust(noms[drone], drone))
+        morceaux.append(constante_rust(nom_constante(drone), drone))
         morceaux.append("\n")
-    morceaux.append("pub const TOUS: [&ParamsDrone; 2] = [&GRAND_DRONE, &PETIT_DRONE];\n")
+    references = ", ".join(f"&{nom_constante(drone)}" for drone in DRONES)
+    morceaux.append(f"pub const TOUS: [&ParamsDrone; {len(DRONES)}] = [{references}];\n")
     return "".join(morceaux)
 
 
