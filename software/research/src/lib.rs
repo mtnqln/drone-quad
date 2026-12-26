@@ -7,4 +7,5 @@ pub mod anf;
 pub mod bench;
 pub mod fixed_math;
 pub mod ftc;
+pub mod lostprop;
 pub mod stats;

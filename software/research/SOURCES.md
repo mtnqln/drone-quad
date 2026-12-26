@@ -239,7 +239,91 @@ Detailed literature review across all nine themes requested for `grand-drone` (4
 | P3 Spinning FTC (Q24) | 954..1,262 | 956..1,269 | 956..1,269 | 3.5% | 76 | 40 |
 | P3-KF 4-state RPM KF (Q16, 500 Hz) | 4,281..5,830 | 4,281..5,846 | 4,281..5,846 | 16.2% | 248 | 108 |
 
-### Final Locked Results (Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
+### Lost Propeller, Honest Test (issue 264)
+
+Replaces the P3 results below and above. Simulation only: nothing here was measured on a real drone.
+
+**Why the present kernel cuts, or not (`lostprop replay`, seed 604; 400, 2000 and 8000 Hz agree).** Its takeoff check needs 1.5 s of healthy flight. A propeller lost at 1.0 s is inside this check: `WildTakeoff` cuts after 107 to 114 ms (grand) or 87 ms (petit), at any height. The first study lost its propeller at 1.0 s, so 120 cuts out of 120. Issue 223 lost it at 2.5 s, in calm air with a full battery: no cut, small tilt. But it falls: from 20 m, `grand-drone` goes down at 5.0 m/s after 1.5 s and reaches the ground after 4.0 s. The 4 s test stopped before. With gusts and a used battery it is cut in the air after 0.62 s (`Crash`). `petit-drone` in calm air goes down at 0.8 m/s until its spin passes the 35 rad/s gyro limit, 3.0 s after the loss: motors stopped, 18.2 m high.
+
+**What the test adds, built in `research/src/lostprop/`.** Flights to the ground. Motor speeds as in the [DShot message](https://brushlesswhoop.com/dshot-and-bidirectional-dshot/): 9 bits of period, 3 of exponent, 4 of check; 0 to 5 % lost, 0 to 2 % damaged (1 in 16 passes the check), 0.5 to 4 ms late. A motor without propeller turns faster. Detector wrong by 25 % in thrust and 0.5 to 2 times in motor delay. Gyro limited at 34.9 rad/s, sensor up to 20 mm from the centre on each axis, 1° askew, zero errors, vibration up to 5 times stronger after the loss, gusts, wind to 3 m/s, battery at 20 to 90 %, loss in hover, climb, descent or hard turn. All these ranges are assumptions.
+
+**The new code** (`board.rs`, `f32`, no allocation). The detector learns the thrust of each motor in healthy flight, then looks for the exact shape of one lost motor for 70 ms, or for a motor much slower than its command for 30 ms. The descent uses the speeds of the motors to weigh the drone, gains that follow the spin, and the facing motor as a brake for the spin. There is no height sensor: it goes down at a slow speed when it can, it cannot flare. It stops on the contact shock.
+
+**Final flights, lost propeller** (seeds 920000 to 920299, 300 per line, 2 kHz). "first" is the controller of the first study. "cut" has the same detector as "new" and stops the motors.
+
+| Drone | From | Policy | Energy J, mean / 95 % | Over 15 J | Down m/s | Drift m, mean / 95 % | Propeller speed at contact | Turning under 2 m, s | Top spin rad/s |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| grand | 1 m | kernel | 11.8 / 20.3 | 22 % | 4.1 | 0.8 / 2.0 | 29 % | 0.4 | 5 |
+| grand | 1 m | cut | 11.8 / 18.6 | 17 % | 4.3 | 0.7 / 1.7 | 4 % | 0.1 | 3 |
+| grand | 1 m | first | 14.8 / 31.0 | 43 % | 3.1 | 2.4 / 8.1 | 79 % | 0.8 | 33 |
+| grand | 1 m | new | 11.2 / 24.0 | 18 % | 2.6 | 2.9 / 13.2 | 81 % | 0.9 | 20 |
+| grand | 2 m | kernel | 21.8 / 30.6 | 99 % | 5.9 | 1.1 / 2.6 | 17 % | 0.4 | 5 |
+| grand | 2 m | cut | 21.9 / 28.7 | 100 % | 6.0 | 1.0 / 2.2 | 2 % | 0.1 | 3 |
+| grand | 2 m | first | 21.2 / 38.7 | 77 % | 4.2 | 3.4 / 9.7 | 80 % | 0.8 | 34 |
+| grand | 2 m | new | 14.8 / 29.9 | 42 % | 3.3 | 4.1 / 15.2 | 78 % | 1.0 | 20 |
+| grand | 4 m | kernel | 41.2 / 49.6 | 100 % | 8.3 | 1.6 / 3.7 | 9 % | 0.0 | 6 |
+| grand | 4 m | cut | 41.7 / 48.4 | 100 % | 8.5 | 1.3 / 3.1 | 1 % | 0.0 | 3 |
+| grand | 4 m | first | 30.1 / 48.3 | 94 % | 5.6 | 5.0 / 11.8 | 78 % | 0.4 | 34 |
+| grand | 4 m | new | 20.0 / 43.6 | 57 % | 4.3 | 6.0 / 18.6 | 74 % | 0.6 | 20 |
+| grand | 8 m | kernel | 77.2 / 86.9 | 100 % | 11.6 | 2.3 / 5.3 | 8 % | 0.0 | 8 |
+| grand | 8 m | cut | 79.2 / 85.6 | 100 % | 11.8 | 1.9 / 4.4 | 1 % | 0.0 | 5 |
+| grand | 8 m | first | 44.4 / 67.5 | 100 % | 7.7 | 7.3 / 14.3 | 78 % | 0.3 | 34 |
+| grand | 8 m | new | 31.0 / 81.9 | 90 % | 6.2 | 8.6 / 22.0 | 72 % | 0.4 | 20 |
+| grand | 15 m | kernel | 135.7 / 148.8 | 100 % | 15.4 | 3.2 / 7.2 | 8 % | 0.0 | 10 |
+| grand | 15 m | cut | 141.0 / 147.3 | 100 % | 15.8 | 2.6 / 5.9 | 0 % | 0.0 | 6 |
+| grand | 15 m | first | 69.1 / 97.2 | 100 % | 10.2 | 9.8 / 18.2 | 79 % | 0.2 | 34 |
+| grand | 15 m | new | 51.6 / 143.6 | 100 % | 8.7 | 11.4 / 26.3 | 70 % | 0.2 | 21 |
+| petit | 1 m | kernel | 5.7 / 10.1 | 0 % | 3.9 | 1.1 / 2.7 | 37 % | 0.5 | 21 |
+| petit | 1 m | cut | 5.9 / 9.0 | 0 % | 4.3 | 0.9 / 2.0 | 5 % | 0.1 | 5 |
+| petit | 1 m | first | 9.3 / 31.0 | 16 % | 2.8 | 3.5 / 11.4 | 76 % | 0.9 | 51 |
+| petit | 1 m | new | 3.6 / 8.7 | 0 % | 2.1 | 3.3 / 11.7 | 63 % | 1.1 | 24 |
+| petit | 2 m | kernel | 9.1 / 13.9 | 2 % | 5.2 | 1.6 / 3.6 | 34 % | 0.5 | 24 |
+| petit | 2 m | cut | 10.2 / 13.2 | 1 % | 5.9 | 1.3 / 2.6 | 3 % | 0.1 | 8 |
+| petit | 2 m | first | 12.4 / 36.7 | 24 % | 3.7 | 4.7 / 12.4 | 75 % | 1.0 | 51 |
+| petit | 2 m | new | 4.4 / 11.6 | 0 % | 2.6 | 4.4 / 13.1 | 61 % | 1.3 | 24 |
+| petit | 4 m | kernel | 14.8 / 21.9 | 51 % | 6.9 | 2.4 / 5.2 | 34 % | 0.2 | 28 |
+| petit | 4 m | cut | 18.3 / 21.4 | 97 % | 8.1 | 1.8 / 3.5 | 2 % | 0.0 | 9 |
+| petit | 4 m | first | 18.4 / 46.3 | 44 % | 5.4 | 6.4 / 14.9 | 75 % | 0.5 | 53 |
+| petit | 4 m | new | 6.1 / 19.1 | 8 % | 3.5 | 6.0 / 15.6 | 60 % | 0.7 | 24 |
+| petit | 8 m | kernel | 24.7 / 36.5 | 82 % | 9.2 | 3.5 / 7.6 | 34 % | 0.1 | 32 |
+| petit | 8 m | cut | 33.1 / 35.9 | 100 % | 11.0 | 2.5 / 5.0 | 0 % | 0.0 | 12 |
+| petit | 8 m | first | 30.9 / 66.9 | 83 % | 8.2 | 8.8 / 19.2 | 76 % | 0.3 | 53 |
+| petit | 8 m | new | 10.1 / 33.8 | 11 % | 5.1 | 8.3 / 20.4 | 61 % | 0.4 | 27 |
+| petit | 15 m | kernel | 39.5 / 58.9 | 100 % | 11.7 | 4.9 / 10.4 | 35 % | 0.1 | 37 |
+| petit | 15 m | cut | 55.7 / 58.5 | 100 % | 14.4 | 3.5 / 6.8 | 0 % | 0.0 | 12 |
+| petit | 15 m | first | 53.0 / 105.4 | 100 % | 11.9 | 11.4 / 26.1 | 77 % | 0.2 | 53 |
+| petit | 15 m | new | 17.6 / 56.2 | 46 % | 7.4 | 11.0 / 25.0 | 60 % | 0.3 | 28 |
+
+**Mean energy in J, kernel / cut / new, all faults.** At 8 kHz from 4 m the new descent gives 19.8 J (grand) and 6.1 J (petit), as at 2 kHz.
+
+| Drone | Fault | 1 m | 2 m | 4 m | 8 m | 15 m |
+|---|---|---:|---:|---:|---:|---:|
+| grand | lost propeller | 12 / 12 / 11 | 22 / 22 / 15 | 41 / 42 / 20 | 77 / 79 / 31 | 136 / 141 / 52 |
+| grand | stops at once | 12 / 12 / 10 | 22 / 22 / 13 | 41 / 42 / 18 | 77 / 79 / 28 | 135 / 140 / 49 |
+| grand | stops in 0.3 s | 12 / 14 / 8 | 18 / 23 / 10 | 30 / 43 / 13 | 54 / 80 / 22 | 91 / 141 / 41 |
+| grand | ESC resets 0.3 s | 7 / 11 / 9 | 8 / 19 / 11 | 7 / 35 / 14 | 10 / 65 / 21 | 13 / 115 / 36 |
+| grand | 35 % of a propeller left | 9 / 9 / 9 | 12 / 12 / 12 | 16 / 16 / 16 | 20 / 20 / 20 | 22 / 26 / 23 |
+| petit | lost propeller | 6 / 6 / 4 | 9 / 10 / 4 | 15 / 18 / 6 | 25 / 33 / 10 | 40 / 56 / 18 |
+| petit | stops at once | 6 / 6 / 3 | 8 / 10 / 4 | 13 / 18 / 5 | 22 / 33 / 9 | 34 / 56 / 15 |
+| petit | stops in 0.3 s | 5 / 6 / 3 | 6 / 11 / 4 | 10 / 18 / 5 | 16 / 33 / 8 | 25 / 56 / 15 |
+| petit | ESC resets 0.3 s | 3 / 6 / 3 | 3 / 9 / 3 | 3 / 14 / 4 | 4 / 26 / 7 | 4 / 43 / 12 |
+| petit | 35 % of a propeller left | 4 / 4 / 4 | 4 / 4 / 4 | 6 / 6 / 6 | 9 / 9 / 9 | 10 / 11 / 10 |
+
+- **ESC reset:** the motor comes back and the present kernel flies on. Going into the descent makes it worse: up to 3 times the energy. The descent needs a way back before any use.
+- **35 % of a propeller left:** the kernel still flies. The detector stays quiet in most flights, which is right.
+- **Two opposite motors lost:** hopeless with this code. The four choices are the same within a few J from 8 m (43 to 45 J grand, 16 to 19 J petit).
+- **Detector:** right motor in every detection of one lost propeller; half in 85 ms, 95 % in 118 to 138 ms (grand) and 222 to 352 ms (petit). In 3 to 9 % of the flights nothing is detected, often because the kernel cut first.
+- **Healthy flights, 16 s each, knocks to 14 rad/s, gusts, 2 to 90 % battery, one motor down to 65 %, wake, landing, second takeoff** (seeds 930000 to 939999): 0 false alarms in 10,000 on each drone, so under 3 in 10,000 flights (95 %), or under 1 in 13 h of such flying. The detector of the first study gives 987 and 981 in 1,000.
+- **The present kernel also stops healthy motors** in these hard flights: 18 % (grand) and 6 % (petit), mostly `WildTakeoff` and `UpsideDown` in the air. It also cuts 3 % (grand) and 7 % (petit) of the flights just after the loss, mostly by `WildTakeoff`: vibration and gusts seem to keep the takeoff check open. To look at with the owner of the kernel; not verified on a real drone.
+- **Cost, Cortex-M4F, longest path counted by `probe/lostprop_m4f.py`, not measured on a chip:** reading the messages 260 cycles at each loop, detector 1,829 at 500 Hz, descent 1,218 at each loop in place of the kernel. One loop at 8 kHz and 168 MHz has 21,000. No motor speeds on Crossfire: no detector there.
+
+**First final, failed** (seeds 900000 to 900299): same means within 1.5 J, but one `petit-drone` from 15 m climbed 130 m. The loss was seen after 1 s and the thrust learned meanwhile was wrong. Corrected, kept as a test, then 0 of 20,000 other flights above 10 m.
+
+**Reference for people:** the USA limits drones over people without a certificate of airworthiness to the harm of [11 ft·lb (14.9 J)](https://www.law.cornell.edu/cfr/text/14/107.120) in category 2 and [25 ft·lb (33.9 J)](https://www.law.cornell.edu/cfr/text/14/107.130) in category 3; category 2 also bans open propellers that cut skin. These are limits of harm, not of falling energy, and not our law: used here only as an order of size.
+
+**Reproduce:** `lostprop replay | look | tune | ablate | quiet | sweep | high | final`, built with `cargo build --release -p research`. `python3 -B software/research/probe/lostprop_m4f.py software/build/lostprop-m4f`.
+
+### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
 | Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
