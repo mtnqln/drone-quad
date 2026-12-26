@@ -190,7 +190,7 @@ Three defects found by these checks:
 | Air density / altitude / temperature | Minor indoors | Fixed `g = 9.81 m/s²` and constant thrust ceiling; small effect on low indoor flights. |
 
 ## What the results are worth
-- Physics is compared to the Python model on recorded traces (`reference/`). The zero-lag exception is explained above.
+- Physics is compared to the Python model on recorded traces (`reference/traces/`). They cannot be made again: their generator went away with the old Python code (Git, commit a3705de). The zero-lag exception is explained above.
 - The drone parameters come from the interfaces in `partage/`. A test fails if they are no longer up to date. To regenerate them: `python3 -B software/simu/reference/generer_params.py --ecrire`.
 - Noise, vibrations and spreads are severe hypotheses, not measurements.
 - The virtual pilot sees the true altitude and knows the motor curve. A human does this less well.

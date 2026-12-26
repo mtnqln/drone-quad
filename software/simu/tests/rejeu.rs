@@ -1,4 +1,4 @@
-//! Historical safety scenarios from simulation/backtest.py, at a 2.5 ms step.
+//! Historical safety scenarios at a 2.5 ms step.
 use simu::{
     boucle::{simuler, Essai},
     capteurs::{Injecteur, Panne, TypePanne::*},

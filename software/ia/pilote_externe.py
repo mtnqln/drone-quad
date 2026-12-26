@@ -26,7 +26,7 @@ def trame(type_, sequence, contenu=b"", validite_ms=100):
     return b"\xaa\x55" + corps + struct.pack("<H", binascii.crc_hqx(corps, 0xFFFF))
 
 
-# Altitude gains from software/simu/src/aide.rs and software/ia/pilote_haut_niveau.py.
+# Altitude gains from software/simu/src/aide.rs.
 KP_Z = 0.25
 KD_Z = 0.15
 GAZ_MIN = 0.10
