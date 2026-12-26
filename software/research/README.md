@@ -85,3 +85,7 @@ Known before the final flights, so not in the rule: at 1 m there is little gain 
 3. **Integrate P2 (lag-aligned 3-DOF L1 observer)** behind a safety clamp and saturation freeze (both F103 and F405, after `tau_m` is measured).
 4. **Do not integrate P3 yet:** see the lost propeller section. A human decides first.
 5. **Re-check P1 (blind ANF)** on Crossfire (F103) only if real flight logs show a shifted or moving vibration peak.
+
+## Healthy flights that the kernel stops (issue 282)
+
+In hard healthy flights the kernels stop the motors in the air by mistake: 14 to 17 % (`grand-drone`) and 6 % (`petit-drone`), simulation only. Gusts and vibration are not the cause. A weak motor turns the drone slowly and keeps the takeoff check open, then a knock looks like a wild takeoff. A short push down looks like upside down. The tried change removes 96 to 99 % of these stops, but kept the motors on 25 ms longer on its back, 20 allowed. **So the kernels are unchanged.** [All results](SOURCES.md#wrong-stops-in-hard-healthy-flights-issue-282).
