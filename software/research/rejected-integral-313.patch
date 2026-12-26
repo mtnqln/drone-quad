@@ -1,0 +1,206 @@
+diff --git a/software/fixed/src/control.rs b/software/fixed/src/control.rs
+index 3a2c398..1751158 100644
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -46,9 +46,20 @@ impl Filter {
+     }
+ }
+ 
++/// Flight-trim integral authority (issue 313), matching `vol/src/cascade.rs`.
++/// Roll/pitch integral stays in `effort * 25` units so `next[i] / 25` matches `Present`
++/// bit-for-bit before `TRIM_HOLD_US` with zero extra division on the hot path.
++const TRIM_THROTTLE_MIN: i32 = 220_000;
++const TRIM_HOLD_US: u32 = 1_500_000;
++const TRIM_BASE_CAP: i32 = 200_000;
++const TRIM_MAX_CAP: i32 = 3_125_000; // 0.125 * 25
++const TRIM_CALM_RATE: i32 = 2_500_000;
++const TRIM_FREEZE_RATE: i32 = 3_000_000;
++
+ #[derive(Default)]
+ pub(crate) struct Controller {
+     integral: [i32; 3],
++    flight_us: u32,
+     previous: Option<[i32; 3]>,
+ }
+ 
+@@ -97,18 +108,46 @@ impl Controller {
+     pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
+         // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
+         // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
++        if throttle < 80_000 {
++            self.flight_us = 0;
++        } else if throttle >= TRIM_THROTTLE_MIN
++            && gyro[0].abs() < TRIM_CALM_RATE
++            && gyro[1].abs() < TRIM_CALM_RATE
++        {
++            self.flight_us = self.flight_us.saturating_add(dt).min(TRIM_HOLD_US);
++        } else {
++            self.flight_us = self.flight_us.saturating_sub(dt);
++        }
++        let boosted = self.flight_us >= TRIM_HOLD_US;
++        let (rp_cap, freeze_rp) = if boosted {
++            let extra = (throttle - TRIM_THROTTLE_MIN).max(0) * 25 / 4;
++            let cap = (TRIM_BASE_CAP + extra).min(TRIM_MAX_CAP);
++            let high_w = gyro[0].abs() > TRIM_FREEZE_RATE || gyro[1].abs() > TRIM_FREEZE_RATE;
++            (cap, high_w)
++        } else {
++            (TRIM_BASE_CAP, false)
++        };
+         let mut next = [0; 3];
+         let mut error = [0; 3];
+         let effort = core::array::from_fn(|i| {
+             let rate = rates[i];
+             let e = rate - gyro[i];
+             error[i] = e;
+-            if throttle >= 80_000 {
+-                next[i] = (self.integral[i] + integrate(e, dt)).clamp(-200_000, 200_000);
+-            }
+             if i == 2 {
+-                e / 4 + next[i] / 20
++                if throttle >= 80_000 {
++                    next[2] = (self.integral[2] + integrate(e, dt)).clamp(-200_000, 200_000);
++                }
++                e / 4 + next[2] / 20
+             } else {
++                if throttle >= 80_000 {
++                    next[i] = if freeze_rp {
++                        self.integral[i].clamp(-rp_cap, rp_cap)
++                    } else {
++                        let inc = integrate(e, dt);
++                        let delta = if boosted { inc * 25 / 2 } else { inc };
++                        (self.integral[i] + delta).clamp(-rp_cap, rp_cap)
++                    };
++                }
+                 let diff = self.previous.map_or(0, |p| gyro[i] - p[i]);
+                 let d = derivative(diff, dt);
+                 e * 3 / 25 + next[i] / 25 - d
+diff --git a/software/vol/src/cascade.rs b/software/vol/src/cascade.rs
+index ae8fa09..63df1e8 100644
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -6,6 +6,18 @@
+ /// so a normal correction at low throttle never causes a climb. Assumption.
+ const LOW_THROTTLE_BOOST_CAP: f32 = 0.15;
+ 
++/// Flight-trim integral authority (issue 313). All values are simulation assumptions.
++/// Extra roll/pitch integral effort above `0.2 * ki` opens only after calm flight above
++/// `TRIM_THROTTLE_MIN` for `TRIM_HOLD_S`, bounded by throttle headroom so low-throttle
++/// descents and slow takeoff faults keep full safety margins.
++const TRIM_THROTTLE_MIN: f32 = 0.22;
++const TRIM_HOLD_S: f32 = 1.5;
++const TRIM_ALPHA: f32 = 0.25;
++const TRIM_MAX_EFF: f32 = 0.125;
++const TRIM_KI: f32 = 0.50;
++const TRIM_CALM_RATE: f32 = 2.5;
++const TRIM_FREEZE_RATE: f32 = 3.0;
++
+ /// Finite-only min/max: avoids IEEE NaN checks on Cortex-M4F after inputs are validated.
+ #[inline(always)]
+ fn fmin(a: f32, b: f32) -> f32 {
+@@ -116,7 +128,9 @@ impl Default for Gains {
+ 
+ pub struct Cascade {
+     gains: Gains,
++    /// Roll/pitch entries store effort; yaw entry stores integral state (`±0.2`).
+     integral: [f32; 3],
++    flight_s: f32,
+     previous: Option<[f32; 3]>,
+ }
+ 
+@@ -125,6 +139,7 @@ impl Default for Cascade {
+         Self {
+             gains: Gains::DEFAULT,
+             integral: [0.; 3],
++            flight_s: 0.,
+             previous: None,
+         }
+     }
+@@ -135,6 +150,7 @@ impl Cascade {
+         gains.valid().then_some(Self {
+             gains,
+             integral: [0.; 3],
++            flight_s: 0.,
+             previous: None,
+         })
+     }
+@@ -145,6 +161,7 @@ impl Cascade {
+ 
+     pub fn reset(&mut self) {
+         self.integral = [0.; 3];
++        self.flight_s = 0.;
+         self.previous = None;
+     }
+ 
+@@ -182,31 +199,65 @@ impl Cascade {
+         hz: f32,
+     ) -> Option<[f32; 4]> {
+         let g = self.gains;
++        if throttle < 0.08 {
++            self.flight_s = 0.;
++        } else if throttle >= TRIM_THROTTLE_MIN
++            && gyro[0].abs() < TRIM_CALM_RATE
++            && gyro[1].abs() < TRIM_CALM_RATE
++        {
++            self.flight_s = fmin(self.flight_s + dt, TRIM_HOLD_S);
++        } else {
++            self.flight_s = fmax(self.flight_s - dt, 0.);
++        }
++        let boosted = self.flight_s >= TRIM_HOLD_S && g.ki > 0.;
++        let (rp_ki, rp_cap, freeze_rp) = if boosted {
++            let cap = fmin(
++                TRIM_MAX_EFF,
++                0.2 * g.ki + TRIM_ALPHA * fmax(0., throttle - TRIM_THROTTLE_MIN),
++            );
++            let high_w = gyro[0].abs() > TRIM_FREEZE_RATE || gyro[1].abs() > TRIM_FREEZE_RATE;
++            (fmax(g.ki, TRIM_KI), cap, high_w)
++        } else {
++            (g.ki, 0.2 * g.ki, false)
++        };
+         let mut next_i = [0.; 3];
+         let mut effort = [0.; 3];
+         for axis in 0..3 {
+-            let (rate, kp, ki, kd) = if axis == 2 {
+-                (target[2], g.yaw_kp, g.yaw_ki, 0.)
++            let (rate, kp, kd) = if axis == 2 {
++                (target[2], g.yaw_kp, 0.)
+             } else {
+                 (
+                     (g.angle_kp * (target[axis] - tilt[axis])).clamp(-4., 4.),
+                     g.kp,
+-                    g.ki,
+                     g.kd,
+                 )
+             };
+             let error = rate - gyro[axis];
+-            next_i[axis] = if throttle >= 0.08 {
+-                (self.integral[axis] + error * dt).clamp(-0.2, 0.2)
++            let i_term = if axis == 2 {
++                next_i[2] = if throttle >= 0.08 {
++                    (self.integral[2] + error * dt).clamp(-0.2, 0.2)
++                } else {
++                    0.
++                };
++                g.yaw_ki * next_i[2]
+             } else {
+-                0.
++                next_i[axis] = if throttle >= 0.08 {
++                    if freeze_rp {
++                        self.integral[axis].clamp(-rp_cap, rp_cap)
++                    } else {
++                        (self.integral[axis] + rp_ki * error * dt).clamp(-rp_cap, rp_cap)
++                    }
++                } else {
++                    0.
++                };
++                next_i[axis]
+             };
+             let derivative = self
+                 .previous
+                 .map_or(0., |prev| (gyro[axis] - prev[axis]) * hz);
+             // Limit the effect of vibration spikes without adding delay.
+             // Simulation threshold checked by the test campaign and phase bench.
+-            effort[axis] = kp * error + ki * next_i[axis] - (kd * derivative).clamp(-0.065, 0.065);
++            effort[axis] = kp * error + i_term - (kd * derivative).clamp(-0.065, 0.065);
+         }
+         let (result, saturated) = mix_limited(throttle, effort)?;
+         self.previous = Some(gyro);

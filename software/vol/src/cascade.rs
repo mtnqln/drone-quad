@@ -6,18 +6,6 @@
 /// so a normal correction at low throttle never causes a climb. Assumption.
 const LOW_THROTTLE_BOOST_CAP: f32 = 0.15;
 
-/// Flight-trim integral authority (issue 313). All values are simulation assumptions.
-/// Extra roll/pitch integral effort above `0.2 * ki` opens only after calm flight above
-/// `TRIM_THROTTLE_MIN` for `TRIM_HOLD_S`, bounded by throttle headroom so low-throttle
-/// descents and slow takeoff faults keep full safety margins.
-const TRIM_THROTTLE_MIN: f32 = 0.22;
-const TRIM_HOLD_S: f32 = 1.5;
-const TRIM_ALPHA: f32 = 0.25;
-const TRIM_MAX_EFF: f32 = 0.125;
-const TRIM_KI: f32 = 0.50;
-const TRIM_CALM_RATE: f32 = 2.5;
-const TRIM_FREEZE_RATE: f32 = 3.0;
-
 /// Finite-only min/max: avoids IEEE NaN checks on Cortex-M4F after inputs are validated.
 #[inline(always)]
 fn fmin(a: f32, b: f32) -> f32 {
@@ -128,9 +116,7 @@ impl Default for Gains {
 
 pub struct Cascade {
     gains: Gains,
-    /// Roll/pitch entries store effort; yaw entry stores integral state (`±0.2`).
     integral: [f32; 3],
-    flight_s: f32,
     previous: Option<[f32; 3]>,
 }
 
@@ -139,7 +125,6 @@ impl Default for Cascade {
         Self {
             gains: Gains::DEFAULT,
             integral: [0.; 3],
-            flight_s: 0.,
             previous: None,
         }
     }
@@ -150,7 +135,6 @@ impl Cascade {
         gains.valid().then_some(Self {
             gains,
             integral: [0.; 3],
-            flight_s: 0.,
             previous: None,
         })
     }
@@ -161,7 +145,6 @@ impl Cascade {
 
     pub fn reset(&mut self) {
         self.integral = [0.; 3];
-        self.flight_s = 0.;
         self.previous = None;
     }
 
@@ -199,65 +182,31 @@ impl Cascade {
         hz: f32,
     ) -> Option<[f32; 4]> {
         let g = self.gains;
-        if throttle < 0.08 {
-            self.flight_s = 0.;
-        } else if throttle >= TRIM_THROTTLE_MIN
-            && gyro[0].abs() < TRIM_CALM_RATE
-            && gyro[1].abs() < TRIM_CALM_RATE
-        {
-            self.flight_s = fmin(self.flight_s + dt, TRIM_HOLD_S);
-        } else {
-            self.flight_s = fmax(self.flight_s - dt, 0.);
-        }
-        let boosted = self.flight_s >= TRIM_HOLD_S && g.ki > 0.;
-        let (rp_ki, rp_cap, freeze_rp) = if boosted {
-            let cap = fmin(
-                TRIM_MAX_EFF,
-                0.2 * g.ki + TRIM_ALPHA * fmax(0., throttle - TRIM_THROTTLE_MIN),
-            );
-            let high_w = gyro[0].abs() > TRIM_FREEZE_RATE || gyro[1].abs() > TRIM_FREEZE_RATE;
-            (fmax(g.ki, TRIM_KI), cap, high_w)
-        } else {
-            (g.ki, 0.2 * g.ki, false)
-        };
         let mut next_i = [0.; 3];
         let mut effort = [0.; 3];
         for axis in 0..3 {
-            let (rate, kp, kd) = if axis == 2 {
-                (target[2], g.yaw_kp, 0.)
+            let (rate, kp, ki, kd) = if axis == 2 {
+                (target[2], g.yaw_kp, g.yaw_ki, 0.)
             } else {
                 (
                     (g.angle_kp * (target[axis] - tilt[axis])).clamp(-4., 4.),
                     g.kp,
+                    g.ki,
                     g.kd,
                 )
             };
             let error = rate - gyro[axis];
-            let i_term = if axis == 2 {
-                next_i[2] = if throttle >= 0.08 {
-                    (self.integral[2] + error * dt).clamp(-0.2, 0.2)
-                } else {
-                    0.
-                };
-                g.yaw_ki * next_i[2]
+            next_i[axis] = if throttle >= 0.08 {
+                (self.integral[axis] + error * dt).clamp(-0.2, 0.2)
             } else {
-                next_i[axis] = if throttle >= 0.08 {
-                    if freeze_rp {
-                        self.integral[axis].clamp(-rp_cap, rp_cap)
-                    } else {
-                        (self.integral[axis] + rp_ki * error * dt).clamp(-rp_cap, rp_cap)
-                    }
-                } else {
-                    0.
-                };
-                next_i[axis]
+                0.
             };
             let derivative = self
                 .previous
                 .map_or(0., |prev| (gyro[axis] - prev[axis]) * hz);
             // Limit the effect of vibration spikes without adding delay.
             // Simulation threshold checked by the test campaign and phase bench.
-            effort[axis] = kp * error + i_term - (kd * derivative).clamp(-0.065, 0.065);
+            effort[axis] = kp * error + ki * next_i[axis] - (kd * derivative).clamp(-0.065, 0.065);
         }
         let (result, saturated) = mix_limited(throttle, effort)?;
         self.previous = Some(gyro);
