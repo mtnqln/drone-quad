@@ -387,6 +387,31 @@ fn point(d: usize, base: u64, args: &[String], hard: bool) {
     }
 }
 
+/// All mixes of the gains 10 % off. Both effects of the stick move together.
+fn mixes(judge: &Judge, k: ControllerKind) -> String {
+    let ControllerKind::Lab(p, staged) = k else {
+        return String::new();
+    };
+    let mixes: Vec<u32> = (0..128)
+        .filter(|m| p.k_ff + p.stick_ff > 0.0 || *m < 64)
+        .collect();
+    let off = parallel(&mixes, |m| {
+        let by = |i: usize| if m >> i.min(6) & 1 == 1 { 1.1 } else { 0.9 };
+        judge.hard(ControllerKind::Lab(scaled(p, by), staged), 1, 2)
+    });
+    let bad = off.iter().filter(|o| o.0 >= 1.0).count();
+    let worst = off
+        .iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("mixes");
+    format!(
+        "gains 10 % off: {bad} of {} fail, worst {:.3} {}",
+        mixes.len(),
+        worst.0,
+        short(&worst.1)
+    )
+}
+
 /// The fair table on flights that no search has seen: one block per point, against today and
 /// against `new`, then every safety limit of the rule of `README.md`, with all gains 10 % off.
 fn table(d: usize, args: &[String]) {
@@ -441,28 +466,7 @@ fn table(d: usize, args: &[String]) {
             stability_margins(drone, &k, 2000),
             stability_margins(drone, &k, 8000)
         );
-        // All mixes of the gains 10 % off. Both effects of the stick move together.
-        let ControllerKind::Lab(p, staged) = k else {
-            continue;
-        };
-        let mixes: Vec<u32> = (0..128)
-            .filter(|m| p.k_ff + p.stick_ff > 0.0 || *m < 64)
-            .collect();
-        let off = parallel(&mixes, |m| {
-            let by = |i: usize| if m >> i.min(6) & 1 == 1 { 1.1 } else { 0.9 };
-            judge.hard(ControllerKind::Lab(scaled(p, by), staged), 1, 2)
-        });
-        let bad = off.iter().filter(|o| o.0 >= 1.0).count();
-        let worst = off
-            .iter()
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .expect("mixes");
-        println!(
-            "gains 10 % off: {bad} of {} fail, worst {:.3} {}",
-            mixes.len(),
-            worst.0,
-            short(&worst.1)
-        );
+        println!("{}", mixes(&judge, k));
         for (hz, n) in [(2000, 16), (8000, 8)] {
             print!("{hz} Hz wrong thrust, lag, delay:");
             for (name, change) in WRONG {
@@ -536,9 +540,15 @@ fn main() {
             &rest,
             false,
         ),
+        "mixes" => {
+            let judge = Judge::new(TOUS[d]);
+            for a in std::env::args().skip(3) {
+                println!("{} {a}: {}", TOUS[d].nom, mixes(&judge, read(&a, d)));
+            }
+        }
         "table" => table(d, &std::env::args().skip(3).collect::<Vec<_>>()),
         _ => println!(
-            "rival search|free 0|1 shape [n] | point|score 0|1 a|b name... | table 0|1 name..."
+            "rival search|free 0|1 shape [n] | point|score 0|1 a|b name... | table|mixes 0|1 name..."
         ),
     }
 }
