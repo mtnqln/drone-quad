@@ -84,6 +84,9 @@ pub struct I2c {
     /// The sensor was cut in the middle of a byte: the byte and the bits already sent.
     held: Option<(u8, u8)>,
     clocks_after_nack: bool,
+    /// STOP conditions made by the master, and how many left a byte that nobody read.
+    pub stops: u64,
+    pub extra: u64,
     /// Rise time of SCL in cycles of the bus.
     rise: u64,
     /// The pins are open-drain alternate functions.
@@ -120,6 +123,8 @@ impl I2c {
             lines: [true; 2],
             held: None,
             clocks_after_nack,
+            stops: 0,
+            extra: 0,
             rise,
             connected: false,
             reads: 0,
@@ -131,6 +136,7 @@ impl I2c {
         self.cut(cycle);
         let old = std::mem::replace(self, Self::new(self.clocks_after_nack, self.rise));
         (self.dma, self.notes, self.reads) = (old.dma, old.notes, old.reads);
+        (self.stops, self.extra) = (old.stops, old.extra);
         (self.shorts, self.locked, self.moved) = (old.shorts, old.locked, old.moved);
         (self.lines, self.held, self.connected) = (old.lines, old.held, old.connected);
         self.busy = self.lines != [true; 2] || self.shorts.scl || self.shorts.sda || self.holds();
@@ -224,7 +230,8 @@ impl I2c {
             Act::Start | Act::Stop if self.shorts.sda => self.act = act,
             Act::Start => {
                 self.cr1 &= !START;
-                self.sr1 = self.sr1 & !(BTF | TXE) | SB;
+                self.sent();
+                self.sr1 |= SB;
                 (self.master, self.busy, self.seen) = (true, true, 0);
                 (self.transmits, self.talking, self.refused) = (false, false, false);
             }
@@ -262,13 +269,23 @@ impl I2c {
             Act::Receive(byte) => self.received(byte, now, s),
             Act::Stop => {
                 self.cr1 &= !STOP;
-                self.sr1 &= !(BTF | TXE);
+                self.sent();
+                self.stops += 1;
+                self.extra += u64::from(self.sr1 & RXNE != 0);
                 (self.master, self.transmits, self.busy) = (false, false, false);
                 s.stop();
             }
         }
         self.kick(now);
         Ok(())
+    }
+
+    /// §26.6.7: a START or a STOP clears BTF only in transmission. After a reception, a byte that was
+    /// not read stays, with its flags.
+    fn sent(&mut self) {
+        if self.transmits || self.waiting.is_none() {
+            self.sr1 &= !(BTF | TXE);
+        }
     }
 
     fn received(&mut self, byte: u8, now: When, s: &mut Sensor) {
@@ -383,11 +400,18 @@ impl I2c {
             0x04 => self.cr2,
             0x10 => {
                 let x = self.dr;
-                self.sr1 &= !(RXNE | BTF);
-                if let Some(byte) = self.waiting.take() {
-                    self.dr = u32::from(byte);
-                    self.sr1 |= RXNE;
-                    self.receive(now, s);
+                self.sr1 &= !RXNE;
+                // §26.6.7: BTF needs a read of SR1 before.
+                self.sr1 &= !(self.seen & BTF);
+                if !self.transmits {
+                    if let Some(byte) = self.waiting.take() {
+                        self.dr = u32::from(byte);
+                        self.sr1 |= RXNE;
+                        // Only a master that still reads goes on.
+                        if self.master && self.act == Act::None && self.cr1 & (START | STOP) == 0 {
+                            self.receive(now, s);
+                        }
+                    }
                 }
                 x
             }

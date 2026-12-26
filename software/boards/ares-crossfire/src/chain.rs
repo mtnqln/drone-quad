@@ -37,11 +37,11 @@ pub enum Read {
     Accel,
 }
 
-/// The hardware. No call waits, except `start` for the end of a STOP, a few µs.
+/// The hardware. No call waits.
 pub trait Io {
     /// The clock of the dates given to `Board::new`.
     fn now_us(&self) -> u64;
-    /// Starts a reading. False: the bus is not free.
+    /// Starts a reading, at once or a few µs later, after a STOP that still runs. False: the bus is closed.
     fn start(&mut self, read: Read) -> bool;
     /// Forgets the reading. The main thread then repairs the bus.
     fn recover(&mut self);

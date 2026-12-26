@@ -64,6 +64,28 @@ in WFI. Sleep can last until an interrupt is pending. Bus repair can run
 `Board::repaired` with interrupts masked and was outside these replays.
 Halt keeps interrupts off. Absolute maxima on hardware remain unverified.
 
+### Count of issue 275
+
+Same method and flights on the motor images of `524024d` (before) and of issue 275 (after). The table above is older.
+
+| Cycles per tick, low to high | Before | After |
+|---|---:|---:|
+| Mean | 7,955–12,778 | 8,056–13,025 (22–36%) |
+| Gusts, radio and acceleration | 14,083–22,041 | 14,195–22,412 |
+| Three missed timer ticks | 15,793–23,704 | 15,921–24,088 |
+| **Highest in six flights** | **17,132–24,970** | **17,209–25,171 (48–69.9%)** |
+| Five jobs after 2 ms | 22,002–31,949 | 22,128–32,144 (61–89.3%) |
+| DMA handler entry through last motor timer enable | 1,961–2,874 | 1,906–2,826 |
+| Longest active interval with interrupts masked | 236–318 | 242–329 |
+
+The worst tick costs 0.8% more, the mean 1.9%. The cost is the look at the bus before each START and the count of good running time.
+The 25,200-cycle target still holds, by 29 cycles. The replay has no extra byte on the bus. With one, TIM2 comes up to 5 more times
+per reading, at up to 203 cycles on the virtual board: about 1,000 cycles (estimate), so the worst tick would pass the target and stay under 36,000.
+Motor image: 59,032 B of flash, 1,228 B of static RAM, deepest simulated stack 5,176 B.
+
+`count.rs` needs two changes for the image after: the report cursor is at 0x20004d38, and the bus phase is byte 5 of the symbol `STATE`,
+not `STATE (.2)`. Arguments: `8003dba 10e8 288 6` before, `8003f86 10e8 288 8` after.
+
 ### Repeat the count
 
 From the repository root with the project Rust environment, LLVM tools and

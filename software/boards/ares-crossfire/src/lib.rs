@@ -157,8 +157,16 @@ pub const I2C2_TRISE_400KHZ: u32 = 11;
 /// - Run: 5.6 ms at 60 kHz, 8.4 ms at 40 kHz, 11.2 ms at 30 kHz. The kernel stops first, after 3 ms.
 pub const IWDG_BOOT_PR: u32 = 3;
 pub const IWDG_BOOT_RLR: u32 = 1000;
-/// Looks at the crystal before it counts as silent: 0.13 to 0.25 s, before the watchdog.
+/// Limits of the waits of the start, in looks at a register: 5 to 15 cycles each, 20 in the count.
+/// Together they end before the watchdog, see `the_waits_of_the_start...` in `tests/board.rs`.
+/// Crystal: 0.13 to 0.25 s, on a bus without extra cycles.
 pub const HSE_WAIT: u32 = 200_000;
+/// 6 to 19 ms at 8 MHz. The slowest parts, PLL and RTC, take 0.2 ms (DS5319 §5.3.8, RM0008 §18.4).
+pub const CLOCK_WAIT: u32 = 10_000;
+/// 32 ticks of the RTC take 2.1 to 4.3 ms.
+pub const COUNT_WAIT: u32 = 30_000;
+/// The watchdog takes a new prescaler after up to 6 of its old ticks: 6.4 ms from /32 at 30 kHz (assumed).
+pub const DOG_WAIT: u32 = 120_000;
 pub const IWDG_RUN_PR: u32 = 0;
 pub const IWDG_RUN_RLR: u32 = 83;
 

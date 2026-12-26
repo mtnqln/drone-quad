@@ -24,7 +24,8 @@ const MARKER_TEXT: &[u8; 35] = b"DRONEQUAD:ares-crossfire:no-motors\0";
 
 pub const PERIOD_US: u64 = 200_000;
 
-/// Why the program stopped, with a number: kHz of the crystal, identity or register of the sensor.
+/// Why the program stopped, with a number: kHz of the crystal, identity or register of the sensor,
+/// last four digits (hexadecimal) of the address of a clock register, number of resets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stop(pub Cause, pub i32);
 
@@ -40,9 +41,26 @@ pub enum Cause {
     SensorUnknown,
     SensorRefuses,
     SensorNoData,
+    /// Too many resets by the watchdog.
+    ResetLoop,
 }
 
 impl Cause {
+    /// By number, for the reason kept in the RAM.
+    pub const ALL: [Self; 11] = [
+        Self::Software,
+        Self::Processor,
+        Self::Clock,
+        Self::CrystalSilent,
+        Self::CrystalSpeed,
+        Self::CrystalStopped,
+        Self::SensorSilent,
+        Self::SensorUnknown,
+        Self::SensorRefuses,
+        Self::SensorNoData,
+        Self::ResetLoop,
+    ];
+
     pub const fn code(self) -> &'static str {
         match self {
             Self::Software => "software",
@@ -55,6 +73,7 @@ impl Cause {
             Self::SensorUnknown => "sensor-unknown",
             Self::SensorRefuses => "sensor-refuses",
             Self::SensorNoData => "sensor-no-data",
+            Self::ResetLoop => "reset-loop",
         }
     }
 }
@@ -89,6 +108,25 @@ pub const fn reset_cause(csr: u32) -> &'static str {
         "pin"
     } else {
         "other"
+    }
+}
+
+/// After this many resets by the watchdog without a good run, the board stays stopped.
+pub const MAX_RESETS: u32 = 5;
+/// Length of a good run.
+pub const GOOD_RUN_US: u64 = 10_000_000;
+
+/// Resets by the watchdog in a row, this one included. `kept`: the last count and its complement, in a
+/// RAM that has any value after a power-up. A power-up or the reset pin always gives 0.
+pub const fn count_resets(csr: u32, kept: [u32; 2]) -> u32 {
+    if csr & 1 << 27 != 0 || csr & 1 << 29 == 0 {
+        0
+    } else if kept[0] != !kept[1] {
+        1
+    } else if kept[0] < MAX_RESETS {
+        kept[0] + 1
+    } else {
+        MAX_RESETS
     }
 }
 

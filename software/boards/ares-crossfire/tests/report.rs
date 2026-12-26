@@ -331,3 +331,11 @@ fn no_usb_on_backlog_and_no_saved_permission() {
     pace.published(true);
     assert!(!pace.idle());
 }
+
+#[test]
+fn the_pc_explains_every_stop_of_the_board() {
+    for cause in board_f103::report::Cause::ALL {
+        let (what, _) = show::stop_words(cause.code(), 5);
+        assert!(!what.contains("unknown reason"), "{}", cause.code());
+    }
+}

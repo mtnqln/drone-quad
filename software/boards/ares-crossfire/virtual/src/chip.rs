@@ -94,11 +94,11 @@ impl Chip {
         this
     }
 
-    /// Reset of the chip by its watchdog. The sensor and the lines keep their state.
-    pub fn restart(&mut self) {
+    /// Reset of the chip with its flags (§7.3.10). Every internal reset also pulls the pin (§7.1.1).
+    /// The sensor and the lines keep their state.
+    pub fn restart(&mut self, flags: u32) {
         let now = self.clocks.time.cycle;
-        // §7.3.10: IWDGRSTF, and the pin that every internal reset pulls (§7.1.1).
-        self.clocks.reset(Some(1 << 29 | 1 << 26));
+        self.clocks.reset(Some(flags));
         self.pins = Pins::default();
         self.timers = [true, false, false, false].map(Timer::new);
         self.i2c.reset(now);

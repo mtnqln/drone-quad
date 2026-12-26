@@ -1,6 +1,7 @@
 # Ares Crossfire flight board
 
 **Remove the propellers and the battery before touching the board. PC tests only: nothing was flashed or powered.**
+**The only image that may be written first comes from `./software/drone crossfire`, when it says `GOOD`.**
 The chips were read on photos on 2026-12-25: **STM32F103CBT6** (128 KiB flash, 20 KiB RAM) and CP2102 for USB. No brand on the board.
 It is probably Naze32-compatible. The crystal has no readable marking, and **every pin is still *not verified***.
 Written from ST and InvenSense documents and public hardware notes only, no GPL code.
@@ -11,8 +12,8 @@ drift of the internal clock: a crystal up to 5 % too fast could still pass, and 
 
 | Image, from `./software/drone firmware` | Flash | Static RAM | Motors |
 |---|---:|---:|---|
-| `ares-crossfire` | 56,852 B, 87 % of 64 KiB | 1,212 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
-| `ares-crossfire-motors` | 57,448 B, 88 % | 1,212 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
+| `ares-crossfire` | 58,440 B, 89 % of 64 KiB | 1,228 B | No motor code. The six possible pins are low from the first instructions, before the RAM is ready |
+| `ares-crossfire-motors` | 59,032 B, 90 % | 1,228 B | OneShot125 on the four outputs of `pins::ACTIVE_MOTORS`, the other two low |
 
 The images need the Rust target `thumbv7m-none-eabi`. Without it the script says `SKIPPED` and only runs the tests.
 
@@ -23,10 +24,10 @@ The images need the Rust target `thumbv7m-none-eabi`. Without it the script says
 | 0 | TIM3: gyro reading starts, then the radio bytes are decoded | free after 1 to 45 µs |
 | ~213 µs | Last gyro byte (DMA): fast part, then the motor pulse | up to 39.2 µs in replay |
 | ~253 µs | Every second loop: status and acceleration reading starts | free |
-| ~490 µs | Its end. If it passes the next tick, the gyro follows after the STOP | at most 10 µs of waiting |
+| ~490 µs | Its end. If it passes the next tick, the gyro follows after the STOP | free, TIM2 looks every 5 µs |
 
 - [`chain.rs`](src/chain.rs) decides all this without a register. The board and the simulator run the same file.
-- The slow part of the kernel is the main thread. Every interrupt can cut it. In an interrupt, only the end of a STOP is waited for.
+- The slow part of the kernel is the main thread. Every interrupt can cut it. No interrupt waits.
 - One function, `Board::run`, starts and gives up readings. It asks the clock, not the interrupt that woke it, and starts nothing that
   cannot end before its limit. Each tick seen has one fast part. Ticks missed in one block count as one.
 - The chain counts its ticks 2 µs early, so a clock up to 2 µs behind the timer loses no tick and no limit.
@@ -54,7 +55,11 @@ page to follow are in [`show`](show/README.md). The receiver of USART1 stays off
 - Interrupts can cut the formatting. Only the snapshot needs the mask.
   The replay includes line starts, formatting, checksum and transmit.
 - `halt` takes the pads low first, then sends the reason on the internal 8 MHz clock. The start-up reports a missing crystal, a silent or unknown
-  sensor, and a drone that is not still.
+  sensor, and a drone that is not still. Each wait of the start ends before the watchdog, even at 60 kHz. `why=clock` gives the register
+  that did not answer: 4096 PLL, 4100 clock switch, 4132 internal slow clock, 8192 flash, 10244 and 10268 RTC, 12300 watchdog.
+- **After 5 resets by the watchdog in a row the board stays stopped**, pads low, LED on: `STOP why=reset-loop detail=5` about every second, then
+  the last known reason. A run of 10 s starts the count again. Unplugging always gives a normal start, so does the reset pin. The count is
+  in the RAM, used only if the chip says that the watchdog made the reset. [`show`](show/README.md) does not know this word yet.
 
 ## Processor budget at 2 kHz, 36,000 cycles per loop
 
@@ -62,10 +67,10 @@ Counted on the PC with the linked image with motors and six simulated flights. H
 
 | Share of a loop | Before issue 252 | Now |
 |---|---:|---:|
-| Mean | 85 % | 35 % |
-| Worst, in flights with faults | 174 % | 69 % |
-| Main program stuck for 2 ms, then five late jobs | 143 % | 88 % |
-| Longest time with interrupts off | 17 µs | 4.5 µs |
+| Mean | 85 % | 36 % |
+| Worst, in flights with faults | 174 % | 70 % |
+| Main program stuck for 2 ms, then five late jobs | 143 % | 89 % |
+| Longest time with interrupts off | 17 µs | 4.6 µs |
 
 - An earlier table said 82 % at worst. It left out the empty wake-ups and copies, so it was too low.
 - Above 100 %, the slow part comes later. The fast part is an interrupt and does not wait for it: 39 µs from the gyro to the motor pulse.
@@ -133,7 +138,8 @@ in simulation it lands with 250 to 900 g of thrust per motor at 560 g, and climb
 - **4 kHz does not fit:** the gyro alone takes 203 of 250 µs at 400 kHz, the limit of the chip.
 - **DMA:** I2C2_RX is DMA1 channel 5 (RM0008 rev 21 table 78). It avoids the deadlines of ES096 rev 15 §2.8.1 and §2.8.2.
   The repair follows §2.8.7 and checks that both lines move. The interrupt of the DMA sends the STOP (RM0008 §26.3.7), and a
-  START waits until the chip cleared it (§26.6.1).
+  START waits until the chip cleared it (§26.6.1). RM0008 does not say if SCL goes on after the last refused byte. The program works in
+  both cases: it empties the data register, and the STOP may come a byte later. Then the motor pulse moves by up to 25 µs more.
 - **Repeated START:** after the register byte, BTF stays set until the START is on the wire (§26.6.6), so the interrupt repeats for about
   2 to 3 µs. After 60 µs the bus counts as dead: a radio byte comes every 120 µs.
 - **Priorities:** TIM2 1, I2C2 2, USART2 3, TIM3 and DMA 5. The last two share one priority, so the chain never interrupts itself.

@@ -13,18 +13,14 @@ port=/dev/ttyUSB0   # check with: ls /dev/ttyUSB*
 stock=boards/ares-crossfire/backup/saved/original.bin
 ```
 
-   Only to write our image, build it in the same terminal. Stop on any error or `SKIPPED`. The two `fetch` lines need the network, once. The last command makes a fresh folder and the checksum of the raw image. Never make a fresh checksum to silence a mismatch.
+   **To write our image, first run `./drone crossfire`** in the same terminal. It builds the image without motors, tries this exact file on the [virtual board](../virtual/README.md), and opens no port. It takes some minutes. Go on only if the last line starts with `GOOD`. After `DO NOT FLASH`, stop. The two `fetch` lines need the network, once. Copy the line `image=` with the path that it printed. Never make a checksum by hand.
 
 ```bash
 export RUSTUP_HOME="$PWD/../build/rust/rustup"   # the compiler of the project knows both chips
 cargo fetch --locked --manifest-path boards/geprc-f405/Cargo.toml
 cargo fetch --locked --manifest-path boards/ares-crossfire/Cargo.toml
-./drone firmware
-elf=target/thumbv7m-none-eabi/release/ares-crossfire
-folder=$(mktemp -d target/crossfire.XXXXXX) &&
-  image="$folder/image.bin" &&
-  llvm-objcopy -O binary "$elf" "$image" &&
-  sha256sum "$image" > "$image.sha256"
+./drone crossfire
+image=   # the path after "Image:"
 ```
 
 3. Power off and enter BOOT mode as in step 2 of the backup guide. Choose **one** command. The original may drive motors.
@@ -32,7 +28,9 @@ folder=$(mktemp -d target/crossfire.XXXXXX) &&
    - Write the new image with `crossfire_flash write "$port" "$stock" "$image"`.
    - To go back, use `crossfire_flash restore "$port" "$stock"`. Restore needs no new image or firmware build.
 
-4. Check the action, chip, hashes and page list. Type the exact words shown to proceed. Anything else cancels. The tool checks the board and backup again. Wait for **Verified all 131072 bytes** before unplugging and starting normally. It never starts the program itself. Follow the [board checks](../README.md) with the default image first. Only after those checks, the `ares-crossfire-motors` build needs the same conversion and an explicit `--allow-motors` after the image.
+4. Check the action, chip, hashes and page list. Type the exact words shown to proceed. Anything else cancels. The tool checks the board and backup again. Wait for **Verified all 131072 bytes** before unplugging and starting normally. It never starts the program itself. Follow the [board checks](../README.md) with the default image first. `Input SHA-256` must be the one that `./drone crossfire` printed. Only after those checks, the `ares-crossfire-motors` image of `./drone firmware` can follow. No command checks it for you: run the [virtual board](../virtual/README.md) on it, convert it with `llvm-objcopy -O binary`, make its `.sha256`, and add an explicit `--allow-motors` after the image.
+
+**The board does not start any more?** After 5 resets in a row it stays stopped, with the LED on and all motor pads low, and says why every second. Unplug USB (and any battery) for some seconds, then plug it in: it starts normally again.
 
 **"Not exactly this backup"?** The original firmware saved a setting after your backup. Nothing was written. Stay in BOOT mode, make a second backup with `backup save "$port" second` (function of the [backup guide](../backup/README.md)), check and copy it as before, then type `stock=boards/ares-crossfire/backup/saved/second.bin` and repeat. Keep both backups.
 

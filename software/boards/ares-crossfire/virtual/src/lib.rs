@@ -6,6 +6,7 @@ pub mod chip;
 pub mod clocks;
 pub mod i2c;
 pub mod pins;
+pub mod raw;
 pub mod sensor;
 pub mod serial;
 pub mod timer;
@@ -55,6 +56,21 @@ pub enum Accident {
     Locked,
 }
 
+/// A part of the chip that never answers: each wait of the program must end.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dead {
+    Lsi,
+    RtcSync,
+    RtcWrite,
+    RtcCount,
+    Hse,
+    Pll,
+    /// The switch of the system clock to the crystal or to the PLL.
+    Switch(u32),
+    WatchdogSettings,
+    Flash,
+}
+
 #[derive(Clone)]
 pub struct Config {
     pub crystal: Crystal,
@@ -65,6 +81,7 @@ pub struct Config {
     /// Cycles of each instruction, exception and access: 0 the smallest count, 1 the largest.
     pub pace: f64,
     pub accidents: Vec<(Ps, Accident)>,
+    pub dead: Option<Dead>,
     /// Time from the stop of the crystal to the NMI, and frequency of the PLL in between: not
     /// specified.
     pub monitor: Ps,
@@ -91,6 +108,7 @@ impl Default for Config {
             sensor: SensorConfig::default(),
             pace: 1.,
             accidents: vec![],
+            dead: None,
             monitor: 10 * US,
             coast_hz: 40e6,
             clocks_after_nack: false,
@@ -216,6 +234,9 @@ impl Board {
     }
     pub fn chip_mut(&mut self) -> &mut Chip {
         &mut self.cpu.bus
+    }
+    pub fn flash(&self) -> &[u8] {
+        &self.cpu.memory[0].data
     }
     pub fn now(&self) -> Ps {
         self.cpu.bus.clocks.time.ps()
@@ -455,12 +476,12 @@ impl Board {
     fn restart(&mut self) -> Result<(), String> {
         let ps = self.now();
         self.resets.push(ps);
-        self.cpu.bus.restart();
-        self.cpu
-            .bus
-            .clocks
-            .log
-            .push((ps, "RESET by the watchdog".into()));
+        self.start_again(1 << 29 | 1 << 26, "RESET by the watchdog")
+    }
+    fn start_again(&mut self, flags: u32, why: &str) -> Result<(), String> {
+        let ps = self.now();
+        self.cpu.bus.restart(flags);
+        self.cpu.bus.clocks.log.push((ps, why.into()));
         self.cpu.bus.clocks.time.skip(ps + RESET);
         self.boot()
     }
@@ -469,18 +490,36 @@ impl Board {
 
     /// Pulls the reset pin.
     pub fn pull_reset(&mut self) -> Result<(), String> {
-        self.restart()
+        self.resets.push(self.now());
+        self.start_again(1 << 26, "RESET by the pin")
+    }
+    /// Unplugs the board and plugs it in. `lost`: the RAM lost its content, else it kept it. The backup
+    /// domain and the state of the sensor are not modelled as lost.
+    pub fn unplug(&mut self, lost: bool) -> Result<(), String> {
+        if lost {
+            self.cpu.memory[1].data.fill(0x5a);
+        }
+        let off = self.now() + 100 * MS;
+        self.cpu.bus.clocks.time.skip(off);
+        self.start_again(3 << 26, "UNPLUGGED, then plugged in")
     }
 
     /// Puts an undefined instruction at the start of a function: a HardFault at its next call.
     pub fn trap(&mut self, name: &str) -> Result<(), String> {
+        self.patch(name, [0, 0xde])
+    }
+    /// The function never ends: a jump to itself.
+    pub fn hang(&mut self, name: &str) -> Result<(), String> {
+        self.patch(name, [0xfe, 0xe7])
+    }
+    fn patch(&mut self, name: &str, instruction: [u8; 2]) -> Result<(), String> {
         let found = self.functions.iter().find(|f| f.name.contains(name));
         let at = found.ok_or_else(|| format!("no function {name}"))?.start - FLASH;
         let code = self.cpu.memory[0]
             .data
             .get_mut(at as usize..)
             .ok_or("not in flash")?;
-        code[..2].copy_from_slice(&[0, 0xde]);
+        code[..2].copy_from_slice(&instruction);
         Ok(())
     }
 

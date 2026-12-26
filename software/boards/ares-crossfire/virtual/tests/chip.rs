@@ -225,3 +225,54 @@ fn watchdog() {
     put(&mut c, 0x4000_3004, 3);
     assert!(c.clocks.notes[0].text.contains("no key"));
 }
+
+/// The program is late: after the refused byte two more fill DR and the shift register. The STOP leaves
+/// them, and SR1 then DR, twice, empties both, as `go_on` in `bus.rs`.
+#[test]
+fn bytes_after_the_refused_one_stay_until_they_are_read() {
+    const I2C2: u32 = 0x4000_5800;
+    const DMA1: u32 = 0x4002_0000;
+    for (extra, want) in [(false, 0), (true, 0x44)] {
+        let mut c = Chip::new(&Config {
+            clocks_after_nack: extra,
+            ..Config::default()
+        });
+        put(&mut c, RCC + 0x18, 1 << 3);
+        put(&mut c, RCC + 0x1c, 1 << 22);
+        put(&mut c, RCC + 0x14, 0x15);
+        put(&mut c, 0x4001_0c04, 0x4444_ff44);
+        for (at, x) in [(4, 8), (0x1c, 0x8000 | 7), (0x20, 3), (0, 1)] {
+            put(&mut c, I2C2 + at, x);
+        }
+        for (at, x) in [
+            (0x60, I2C2 + 0x10),
+            (0x64, 0x2000_0000),
+            (0x5c, 2),
+            (0x58, 0x8b),
+        ] {
+            put(&mut c, DMA1 + at, x);
+        }
+        put(&mut c, I2C2, 1 | 1 << 10 | 1 << 8);
+        // Until the sensor answers.
+        pass(&mut c, 8 * 40_000);
+        assert_eq!(get(&mut c, I2C2 + 0x14) & 1, 1);
+        put(&mut c, I2C2 + 0x10, 0x68 << 1 | 1);
+        pass(&mut c, 8 * 100);
+        assert_eq!(get(&mut c, I2C2 + 0x14) & 2, 2);
+        put(&mut c, I2C2 + 4, 8 | 1 << 11 | 1 << 12);
+        get(&mut c, I2C2 + 0x18);
+        pass(&mut c, 8 * 200);
+        assert_eq!(get(&mut c, DMA1) >> 17 & 1, 1);
+        put(&mut c, DMA1 + 0x58, 0);
+        put(&mut c, I2C2 + 4, 8);
+        put(&mut c, I2C2, 1 | 1 << 9);
+        pass(&mut c, 8 * 10);
+        assert_eq!(get(&mut c, I2C2 + 0x18) & 3, 0, "STOP");
+        assert_eq!(get(&mut c, I2C2 + 0x14) & 0x44, want);
+        for _ in 0..2 {
+            get(&mut c, I2C2 + 0x14);
+            get(&mut c, I2C2 + 0x10);
+        }
+        assert_eq!(get(&mut c, I2C2 + 0x14) & 0x44, 0);
+    }
+}

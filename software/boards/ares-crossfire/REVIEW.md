@@ -43,6 +43,25 @@ which has its fast part there. In `tests/ground.rs`, the spurious event at 499 �
 **Limit.** Interrupts blocked for more than 1.1 ms can stop a flight, without a reset: the acceleration passes the 2.5 ms of the kernel before the
 bus can read it again. The shortest delay found is 1,135 µs. The 1.6 ms given before came from a test with a fast part of 0 µs, all in one flight.
 
+## Fourth review (issue 275)
+
+The last doubts before the real board. Tests are in [`virtual/tests/start.rs`](virtual/tests/start.rs) unless another file is named.
+
+| Finding | Decision | Test |
+|---|---|---|
+| 1. RM0008 does not say if SCL goes on after the last refused byte. If it does, up to two bytes stay, the next reading starts wrong and the board never flies | Fixed: the data register is emptied before each START, and the wait for the STOP left the interrupts. TIM2 looks again every 5 µs, for 33 µs at most | `doubt_the_bus_goes_on_after_the_last_byte`, half of the random boards, `extra byte` in `tests/attack3.rs` |
+| 2. Some waits of the start ended after the watchdog: a reset without a reason | Fixed: one limit for each kind of wait. Their sum ends before the watchdog at 60 kHz with the slowest instructions. The detail is the register | `each_wait_of_the_start_ends_with_its_reason`, `tests/board.rs` |
+| 3. A stop before `init` wrote the pin remap without its clock | Fixed in `all_low`. The pads were low already | Same test |
+| 4. A board that resets in a loop could not be read over USB | Fixed: after 5 watchdog resets in a row it stays stopped and says why. Unplugging ends it, 10 s of good running too | `a_reset_loop_stops_and_says_so`, `unplugging_ends_a_reset_loop`, `a_long_good_run_forgets_the_resets` |
+| 5. The model of the bus in `tests/attack3.rs` could get old | Fixed: a test fails when `bus.rs` changes | `the_model_is_the_real_bus` |
+| 6. Arm erratum 602117: an `LDRD` that loads its own base can break when interrupted. The images have such instructions | No change. Arm says it needs code in the RAM, or a bus fault during the `LDRD`. All our code is in the flash, and a fault never returns | `./software/drone crossfire` refuses code in the RAM |
+
+**The start against RM0008.** Found right: watchdog first, flash wait states before the fast clock, PLL ready before the switch, six pads low before
+the RAM is ready, JTAG off only after the clock of AFIO, SWD kept, clock security after the switch.
+
+**Limits.** With an extra byte the time between two pulses can move by 105 µs instead of 80, on the slowest model. If the crystal stops between its
+check and the clock security, the first stop is a silent watchdog reset. The next start says `crystal-silent`.
+
 ## Third review (issue 261)
 
 On the faster program of issue 252. Tests are in [`tests/attack3.rs`](tests/attack3.rs) unless another file is named.

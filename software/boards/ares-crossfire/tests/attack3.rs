@@ -91,6 +91,18 @@ struct Bus {
     refuse: bool,
     /// Readings that never end from now on: gyro, acceleration.
     hang: [bool; 2],
+    /// SCL goes on after the refused byte, so the STOP comes a byte later (`bus.rs`).
+    extra: bool,
+    /// End of the last STOP, 0 when it is long over.
+    free: u64,
+}
+/// Longest time from the end of a reading to its STOP, without and with a byte more, plus 5 µs until
+/// TIM2 looks. The START of the next reading waits for it, not the interrupt.
+const STOP_US: [u64; 2] = [5 + 5, 28 + 5];
+impl Bus {
+    fn closes(&mut self) {
+        self.free = self.now + STOP_US[usize::from(self.extra)];
+    }
 }
 impl Io for Bus {
     fn now_us(&self) -> u64 {
@@ -115,7 +127,8 @@ impl Io for Bus {
         } else {
             self.next
         };
-        self.line = Line::Busy(read, self.now + us, how);
+        let from = self.now.max(std::mem::take(&mut self.free));
+        self.line = Line::Busy(read, from + us, how);
         self.next = End::Good;
         true
     }
@@ -198,8 +211,13 @@ struct App {
 impl App {
     /// In flight, main thread asleep, at the last µs before a tick.
     fn flying() -> Self {
+        Self::flying_on(false)
+    }
+    /// `extra`: see `Bus`.
+    fn flying_on(extra: bool) -> Self {
         let (board, slow) = Board::new(0).unwrap();
         let mut a = Self::new(board, slow, 0);
+        a.bus.extra = extra;
         a.nominal(2200 * PERIOD_US - 1);
         assert_eq!(a.board.get().state(), State::Armed);
         assert_ne!(a.bus.motors, [0; 4]);
@@ -226,6 +244,8 @@ impl App {
                 next: End::Good,
                 refuse: false,
                 hang: [false; 2],
+                extra: false,
+                free: 0,
             },
             at: At::Top,
             retry: 0,
@@ -303,6 +323,7 @@ impl App {
                 };
                 // The driver frees or closes the bus before the chain knows.
                 bus.line = if how == End::Good {
+                    bus.closes();
                     Line::Free
                 } else {
                     Line::Broken
@@ -395,7 +416,7 @@ impl App {
             }
             At::Idle if self.pace.get().idle() && usb => At::Busy,
             At::Idle => At::Sleep,
-            // The copy for the report only reads. With or without a byte, the loop starts again.
+            // For the report: copies, and `good_run`, which the loop never reads. With or without a byte, the loop starts again.
             At::Busy => At::Top,
             At::Sleep if board.has_job() || bus.line == Line::Broken && bus.now >= self.retry => {
                 At::Top
@@ -656,8 +677,18 @@ fn frozen() -> App {
 /// Longest time in µs from the fault to the end of the last pulse that turns a motor, and to the
 /// last feed of the watchdog. The fault comes at every µs of two ticks.
 fn stop_times(name: &str, main: bool, stuck: bool, fault: impl Fn(&mut App)) -> [u64; 2] {
+    let [a, b] = [false, true].map(|extra| stop_times_on(extra, name, main, stuck, &fault));
+    [a[0].max(b[0]), a[1].max(b[1])]
+}
+fn stop_times_on(
+    extra: bool,
+    name: &str,
+    main: bool,
+    stuck: bool,
+    fault: &impl Fn(&mut App),
+) -> [u64; 2] {
     let mut worst = [0; 2];
-    let start = App::flying();
+    let start = App::flying_on(extra);
     let from = start.bus.now;
     // Every µs with `--release`.
     for at in (0..2 * PERIOD_US).step_by(if cfg!(debug_assertions) { 29 } else { 1 }) {
@@ -738,6 +769,10 @@ fn every_order_of_the_main_loop_and_the_interrupts() {
     show("switch off", switch_off(), 2, false);
     show("frozen gyro", frozen(), 2, false);
     late(&[7], 1, 0);
+    let mut a = App::flying_on(true);
+    show("extra byte", a.clone(), 2, false);
+    a.faults = 1;
+    show("extra byte, 1 fault", a, 1, true);
 }
 
 /// With `--release`, a minute or two.
@@ -757,6 +792,12 @@ fn every_order_deeper() {
     show("2 faults", a.clone(), 5, true);
     a.faults = 3;
     show("3 faults", a, 4, true);
+    let mut a = App::flying_on(true);
+    show("extra byte", a.clone(), 12, false);
+    a.faults = 1;
+    show("extra byte, 1 fault", a.clone(), 8, true);
+    a.faults = 2;
+    show("extra byte, 2 faults", a, 5, true);
 }
 
 /// Code without comments and spaces.
@@ -781,8 +822,19 @@ fn the_model_is_the_real_loop() {
     let irqs = main.find("unsafeextern\"C\"fnTIM3_IRQ").unwrap();
     assert_eq!(
         [&main[from..to], &main[irqs..]].map(sum),
-        [2646746626798979716, 9905666142233945711],
+        [1958058328437281862, 9905666142233945711],
         "main.rs changed: change App::main and App::interrupt too, then these numbers"
+    );
+}
+
+/// `Bus` above and `virtual/src/i2c.rs` rest on this driver.
+#[test]
+fn the_model_is_the_real_bus() {
+    assert_eq!(
+        sum(&code(include_str!("../src/hw/bus.rs"))),
+        5301256147775052145,
+        "bus.rs changed: read Bus, App::interrupt and At::Lines again, run the virtual board, then \
+         change this number"
     );
 }
 
@@ -794,6 +846,7 @@ fn a_slow_start_does_not_move_the_ticks() {
         let (mut board, slow) = Board::new(10_000 - delay).unwrap();
         board.begin(10_000);
         let mut a = App::new(board, slow, 10_000);
+        a.bus.extra = delay % 120 == 0;
         // The watchdog can already bite after 5.6 ms.
         a.real(10_000 + 5 * PERIOD_US, true, false);
         assert_ne!(a.fed, 0);

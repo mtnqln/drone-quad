@@ -4,9 +4,11 @@ use virtual_board::{chip::PADS, pins::Drive, *};
 pub const QUIET: &str = "ares-crossfire";
 pub const MOTORS: &str = "ares-crossfire-motors";
 
+/// `VIRTUAL_REQUIRED`: a missing image is a failure, for `./software/drone crossfire`.
 pub fn file(name: &str) -> Option<Vec<u8>> {
     let file = image(name);
     if file.is_none() {
+        assert!(std::env::var_os("VIRTUAL_REQUIRED").is_none(), "no {name}");
         eprintln!("SKIPPED: no image {name}, build it with ./software/drone firmware");
     }
     file

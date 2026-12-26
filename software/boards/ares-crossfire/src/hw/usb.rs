@@ -30,12 +30,16 @@ pub fn send(byte: u8) {
     USART1.write(0x04, byte.into());
 }
 
-/// Only from `halt`, when the pads are low and nothing else runs. Goes back to the internal 8 MHz,
-/// the only clock that is known here. Every wait ends.
-pub(super) fn last_words(stop: Stop) {
+/// Only when the pads are low and nothing else runs. Goes back to the internal 8 MHz, the only clock
+/// that is known here. Every wait ends.
+pub(super) fn slow_down() {
     RCC.modify(0x04, 3, 0);
     let _ = RCC.wait(0x04, 0xc, 0, 1_000);
     init(HSI_HZ);
+}
+
+/// After `slow_down`.
+pub(super) fn say(stop: Stop) {
     for byte in Line::stop(stop) {
         let _ = USART1.wait(0x00, TXE, TXE, 10_000);
         send(byte);
