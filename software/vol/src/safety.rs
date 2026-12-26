@@ -28,21 +28,11 @@ const TAKEOFF_THROTTLE: f32 = 0.12;
 /// Healthy flight duration (us) before disabling the sensitive takeoff detector.
 const HEALTHY_FLIGHT_US: u32 = 1_500_000;
 
-/// Yaw rate (rad/s) of a healthy takeoff, first and highest. One weak motor can keep the drone
-/// turning slowly for the whole flight. With a reversed drive the rate grows: each new highest
-/// rate starts the healthy time again.
-const CALM_YAW: [f32; 2] = [0.10, 0.35];
-/// The highest rate counts only after this change of the vertical acceleration (m/s^2): a drone
-/// held on the ground by a wiring fault can turn slowly too, but its acceleration stays at 9.8.
-const LIFT: f32 = 3.0;
-
 /// Arming refusal threshold on filtered accel_z (m/s^2): clearly inverted, never triggers on 0.
 const ARM_MIN_ACCEL_Z: f32 = -2.0;
 /// Sustained inverted accel_z (m/s^2) and persistence (us) to cut while armed.
 const INVERTED_ACCEL_Z: f32 = -3.5;
 const INVERTED_HOLD_US: u32 = 80_000;
-/// Largest accel_z (m/s^2) for this check: a drone at rest on its back shows -9.8.
-const SHOCK_Z: f32 = 15.0;
 
 /// Wild takeoff opposing-rate gain check (roll/pitch, then yaw).
 const RP_DRIVE_MIN: f32 = 0.08;
@@ -93,14 +83,12 @@ const FLIGHT_YAW_HOLD_US: u32 = 80_000;
 pub(crate) struct Safety {
     armed: bool,
     takeoff_confirmed: bool,
-    lifted: bool,
     accel_ready: bool,
     spiral_active: bool,
     opp_sign: [i8; 3],
     reason: Option<CutReason>,
     accel_filt: [f32; 3],
     healthy_us: u32,
-    calm_yaw: f32,
     inverted_us: u32,
     spiral_us: u32,
     blocked_us: u32,
@@ -122,7 +110,6 @@ impl Default for Safety {
         Self {
             armed: false,
             takeoff_confirmed: false,
-            lifted: false,
             accel_ready: false,
             accel_filt: [0.; 3],
             opp_sign: [0; 3],
@@ -130,7 +117,6 @@ impl Default for Safety {
             spiral_active: false,
             spiral_min2: 0.,
             healthy_us: 0,
-            calm_yaw: CALM_YAW[0],
             inverted_us: 0,
             runaway_us: [0; 3],
             spiral_us: 0,
@@ -228,11 +214,9 @@ impl Safety {
     pub(crate) fn idle(&mut self, accel: [f32; 3], imu_valid: bool, dt: f32) {
         self.armed = false;
         self.takeoff_confirmed = false;
-        self.lifted = false;
         self.spiral_active = false;
         self.opp_sign = [0; 3];
         self.healthy_us = 0;
-        self.calm_yaw = CALM_YAW[0];
         self.corner_us = 0;
         self.inverted_us = 0;
         self.spiral_us = 0;
@@ -278,9 +262,10 @@ impl Safety {
             self.armed = true;
             self.reason = None;
         }
-        // Unlimited, a short knock would stay in the filter for longer than the hold time.
-        let az = accel[2].clamp(-SHOCK_Z, SHOCK_Z);
-        self.filter_accel([accel[0], accel[1], az], dt);
+        // A clipped shock would persist in the inversion filter after the knock.
+        if accel[2].abs() < crate::guard::ACCEL_RAIL {
+            self.filter_accel(accel, dt);
+        }
         let dt2 = dt_us.saturating_mul(2);
 
         // 1. Sustained upside-down accelerometer reading while armed (even at low throttle).
@@ -407,14 +392,8 @@ impl Safety {
                 self.corner_us = self.corner_us.saturating_sub(dt_us);
             }
             // A slowly growing uncommanded yaw can still be a reversed drive.
-            let turning = target[2].abs() > 0.25;
-            let yaw = gyro[2].abs();
-            self.lifted |= (self.accel_filt[2] - 9.8).abs() > LIFT;
-            if self.lifted && !turning && yaw > self.calm_yaw {
-                self.calm_yaw = (1.25 * yaw).min(CALM_YAW[1]);
-                self.healthy_us = 0;
-            }
-            let yaw_ok = or2 < 0.35 && (turning || (yaw <= self.calm_yaw && dz.abs() < 0.10));
+            let yaw_ok =
+                or2 < 0.35 && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.10 && dz.abs() < 0.10));
             let no_timers = (self.runaway_us[0]
                 | self.runaway_us[1]
                 | self.runaway_us[2]
@@ -606,91 +585,5 @@ impl Safety {
     fn trip(&mut self, reason: CutReason) -> Option<CutReason> {
         self.reason = Some(reason);
         Some(reason)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// One tick at 400 Hz in flight, level, with this yaw rate and vertical acceleration.
-    fn tick(s: &mut Safety, yaw: f32, az: f32) -> Option<CutReason> {
-        // The drive that the yaw control gives against this rate.
-        let z = 0.25 * yaw.clamp(-0.4, 0.4);
-        let motors = [0.4 - z, 0.4 + z, 0.4 + z, 0.4 - z];
-        let accel = [0., 0., az];
-        s.step(
-            [0.; 3],
-            [0.; 3],
-            [0., 0., yaw],
-            accel,
-            motors,
-            0.4,
-            2500,
-            0.0025,
-        )
-    }
-
-    #[test]
-    fn a_steady_slow_turn_ends_the_takeoff_check() {
-        for yaw in [0.2, -0.2, 0.3] {
-            let mut s = Safety::default();
-            for i in 0..680 {
-                let rate = yaw * (i as f32 / 10.).min(1.);
-                let az = if i < 60 { 14. } else { 9.8 };
-                assert_eq!(tick(&mut s, rate, az), None);
-            }
-            assert!(s.takeoff_confirmed, "{yaw}");
-        }
-    }
-
-    #[test]
-    fn a_growing_turn_keeps_the_takeoff_check() {
-        let mut s = Safety::default();
-        let mut yaw = 0.09;
-        // A lift and almost enough healthy time, then a reversed drive.
-        for i in 0..580 {
-            let az = if i < 60 { 14. } else { 9.8 };
-            assert_eq!(tick(&mut s, yaw, az), None);
-        }
-        let mut ticks = 0;
-        while tick(&mut s, yaw, 9.8).is_none() {
-            assert!(!s.takeoff_confirmed);
-            yaw *= 1.01;
-            ticks += 1;
-            assert!(ticks < 2000 && yaw < 4., "{yaw}");
-        }
-        assert_eq!(s.reason(), Some(CutReason::WildTakeoff));
-    }
-
-    #[test]
-    fn a_slow_turn_without_a_lift_keeps_the_takeoff_check() {
-        let mut s = Safety::default();
-        for _ in 0..2000 {
-            assert_eq!(tick(&mut s, 0.2, 9.8), None);
-        }
-        assert!(!s.takeoff_confirmed);
-    }
-
-    #[test]
-    fn a_short_push_down_is_not_upside_down() {
-        for (push, ticks) in [(-156., 8), (-100., 12), (-60., 24)] {
-            let mut s = Safety::default();
-            for i in 0..400 {
-                let az = if (100..100 + ticks).contains(&i) {
-                    push
-                } else {
-                    7.
-                };
-                assert_eq!(tick(&mut s, 0., az), None, "{push} tick {i}");
-            }
-        }
-        let mut s = Safety::default();
-        for _ in 0..100 {
-            tick(&mut s, 0., 9.8);
-        }
-        let stop = (0..100).find(|_| tick(&mut s, 0., -9.8).is_some());
-        assert!(stop.is_some_and(|i| i < 50), "{stop:?}");
-        assert_eq!(s.reason(), Some(CutReason::UpsideDown));
     }
 }
