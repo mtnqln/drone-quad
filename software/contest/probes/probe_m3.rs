@@ -12,6 +12,8 @@ use controle::{guard::Request, Mesures, Profil, Sortie};
 type Law = contest::present::PresentLaw;
 #[cfg(ctrl = "predictor")]
 type Law = contest::present::TunedCascadeLaw;
+#[cfg(ctrl = "stick")]
+type Law = contest::present::TunedCascadeLaw<true>;
 #[cfg(ctrl = "classic")]
 type Law = contest::classic::ClassicLaw;
 #[cfg(ctrl = "indi")]
@@ -22,6 +24,7 @@ type Law = contest::indi::IndiAdaptLaw;
 #[cfg(not(any(
     ctrl = "present",
     ctrl = "predictor",
+    ctrl = "stick",
     ctrl = "classic",
     ctrl = "indi",
     ctrl = "indi_adapt"
@@ -34,6 +37,12 @@ fn make_law(notch_hz: f32) -> Law {
     {
         let _ = prior;
         return contest::present::predictor_gains();
+    }
+    #[cfg(ctrl = "stick")]
+    {
+        let _ = prior;
+        let gains = contest::present::CascadeGains::PRESENT;
+        return contest::present::TunedCascadeLaw::with_stick(gains, 0.02);
     }
     #[cfg(ctrl = "classic")]
     {
@@ -50,6 +59,7 @@ fn make_law(notch_hz: f32) -> Law {
     }
     #[cfg(not(any(
         ctrl = "predictor",
+        ctrl = "stick",
         ctrl = "classic",
         ctrl = "indi",
         ctrl = "indi_adapt"

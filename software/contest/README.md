@@ -33,9 +33,13 @@ Gains to judge (`angle_kp / kp / ki / kd`, yaw `kp / ki`): `grand-drone` `4.1 / 
 - **Failed on `grand-drone`:** not as good as the classic controller, and 73 crashes instead of 71 with half the thrust at 2 kHz.
 - **Failed on `petit-drone`:** one more crash in the fast descents at 2 kHz, and one more with half the thrust at both rates (22 for 21, 13 for 12), where the score at 8 kHz is also worse (1.10).
 - **Passed:** everything else in the rule. With the new gains active, all present tests of the workspace and of `geprc-f405` pass unchanged, also the four that stopped issue 259. The wiring trials of issue 267 give the same stops.
-- **The classic controller is better than issue 259 said.** Tuned again without safety limits, it scores 0.69 and 1.19 on `grand-drone` (2 and 8 kHz), 0.66 and 0.71 on `petit-drone`. But it fails knocks and motor limits by up to 3.6 times, and has no margin for a late loop at 8 kHz. No safe classic point was found, in a search that was stopped early.
+- **The classic controller is better than issue 259 said.** Tuned again without safety limits, it scores 0.69 and 1.19 on `grand-drone` (2 and 8 kHz), 0.66 and 0.71 on `petit-drone`. But it fails knocks and motor limits by up to 3.6 times, and has no margin for a late loop at 8 kHz. A first search, stopped early, found no safe classic point. The next one did, see below.
 - **Safety costs a part of the gain.** The 30 % of issue 259 becomes 16 to 20 %. A soft `angle_kp` recovers badly from knocks, a large `yaw_kp` saturates in gusts, a large `kp` leaves no margin for a late loop.
 - **The second stage often comes late or never** when the takeoff check stays open: 0 to 4 % of normal flights, 55 to 75 % with one weak motor (`staged late`). Then today's gains fly, which is safe. Issue 282 changes this check.
+
+### A fair classic rival
+
+With the same safety limits, the best classic controller found is about as good as the new gains: from 2 % better to 5 % worse. The unsafe one gets its good score by being slow: 0.7 s to reach the angle, instead of 0.34 s. A small stick feedforward improves our score by 4 to 5 % and stays inside the limits. It is a prototype, not in the kernel. Details in [round4.md](round4.md).
 
 Next: a human decides if the classic controller and half the thrust belong in the rule. A new try needs new seeds.
 

@@ -24,6 +24,7 @@ PROBES = Path(__file__).resolve().parent
 CTRLS = [
     ("present", "Present (Shell)"),
     ("predictor", "PredictorGains"),
+    ("stick", "PresentTuned with stick feedforward"),
     ("classic", "Classic"),
     ("indi", "Indi"),
     ("indi_adapt", "IndiAdapt"),
@@ -259,6 +260,7 @@ def law_type(key: str) -> str:
     return {
         "present": "contest::present::PresentLaw",
         "predictor": "contest::present::TunedCascadeLaw",
+        "stick": "contest::present::TunedCascadeLaw<true>",
         "classic": "contest::classic::ClassicLaw",
         "indi": "contest::indi::IndiLaw",
         "indi_adapt": "contest::indi::IndiAdaptLaw",

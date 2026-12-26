@@ -55,6 +55,22 @@ pub fn tick_predictor(
 }
 
 #[no_mangle]
+pub fn tick_stick(
+    kernel: &mut Shell<8000, TunedCascadeLaw<true>>,
+    sample: &Mesures,
+    pilot: Option<Request>,
+) -> Sortie {
+    kernel.pas(
+        Mesures {
+            aide_demandee: false,
+            ..*sample
+        },
+        pilot,
+        None,
+    )
+}
+
+#[no_mangle]
 pub fn tick_classic(
     kernel: &mut Shell<8000, ClassicLaw>,
     sample: &Mesures,

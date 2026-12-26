@@ -49,6 +49,13 @@ pub struct LawInput {
 pub trait ControlLaw {
     fn reset(&mut self);
     fn step(&mut self, inp: &LawInput) -> Option<[f32; 4]>;
+    /// Once per attitude window after `step`, as `Vol` does for its second stage of gains:
+    /// takeoff check over, pilot in command, angles, gyro, throttle and window (us).
+    /// Width of the RPM notch, as cosine and sine for each sample. `Vol` always uses this one.
+    fn notch_width(&self, _hz: f32) -> (f32, f32) {
+        (0.96, 0.28)
+    }
+    fn stage(&mut self, _ok: bool, _pilot: bool, _a: [f32; 3], _g: [f32; 3], _t: f32, _us: u32) {}
 }
 
 const ACCEL_RAIL: f32 = 156.9;
@@ -79,9 +86,9 @@ struct RpmNotch {
 }
 
 impl RpmNotch {
-    fn apply(&mut self, sample: f32, (cos, sin): (f32, f32)) -> Option<f32> {
-        let allpass = 0.96 * sample + 0.28 * self.outer;
-        let forward = 0.28 * sample - 0.96 * self.outer;
+    fn apply(&mut self, sample: f32, (cos, sin): (f32, f32), (a, b): (f32, f32)) -> Option<f32> {
+        let allpass = a * sample + b * self.outer;
+        let forward = b * sample - a * self.outer;
         self.outer = -cos * forward + sin * self.inner;
         self.inner = sin * forward + cos * self.inner;
         let output = 0.5 * sample + 0.5 * allpass;
@@ -109,15 +116,22 @@ impl Acquisition {
         t: u64,
         mesure: Option<(u64, f32)>,
         bande: Option<[f32; 2]>,
+        width: (f32, f32),
     ) -> bool {
         match (bande, mesure) {
-            (Some(b), Some((stamp, r))) if stamp == t => self.update::<F>(g, r, b),
+            (Some(b), Some((stamp, r))) if stamp == t => self.update::<F>(g, r, b, width),
             (None, None) => true,
             _ => false,
         }
     }
 
-    fn update<const F: u32>(&mut self, g: &mut [f32; 3], rpm: f32, [min, max]: [f32; 2]) -> bool {
+    fn update<const F: u32>(
+        &mut self,
+        g: &mut [f32; 3],
+        rpm: f32,
+        [min, max]: [f32; 2],
+        width: (f32, f32),
+    ) -> bool {
         if !(0. < min
             && min < max
             && max < F as f32 * 0.5
@@ -130,7 +144,7 @@ impl Acquisition {
             self.dernier = rpm;
         }
         for (a, x) in self.axes.iter_mut().zip(g) {
-            let Some(y) = a.apply(*x, self.rotation) else {
+            let Some(y) = a.apply(*x, self.rotation, width) else {
                 return false;
             };
             *x = y;
@@ -967,6 +981,7 @@ struct Safety {
     spiral_us: u32,
     blocked_us: u32,
     diagonal_us: u32,
+    corner_us: u32,
     spin_us: u32,
     rp_peak2: f32,
     yaw_peak: f32,
@@ -995,6 +1010,7 @@ impl Default for Safety {
             spiral_us: 0,
             blocked_us: 0,
             diagonal_us: 0,
+            corner_us: 0,
             spin_us: 0,
             rp_peak2: 0.,
             yaw_peak: 0.,
@@ -1089,6 +1105,7 @@ impl Safety {
         self.spiral_us = 0;
         self.blocked_us = 0;
         self.diagonal_us = 0;
+        self.corner_us = 0;
         self.spin_us = 0;
         self.rp_peak2 = 0.;
         self.flip_us = 0;
@@ -1149,6 +1166,7 @@ impl Safety {
             self.spiral_us = 0;
             self.blocked_us = 0;
             self.diagonal_us = 0;
+            self.corner_us = 0;
             self.spin_us = 0;
             self.rp_peak2 = 0.;
             self.tumble_us = [0; 3];
@@ -1230,12 +1248,28 @@ impl Safety {
             } else {
                 self.diagonal_us = 0;
             }
+            if throttle > BLOCKED_THROTTLE
+                && (BLOCKED_GYRO..=3.).contains(&or0)
+                && (BLOCKED_GYRO..=3.).contains(&or1)
+                && target[0].abs() <= 0.04
+                && target[1].abs() <= 0.04
+                && angles[0] * gyro[0] > 0.
+                && angles[1] * gyro[1] > 0.
+            {
+                self.corner_us += dt_us;
+                if self.corner_us >= 70_000 {
+                    return self.trip(CutReason::Blocked);
+                }
+            } else {
+                self.corner_us = self.corner_us.saturating_sub(dt_us);
+            }
             let yaw_ok =
                 or2 < 0.35 && (target[2].abs() > 0.25 || (gyro[2].abs() < 0.10 && dz.abs() < 0.10));
             let no_timers = (self.runaway_us[0]
                 | self.runaway_us[1]
                 | self.runaway_us[2]
                 | self.spiral_us
+                | self.corner_us
                 | self.blocked_us)
                 == 0;
             let healthy = throttle > 0.15
@@ -1256,7 +1290,12 @@ impl Safety {
 
             if throttle > TAKEOFF_THROTTLE {
                 let rp_rate2 = gyro[0] * gyro[0] + gyro[1] * gyro[1];
-                self.rp_peak2 += dt * 100. * (rp_rate2 - self.rp_peak2);
+                let held = self.runaway_us[0]
+                    .max(self.runaway_us[1])
+                    .max(self.spiral_us);
+                if held == 0 || held >= RP_OPP_HOLD_US {
+                    self.rp_peak2 += dt * 100. * (rp_rate2 - self.rp_peak2);
+                }
                 self.rp_peak2 = self.rp_peak2.max(rp_rate2);
                 let diverging = max_tilt >= RP_TILT_MIN && rp_rate2 >= 0.9 * self.rp_peak2;
                 let e0 = angles[0] - target[0];
@@ -1899,9 +1938,13 @@ impl<const F: u32, C: ControlLaw> Shell<F, C> {
         }
         let mut g = if valide { input.gyro } else { [0.; 3] };
         let regime_suivi = self.bande.is_some()
-            && self
-                .capteurs
-                .filtrer::<F>(&mut g, m.temps_us, m.rpm, self.bande);
+            && self.capteurs.filtrer::<F>(
+                &mut g,
+                m.temps_us,
+                m.rpm,
+                self.bande,
+                self.law.notch_width(F as f32),
+            );
         let mut safety_window: Option<(u32, f32)> = None;
         if valide {
             g = self.filtre.filter::<F>(g)?;
@@ -1973,6 +2016,9 @@ impl<const F: u32, C: ControlLaw> Shell<F, C> {
                     self.law.reset();
                     [0.; 4]
                 } else {
+                    let ok = self.safety.takeoff_confirmed;
+                    let pilot = d.mode == Mode::Pilot;
+                    self.law.stage(ok, pilot, angles, g, throttle, w_us);
                     out
                 }
             } else {
