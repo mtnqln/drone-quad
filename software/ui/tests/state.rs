@@ -317,6 +317,114 @@ fn extra_details_serialize_as_label_value_pairs() {
 }
 
 #[test]
+fn screen_starts_with_no_data_and_never_good() {
+    let state = State::unknown("Bench", false);
+    let screen = state.screen();
+    assert_eq!(screen.level, "unknown");
+    assert_eq!(screen.word, "No data");
+    assert!(screen.no_data);
+    assert!(!screen.alarm);
+    assert!(screen.action.contains("Do not fly"), "{}", screen.action);
+    let json = state.to_json();
+    assert!(
+        json.contains(
+            "\"screen\":{\"level\":\"unknown\",\"word\":\"No data\",\"action\":\"Check the cable, then reload the page. Do not fly.\",\"no_data\":true,\"alarm\":false}"
+        ),
+        "{json}"
+    );
+
+    // Stale data is never shown as live, even when old values are still present.
+    let mut stale = State::unknown("Bench", false);
+    stale.battery_v = Some(12.4);
+    stale.arming = Some(ArmingState::Armed);
+    stale.stale = Some(Stale {
+        title: Cow::Borrowed("OLD DATA"),
+        detail: Cow::Borrowed("No line for 1 s"),
+        action: Cow::Borrowed("Check the cable."),
+    });
+    let screen = stale.screen();
+    assert_eq!(screen.level, "unknown");
+    assert_eq!(screen.word, "No data");
+    assert_eq!(screen.action, "Check the cable.");
+    assert!(screen.no_data);
+}
+
+#[test]
+fn screen_shows_one_word_one_action_and_test_only() {
+    let mut ready = State::unknown("Bench", false);
+    ready.time_us = Some(1000);
+    ready.arming = Some(ArmingState::Disarmed);
+    ready.mode = Some(FlightMode::Idle);
+    ready.arming_reasons = Some(ReasonSet::EMPTY);
+    ready.imu_ok = Some(true);
+    ready.radio = Some(RadioLink {
+        ok: Some(true),
+        rssi_pct: Some(95.0),
+        age_ms: Some(10.0),
+    });
+    let screen = ready.screen();
+    assert_eq!(screen.level, "good");
+    assert_eq!(screen.word, "Ready to fly");
+    assert!(screen.action.contains("arm switch"));
+
+    let mut test_only = ready.clone();
+    test_only.no_motors = true;
+    let screen = test_only.screen();
+    assert!(screen.word.contains("TEST ONLY"), "{}", screen.word);
+    assert!(screen.action.contains("cannot turn a motor"));
+
+    let mut flying = ready.clone();
+    flying.arming = Some(ArmingState::Armed);
+    flying.mode = Some(FlightMode::Pilot);
+    let screen = flying.screen();
+    assert_eq!(screen.level, "good");
+    assert_eq!(screen.word, "Flying");
+    assert!(screen.action.contains("Keep clear of people"));
+
+    flying.no_motors = true;
+    let screen = flying.screen();
+    assert!(screen.word.contains("TEST ONLY"), "{}", screen.word);
+}
+
+#[test]
+fn folded_warning_becomes_main_and_danger_alarm_replaces_it() {
+    let mut state = State::unknown("Bench", false);
+    state.time_us = Some(1);
+    state.arming = Some(ArmingState::Disarmed);
+    state.mode = Some(FlightMode::Idle);
+    state.arming_reasons = Some(ReasonSet::EMPTY);
+    state.imu_ok = Some(true);
+    state.radio = Some(RadioLink {
+        ok: Some(true),
+        rssi_pct: Some(95.0),
+        age_ms: Some(10.0),
+    });
+    state.source_alarms.push(Alarm {
+        level: AlarmLevel::Warn,
+        code: "folded-warning",
+        what: Cow::Borrowed("A folded detail needs attention."),
+        action: Cow::Borrowed("Fix the folded detail."),
+    });
+    let screen = state.screen();
+    assert_eq!(screen.level, "warning");
+    assert_eq!(screen.word, "A folded detail needs attention.");
+    assert_eq!(screen.action, "Fix the folded detail.");
+    assert!(!screen.alarm);
+
+    state.source_alarms.push(Alarm {
+        level: AlarmLevel::Danger,
+        code: "urgent-alarm",
+        what: Cow::Borrowed("Stop now."),
+        action: Cow::Borrowed("Unplug the battery."),
+    });
+    let screen = state.screen();
+    assert_eq!(screen.level, "stop");
+    assert_eq!(screen.word, "Stop now.");
+    assert_eq!(screen.action, "Unplug the battery.");
+    assert!(screen.alarm);
+}
+
+#[test]
 fn ui_sources_contain_no_board_names() {
     let banned = [
         "ares",

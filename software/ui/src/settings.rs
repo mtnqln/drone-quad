@@ -782,7 +782,7 @@ impl Worker {
             arming: self.arming.as_ref().map(describe_arming),
             confirmed,
             saved,
-            can_confirm: connected && !confirmed && !self.unsupported && self.has_changes(),
+            can_confirm: connected && !confirmed && !self.unsupported,
             can_save: connected && confirmed && !saved && !self.unsupported,
             settings,
             changes,
@@ -791,10 +791,6 @@ impl Worker {
 
     fn refuse(&self, reason: String) -> Snapshot {
         self.snapshot(false, Some(reason), None)
-    }
-
-    fn has_changes(&self) -> bool {
-        matches!((self.baseline, self.values), (Some(old), Some(new)) if old != new)
     }
 
     fn unsupported_snapshot(&self, reason: Option<String>) -> Snapshot {
@@ -1015,12 +1011,8 @@ impl Worker {
             };
             return self.refuse(reason.into());
         }
-        if !self.has_changes() {
-            return self.refuse(
-                "Change at least one setting first, then check the old and new values before confirming."
-                    .into(),
-            );
-        }
+        // All values are known and were shown in the review list at this revision:
+        // unchanged boards may be confirmed too.
         self.revision = self.revision.wrapping_add(1);
         match self.send_checked("confirm") {
             Ok(reply) if reply.trim_start().starts_with("Error:") => {

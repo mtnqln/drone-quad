@@ -231,6 +231,10 @@ fn server_binds_loopback_enforces_get_only_host_csp_size_and_sse() {
 fn embedded_html_has_no_external_network_references() {
     let html = page_html();
     assert!(!html.is_empty(), "page_html must not be empty");
+    assert!(
+        html.contains("const STALE_MS = 450;"),
+        "the page must call data old after 450 ms"
+    );
     let lower = html.to_ascii_lowercase();
     assert!(!lower.contains("http://"), "no http:// links allowed");
     assert!(!lower.contains("https://"), "no https:// links allowed");

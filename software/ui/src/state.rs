@@ -132,6 +132,19 @@ pub struct Verdict {
     pub summary: Cow<'static, str>,
 }
 
+/// What the main screen shows: one state word and one next action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    /// CSS level: `unknown`, `good`, `warning` or `stop`.
+    pub level: &'static str,
+    pub word: Cow<'static, str>,
+    pub action: Cow<'static, str>,
+    /// No live value may be shown; every value is unknown.
+    pub no_data: bool,
+    /// A danger alarm replaces the state and fills the screen.
+    pub alarm: bool,
+}
+
 /// Complete snapshot shown by the UI. Any unknown value is `None`, never `0`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
@@ -441,6 +454,138 @@ impl State {
         }
     }
 
+    fn has_live_data(&self) -> bool {
+        self.time_us.is_some()
+            || self.arming.is_some()
+            || self.mode.is_some()
+            || self.attitude_rad.is_some()
+            || self.sticks.is_some()
+            || self.radio.is_some()
+            || self.imu_ok.is_some()
+            || self.battery_v.is_some()
+            || self.altitude_m.is_some()
+            || self.motors.iter().any(Option::is_some)
+            || !self.extra_details.is_empty()
+            || !self.source_alarms.is_empty()
+    }
+
+    /// Main screen rules. Alarms and warnings come from `alarms()`, so the page
+    /// never repeats them in JavaScript.
+    pub fn screen(&self) -> Screen {
+        let alarms = self.alarms();
+        let first_danger = alarms.iter().find(|a| a.level == AlarmLevel::Danger);
+        if self.stale.is_some() || !self.has_live_data() {
+            if let Some(alarm) = first_danger.filter(|a| a.code == "motors-image") {
+                return Screen {
+                    level: "stop",
+                    word: alarm.what.clone(),
+                    action: alarm.action.clone(),
+                    no_data: true,
+                    alarm: true,
+                };
+            }
+            let action = self
+                .stale
+                .as_ref()
+                .map(|s| s.action.clone())
+                .filter(|a| !a.is_empty())
+                .unwrap_or(Cow::Borrowed(
+                    "Check the cable, then reload the page. Do not fly.",
+                ));
+            return Screen {
+                level: "unknown",
+                word: Cow::Borrowed("No data"),
+                action,
+                no_data: true,
+                alarm: false,
+            };
+        }
+
+        if let Some(alarm) = first_danger {
+            return Screen {
+                level: "stop",
+                word: alarm.what.clone(),
+                action: alarm.action.clone(),
+                no_data: false,
+                alarm: true,
+            };
+        }
+
+        let verdict = self.verdict();
+        if matches!(verdict.kind, VerdictKind::Fault | VerdictKind::Failsafe) {
+            return Screen {
+                level: "stop",
+                word: Cow::Borrowed("Stopped — fault"),
+                action: Cow::Borrowed("Do not fly. Check the drone."),
+                no_data: false,
+                alarm: true,
+            };
+        }
+
+        if let Some(alarm) = alarms.iter().find(|a| a.level == AlarmLevel::Warn) {
+            return Screen {
+                level: "warning",
+                word: alarm.what.clone(),
+                action: alarm.action.clone(),
+                no_data: false,
+                alarm: false,
+            };
+        }
+
+        match verdict.kind {
+            VerdictKind::Ready if self.no_motors => Screen {
+                level: "good",
+                word: Cow::Borrowed("Checks OK — TEST ONLY"),
+                action: verdict.summary,
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::Ready => Screen {
+                level: "good",
+                word: Cow::Borrowed("Ready to fly"),
+                action: Cow::Borrowed("Flip the arm switch with low throttle when clear."),
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::Flying if self.no_motors => Screen {
+                level: "good",
+                word: Cow::Borrowed("Armed — TEST ONLY"),
+                action: verdict.summary,
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::Flying if self.mode.is_some() => Screen {
+                level: "good",
+                word: Cow::Borrowed("Flying"),
+                action: Cow::Borrowed("Keep clear of people. Land and disarm before handling."),
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::Flying => Screen {
+                level: "good",
+                word: Cow::Borrowed("Armed"),
+                action: Cow::Borrowed("Disarm before touching the drone."),
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::CannotArm => Screen {
+                level: "warning",
+                word: Cow::Borrowed("Cannot fly yet"),
+                action: verdict.summary,
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::Unknown => Screen {
+                level: "warning",
+                word: Cow::Borrowed("Status unknown"),
+                action: verdict.summary,
+                no_data: false,
+                alarm: false,
+            },
+            VerdictKind::Fault | VerdictKind::Failsafe => unreachable!(),
+        }
+    }
+
     pub fn to_json(&self) -> String {
         let mut out = String::with_capacity(1024);
         out.push('{');
@@ -484,6 +629,26 @@ impl State {
         out.push(',');
         push_key(&mut out, "summary");
         push_str(&mut out, &verdict.summary);
+        out.push('}');
+
+        out.push(',');
+        push_key(&mut out, "screen");
+        let screen = self.screen();
+        out.push('{');
+        push_key(&mut out, "level");
+        push_str(&mut out, screen.level);
+        out.push(',');
+        push_key(&mut out, "word");
+        push_str(&mut out, &screen.word);
+        out.push(',');
+        push_key(&mut out, "action");
+        push_str(&mut out, &screen.action);
+        out.push(',');
+        push_key(&mut out, "no_data");
+        push_bool(&mut out, screen.no_data);
+        out.push(',');
+        push_key(&mut out, "alarm");
+        push_bool(&mut out, screen.alarm);
         out.push('}');
 
         out.push(',');

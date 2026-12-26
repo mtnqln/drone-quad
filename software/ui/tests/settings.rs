@@ -388,18 +388,19 @@ fn settings_mode_requires_host_origin_token_content_type_and_bounded_body() {
     assert!(page.contains("SETTINGS_MODE = \"on\""), "{page}");
     // The flight state is a demo: never "ready to fly" beside the settings of a board.
     assert!(page.contains("<body data-settings=\"on\">"));
+    // Everything about the flight is in one view, and that view is hidden.
+    assert!(page.contains("body[data-settings=\"on\"] #flight-view { display: none; }"));
+    let view =
+        &page[page.find("id=\"flight-view\"").unwrap()..page.find("id=\"settings-card\"").unwrap()];
     for part in [
-        ".source-group",
-        "#stream-pill",
-        "#stale-banner",
-        "#verdict-card",
-        ".main-grid",
-        "#expert-panel",
+        "state-word",
+        "source-badge",
+        "stream-pill",
+        "ro-battery",
+        "details",
     ] {
-        assert!(
-            page.contains(&format!("body[data-settings=\"on\"] {part}")),
-            "{part}"
-        );
+        assert!(view.contains(&format!("id=\"{part}\"")), "{part}");
+        assert_eq!(page.matches(&format!("id=\"{part}\"")).count(), 1, "{part}");
     }
     assert!(
         page.contains(&format!("SETTINGS_TOKEN = \"{}\"", h.token)),
@@ -839,15 +840,83 @@ fn invalid_values_and_combinations_are_refused_and_multiple_changes_go_together(
 }
 
 #[test]
-fn confirm_is_never_sent_alone_and_stale_save_is_refused() {
+fn unchanged_known_values_confirm_at_same_revision_after_full_review() {
+    let h = spawn_harness(SimBoard::new(), SettingsLimits::default(), 30);
+    // Without a read there is no reviewed snapshot: confirm is refused, nothing is sent.
+    let no_read = h.confirm(0);
+    assert_error(&no_read, "read the board before confirming");
+    assert!(h.board.sent().is_empty());
+
+    let read = h.read();
+    assert_ok(&read);
+    assert!(read.contains("\"values_known\":true"), "{read}");
+    assert!(read.contains("\"can_confirm\":true"), "{read}");
+    assert_eq!(changes_count(&read), 0);
+    assert!(!read.contains("\"value\":null"), "{read}");
+    for setting in settings::TABLE.iter() {
+        assert!(
+            read.contains(&format!("\"name\":\"{}\"", setting.name)),
+            "read must show every setting {}: {read}",
+            setting.name
+        );
+    }
+    let r = revision_of(&read);
+
+    let stale_confirm = h.confirm(r + 1);
+    assert_error(&stale_confirm, "changed after they were shown");
+    assert!(!h.board.sent().iter().any(|c| c == "confirm"));
+
+    let confirmed = h.confirm(r);
+    assert_ok(&confirmed);
+    assert!(confirmed.contains("\"confirmed\":true"), "{confirmed}");
+    assert!(confirmed.contains("\"can_save\":true"), "{confirmed}");
+    assert!(confirmed.contains("\"can_confirm\":false"), "{confirmed}");
+    let rc = revision_of(&confirmed);
+    assert_eq!(
+        h.board
+            .sent()
+            .iter()
+            .filter(|c| c.as_str() == "confirm")
+            .count(),
+        1
+    );
+
+    let stale_save = h.save(rc + 1);
+    assert_error(&stale_save, "changed after they were shown");
+    assert!(!h.board.sent().iter().any(|c| c == "save"));
+    let saved = h.save(rc);
+    assert_ok(&saved);
+    assert!(saved.contains("\"saved\":true"), "{saved}");
+    assert_eq!(h.board.restarts(), 1);
+    let rs = revision_of(&saved);
+    let again_confirm = h.confirm(rs);
+    assert_error(&again_confirm, "already confirmed and saved");
+    let again_save = h.save(rs);
+    assert_error(&again_save, "already saved");
+    assert_eq!(
+        h.board
+            .sent()
+            .iter()
+            .filter(|c| c.as_str() == "confirm")
+            .count(),
+        1
+    );
+    assert_eq!(
+        h.board
+            .sent()
+            .iter()
+            .filter(|c| c.as_str() == "save")
+            .count(),
+        1
+    );
+    assert_safe_commands(&h.board.sent());
+}
+
+#[test]
+fn changed_values_confirm_with_old_and_new_and_stale_save_is_refused() {
     let h = spawn_harness(SimBoard::new(), SettingsLimits::default(), 30);
     let read = h.read();
     assert_ok(&read);
-    assert!(read.contains("\"can_confirm\":false"), "{read}");
-
-    let alone = h.confirm(revision_of(&read));
-    assert_error(&alone, "change at least one setting");
-    assert!(!h.board.sent().iter().any(|c| c == "confirm"));
 
     let written = h.write(&[("feel", "lively")]);
     assert_ok(&written);
@@ -893,28 +962,6 @@ fn confirm_is_never_sent_alone_and_stale_save_is_refused() {
         1
     );
     assert_safe_commands(&h.board.sent());
-
-    let rs = revision_of(&saved);
-    let again_confirm = h.confirm(rs);
-    assert_error(&again_confirm, "already confirmed and saved");
-    let again_save = h.save(rs);
-    assert_error(&again_save, "already saved");
-    assert_eq!(
-        h.board
-            .sent()
-            .iter()
-            .filter(|c| c.as_str() == "confirm")
-            .count(),
-        1
-    );
-    assert_eq!(
-        h.board
-            .sent()
-            .iter()
-            .filter(|c| c.as_str() == "save")
-            .count(),
-        1
-    );
 }
 
 #[test]
