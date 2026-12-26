@@ -2,7 +2,7 @@
 """Read and validate the shared memory.
   python3 outils/spec.py get chassis              all specs of a part
   python3 outils/spec.py get chassis.batterie     a group or a single value
-  python3 outils/spec.py get petit-drone/chassis  same for the small drone (no prefix: large drone)
+  python3 outils/spec.py get petit-drone/chassis  same for another drone (no prefix: large drone)
   python3 outils/spec.py demandes electronique    open requests addressed to a part
   python3 outils/spec.py check                    consistency across parts (exit code 1 on error)
 """
@@ -10,8 +10,12 @@ import ast, pathlib, re, sys
 import yaml
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 PARTIES = ("chassis", "electronique", "software")
-DRONES = {"grand-drone": "", "petit-drone": "petit-drone/"}   # subfolder of partage/interfaces
 STATUTS = ("mesure", "calcule", "hypothese", "exigence", "a_definir")
+
+def find_drones(root):
+    """Name -> subfolder of partage/interfaces. The files at the root are for grand-drone, each folder is one more drone."""
+    return {"grand-drone": "", **{d.name: f"{d.name}/" for d in sorted((root / "partage/interfaces").iterdir()) if d.is_dir()}}
+DRONES = find_drones(RACINE)
 
 def charger(p, drone="grand-drone"):
     return yaml.safe_load((RACINE / f"partage/interfaces/{DRONES[drone]}{p}.yaml").read_text(encoding="utf-8"))
@@ -46,6 +50,10 @@ def tient(objet, enveloppe):
 
 def check_drone(drone):
     err, avert, d = [], [], {}
+    fichiers = {f"{p}.yaml": f"partage/interfaces/{DRONES[drone]}{p}.yaml" for p in PARTIES}
+    fichiers[f"chassis/{drone}/src/frame.py"] = f"chassis/{drone}/src/frame.py"
+    manque = [f"{nom} is missing" for nom, f in fichiers.items() if not (RACINE / f).is_file()]
+    if manque: return manque, avert
     for p in PARTIES:
         y = d[p] = charger(p, drone)
         if y.get("partie") != p: err.append(f"{p}.yaml: invalid 'partie' field")
@@ -62,8 +70,10 @@ def check_drone(drone):
     if not err:
         v = lambda c: d[c.split(".")[0]]["specs"][c.split(".")[1]][c.split(".")[2]]["valeur"]
         P = params_cao(drone)
-        garde = P["foot_h"] - P["plate_t"] - (P["arm_h"] if drone == "grand-drone" else 0)   # small drone: arms and plate at the same level
-        baie = P["arm_h"] if drone == "grand-drone" else P["bat_h"]
+        # Two frame types. With bat_h: the battery bay has its own height, arms and plate are at the same level.
+        # Without bat_h: the bay is between the arms, so the arms take their height from the ground clearance.
+        baie = P.get("bat_h", P["arm_h"])
+        garde = P["foot_h"] - P["plate_t"] - (0 if "bat_h" in P else P["arm_h"])
         for c, attendu in {"chassis.geometrie.empattement": 2 * P["R"], "chassis.geometrie.rayon_moteur": P["R"],
                            "chassis.moteur.epaisseur_sous_tete": P["seat_t"], "chassis.moteur.diametre_max": 2 * P["pad_r"],
                            "chassis.batterie.baie_largeur_x_hauteur": [P["bay_w"], baie],
