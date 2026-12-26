@@ -22,7 +22,7 @@ The last line shows the port, often `/dev/ttyUSB0`. After each unplug, look agai
 
 ## Step by step
 1. **Settings.** Plug the USB cable in normally, then `backup settings /dev/ttyUSB0`.
-2. **Enter BOOT mode.** Unplug the cable. Join the two holes marked `BOOT0`, next to the processor, with tweezers. **Touch nothing else.** Plug the cable in, then remove the tweezers. This is the [Naze32 method](https://github.com/cleanflight/cleanflight/blob/v1.14.1/docs/Board%20-%20Naze32.md#recovery), *not verified* on this board. A doubt? Stop and ask.
+2. **Enter BOOT mode.** Unplug the cable. Join the two holes marked `BOOT0`, next to the processor, with a jumper wire (a metal pin at both ends) or tweezers. **Touch nothing else.** Plug the cable in, then remove the wire. This is the [Naze32 method](https://github.com/cleanflight/cleanflight/blob/v1.14.1/docs/Board%20-%20Naze32.md#recovery), *not verified* on this board. A doubt? Stop and ask.
 3. **Look.** `backup identify /dev/ttyUSB0`. Expected: chip `0x410`, flash 128 KB, protection off.
 4. **Save.** `backup save /dev/ttyUSB0`. It reads everything twice, about one minute by calculation. Do not move the cable.
 5. **Check.** `backup check /dev/ttyUSB0 boards/ares-crossfire/backup/saved/original.bin`. Expected: `SAME`.
