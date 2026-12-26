@@ -7,9 +7,9 @@ use board_f103::{
     combine_timer, late_us,
     pins::{pad_mask, pad_setup, Pin, Port, LED},
     prio,
-    report::{Cause, Stop},
-    select_hse, HseClock, FLASH_ACR, HSE_WAIT, HSI_HZ, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR,
-    IWDG_RUN_RLR, SYSCLK_HZ, TIM3_ARR, TIM_US_PSC,
+    report::{count_resets, Cause, Stop, GOOD_RUN_US, MAX_RESETS},
+    select_hse, HseClock, CLOCK_WAIT, COUNT_WAIT, DOG_WAIT, FLASH_ACR, HSE_WAIT, HSI_HZ,
+    IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR, SYSCLK_HZ, TIM3_ARR, TIM_US_PSC,
 };
 use core::cell::Cell;
 use cortex_m::interrupt::{free, InterruptNumber, Mutex};
@@ -45,11 +45,16 @@ impl Block {
         self.write(offset, (self.read(offset) & !clear) | set);
     }
 
+    /// The error gives the register, see `Stop`.
     pub(super) fn wait(self, offset: usize, mask: u32, want: u32, limit: u32) -> Result<(), Stop> {
         (0..limit)
             .any(|_| self.read(offset) & mask == want)
             .then_some(())
-            .ok_or(Cause::Clock.into())
+            .ok_or(self.silent(offset))
+    }
+
+    fn silent(self, offset: usize) -> Stop {
+        Stop(Cause::Clock, ((self.0 + offset) & 0xffff) as i32)
     }
 }
 
@@ -226,17 +231,80 @@ pub fn set_led(on: bool) {
 }
 
 /// Takes every motor pad low first. A running pulse is cut. The README gives how long it can become
-/// when the crystal stops. Then one line tells the PC why, and the watchdog resets the chip.
-pub fn halt(stop: Stop) -> ! {
+/// when the crystal stops. The LED goes on, and the USB line works on the internal clock.
+fn all_low() {
     // SAFETY: register writes only. The motor timers no longer own a pad after it.
     unsafe { __pre_init() };
     cortex_m::interrupt::disable();
+    RCC.modify(0x18, 0, 1); // the stop can come before `init`
+    let _ = RCC.read(0x18);
     AFIO.write(0x04, 2 << 24);
     gpio_mode(LED, GPIO_OUT_PP_2MHZ);
     set_led(true);
-    usb::last_words(stop);
+    usb::slow_down();
+}
+
+/// One line tells the PC why, then the watchdog resets the chip.
+pub fn halt(stop: Stop) -> ! {
+    all_low();
+    let k = kept();
+    k.write(8, stop.0 as u32);
+    k.write(12, stop.1 as u32);
+    usb::say(stop);
     loop {
         cortex_m::asm::nop();
+    }
+}
+
+/// Count of the resets, its complement, number of the last reason and its detail. A reset by the watchdog
+/// does not change the RAM (*not verified*: else the board starts again for ever, as without this).
+#[link_section = ".uninit.resets"]
+static mut KEPT: core::mem::MaybeUninit<[u32; 4]> = core::mem::MaybeUninit::uninit();
+
+fn kept() -> Block {
+    Block(core::ptr::addr_of!(KEPT) as usize)
+}
+
+fn forget() {
+    let k = kept();
+    k.write(0, 0);
+    k.write(4, !0);
+    k.write(8, !0);
+}
+
+/// Call sometimes in the loop: a long run without a reset starts the count again.
+pub fn good_run(now_us: u64) {
+    if now_us >= GOOD_RUN_US {
+        forget();
+    }
+}
+
+/// First step of the program. After too many resets by the watchdog it does not return: pads low, no
+/// watchdog, and the reasons go to the PC about every second. Only unplugging or the reset pin ends it.
+pub fn count_reset(csr: u32) {
+    let k = kept();
+    let n = count_resets(csr, [k.read(0), k.read(4)]);
+    if n == 0 {
+        forget();
+        return;
+    }
+    k.write(0, n);
+    k.write(4, !n);
+    if n < MAX_RESETS {
+        return;
+    }
+    all_low();
+    let last = Cause::ALL.get(k.read(8) as usize);
+    loop {
+        usb::say(Stop(Cause::ResetLoop, n as i32));
+        if let Some(&cause) = last {
+            usb::say(Stop(cause, k.read(12) as i32));
+        }
+        for _ in 0..8 {
+            // The option bytes can start the watchdog without the program.
+            feed_watchdog();
+            cortex_m::asm::delay(HSI_HZ / 32);
+        }
     }
 }
 
@@ -246,7 +314,7 @@ static TIMER_HIGH: Mutex<Cell<u32>> = Mutex::new(Cell::new(0));
 fn count_sysclk_over_rtc(rtc_ticks: u16) -> Option<u32> {
     let initial = RTC.read(0x1c) as u16;
     let mut synced = None;
-    for _ in 0..1_000_000u32 {
+    for _ in 0..CLOCK_WAIT {
         let cur = RTC.read(0x1c) as u16;
         if cur != initial {
             synced = Some(cur);
@@ -255,7 +323,7 @@ fn count_sysclk_over_rtc(rtc_ticks: u16) -> Option<u32> {
     }
     let start_rtc = synced?;
     let t0 = SYST.read(0x08) & 0x00ff_ffff;
-    for _ in 0..10_000_000u32 {
+    for _ in 0..COUNT_WAIT {
         let cur = RTC.read(0x1c) as u16;
         if cur.wrapping_sub(start_rtc) >= rtc_ticks {
             let t1 = SYST.read(0x08) & 0x00ff_ffff;
@@ -270,7 +338,7 @@ fn count_sysclk_over_rtc(rtc_ticks: u16) -> Option<u32> {
 fn detect_hse() -> Result<HseClock, Stop> {
     // Enable LSI (already running if IWDG started) and wait LSIRDY.
     RCC.modify(0x24, 0, 1);
-    RCC.wait(0x24, 1 << 1, 1 << 1, 500_000)?;
+    RCC.wait(0x24, 1 << 1, 1 << 1, CLOCK_WAIT)?;
 
     // Enable PWR and BKP clocks on APB1, unlock backup domain, reset it, select LSI for RTC.
     RCC.modify(0x1c, 0, (1 << 28) | (1 << 27));
@@ -282,15 +350,15 @@ fn detect_hse() -> Result<HseClock, Stop> {
 
     // Sync RTC registers and set prescaler PRL = 3 (LSI / 4 ~ 10 kHz -> ~100 us/tick).
     RTC.modify(0x04, 1 << 3, 0); // clear RSF
-    RTC.wait(0x04, 1 << 3, 1 << 3, 500_000)?;
-    RTC.wait(0x04, 1 << 5, 1 << 5, 500_000)?; // RTOFF
+    RTC.wait(0x04, 1 << 3, 1 << 3, CLOCK_WAIT)?;
+    RTC.wait(0x04, 1 << 5, 1 << 5, CLOCK_WAIT)?; // RTOFF
     RTC.modify(0x04, 0, 1 << 4); // CNF = 1
     RTC.write(0x08, 0); // PRLH
     RTC.write(0x0c, 3); // PRLL
     RTC.write(0x18, 0); // CNTH
     RTC.write(0x1c, 0); // CNTL
     RTC.modify(0x04, 1 << 4, 0); // CNF = 0
-    RTC.wait(0x04, 1 << 5, 1 << 5, 500_000)?; // RTOFF
+    RTC.wait(0x04, 1 << 5, 1 << 5, CLOCK_WAIT)?; // RTOFF
 
     // Start 24-bit SysTick on HCLK.
     SYST.write(0x00, 0);
@@ -299,21 +367,22 @@ fn detect_hse() -> Result<HseClock, Stop> {
     SYST.write(0x00, 5); // CLKSOURCE = HCLK | ENABLE
 
     // 1. Measure internal 8 MHz HSI over 32 RTC ticks (~3.2 ms).
-    let hsi_ticks = count_sysclk_over_rtc(32).ok_or(Cause::Clock)?;
+    let hsi_ticks = count_sysclk_over_rtc(32).ok_or(RTC.silent(0x1c))?;
 
     // 2. Start HSE crystal and switch SYSCLK directly to HSE (PLL still OFF).
     RCC.modify(0x00, 0, 1 << 16); // HSEON
     RCC.wait(0x00, 1 << 17, 1 << 17, HSE_WAIT)
         .map_err(|_| Cause::CrystalSilent)?;
+    feed_watchdog();
     RCC.modify(0x04, 3, 1); // SW = HSE
-    RCC.wait(0x04, 0xc, 0x4, 100_000)?;
+    RCC.wait(0x04, 0xc, 0x4, CLOCK_WAIT)?;
 
     // 3. Measure HSE over the same 32 RTC ticks (LSI cancels out).
-    let hse_ticks = count_sysclk_over_rtc(32).ok_or(Cause::Clock)?;
+    let hse_ticks = count_sysclk_over_rtc(32).ok_or(RTC.silent(0x1c))?;
 
     // 4. Return SYSCLK to HSI before configuring PLL, and clean up SysTick/RTC.
     RCC.modify(0x04, 3, 0); // SW = HSI
-    RCC.wait(0x04, 0xc, 0x0, 100_000)?;
+    RCC.wait(0x04, 0xc, 0x0, CLOCK_WAIT)?;
     SYST.write(0x00, 0);
     RCC.write(0x20, 0); // disable RTC
     PWR.modify(0x00, 1 << 8, 0);
@@ -350,11 +419,11 @@ pub fn init() -> Result<HseClock, Stop> {
     RCC.write(0x04, hse.rcc_cfgr());
     // PLLON, and CSSON: if the crystal stops, the chip continues on HSI and calls the NMI, which halts.
     RCC.modify(0x00, 0, 1 << 24 | 1 << 19);
-    RCC.wait(0x00, 1 << 25, 1 << 25, 500_000)?;
+    RCC.wait(0x00, 1 << 25, 1 << 25, CLOCK_WAIT)?;
 
     // Switch SYSCLK to PLL.
     RCC.modify(0x04, 3, 2);
-    RCC.wait(0x04, 0xc, 0x8, 10_000)?;
+    RCC.wait(0x04, 0xc, 0x8, CLOCK_WAIT)?;
 
     init_dwt();
 
@@ -368,7 +437,7 @@ pub fn init() -> Result<HseClock, Stop> {
     TIM2.write(0x2c, 0xffff);
     TIM2.write(0x14, 1); // UG: load PSC/ARR
     TIM2.write(0x10, 0); // clear UIF caused by UG
-    TIM2.write(0x0c, 1); // UIE
+    TIM2.write(0x0c, 3); // UIE, and CC1IE for `wake_soon`, else one more interrupt per wrap
     TIM2.write(0x00, 1); // CEN
     set_irq_priority(Irq::Tim2, prio::TIM2);
     // SAFETY: TIM2 ISR only touches TIM2.SR and critical-section-guarded TIMER_HIGH.
@@ -428,7 +497,7 @@ fn start_watchdog(pr: u32, rlr: u32) -> Result<(), Stop> {
     IWDG.write(0x00, 0x5555);
     IWDG.write(0x04, pr & 7);
     IWDG.write(0x08, rlr & 0xfff);
-    IWDG.wait(0x0c, 3, 0, 200_000)?;
+    IWDG.wait(0x0c, 3, 0, DOG_WAIT)?;
     IWDG.write(0x00, 0xaaaa);
     Ok(())
 }
@@ -453,13 +522,24 @@ extern "C" {
 
 #[no_mangle]
 unsafe extern "C" fn TIM2_IRQ() {
-    if TIM2.read(0x10) & 1 != 0 {
-        TIM2.write(0x10, 0);
+    // Clears only what it saw.
+    let flags = TIM2.read(0x10);
+    TIM2.write(0x10, !flags);
+    if flags & 1 != 0 {
         free(|cs| {
             let cell = TIMER_HIGH.borrow(cs);
             cell.set(cell.get().wrapping_add(1));
         });
     }
+    if flags & 2 != 0 {
+        bus::go_on();
+    }
+}
+
+/// Calls `bus::go_on` in 4 to 5 µs. Under the mask, so that the counter cannot pass the date before it is
+/// written.
+pub(super) fn wake_soon(_: &cortex_m::interrupt::CriticalSection) {
+    TIM2.write(0x34, (TIM2.read(0x24) + 5) & 0xffff);
 }
 
 #[derive(Clone, Copy)]

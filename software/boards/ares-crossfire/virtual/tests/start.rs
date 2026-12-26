@@ -222,18 +222,197 @@ fn sensor_faults_at_the_start() {
 }
 
 /// The manual does not say if the master goes on with SCL after it refused the last byte, until the
-/// STOP. If it does, a byte stays in DR and the next reading begins with it.
+/// STOP. If it does, a byte stays in DR, and the STOP comes a whole byte later.
 #[test]
-#[ignore = "doubt: bus.rs works only if SCL stops after the last byte, which is not in the manual"]
 fn doubt_the_bus_goes_on_after_the_last_byte() {
-    runs(
+    let config = Config {
+        clocks_after_nack: true,
+        ..Config::default()
+    };
+    runs(config.clone(), 8, 0x68);
+    let Some(file) = file(QUIET) else { return };
+    let i2c = |on| {
+        let c = Config {
+            clocks_after_nack: on,
+            ..config.clone()
+        };
+        run(&file, c, 750).chip().i2c.clone()
+    };
+    // Really another bus: nearly each reading leaves a byte.
+    assert!(i2c(true).extra * 10 > i2c(true).reads * 9);
+    assert_eq!(i2c(false).extra, 0);
+}
+
+/// Each part of the chip that never answers: the reason comes before the watchdog.
+#[test]
+fn each_wait_of_the_start_ends_with_its_reason() {
+    use Dead::*;
+    // The detail is the end of the address of the register.
+    let crystal = (Hse, "crystal-silent", 0);
+    for (dead, why, detail) in [
+        crystal,
+        (WatchdogSettings, "clock", 0x300c),
+        (Flash, "clock", 0x2000),
+        (Lsi, "clock", 0x1024),
+        (RtcSync, "clock", 0x2804),
+        (RtcWrite, "clock", 0x2804),
+        (RtcCount, "clock", 0x281c),
+        (Switch(1), "clock", 0x1004),
+        (Pll, "clock", 0x1000),
+        (Switch(2), "clock", 0x1004),
+    ] {
+        for (lsi_hz, hsi_hz) in [(60e3, 7.8e6), (30e3, 8.15e6)] {
+            for start in [2, 60] {
+                println!("{dead:?} {lsi_hz} {start}");
+                let config = Config {
+                    dead: Some(dead),
+                    lsi_hz,
+                    hsi_hz,
+                    ..with(Crystal {
+                        start: start * MS,
+                        ..Config::default().crystal
+                    })
+                };
+                let Some(file) = file(QUIET) else { return };
+                for pace in BOUNDS {
+                    let config = Config {
+                        pace,
+                        ..config.clone()
+                    };
+                    let mut b = Board::new(&file, config).unwrap();
+                    // Without its settings the watchdog takes up to 4.4 s.
+                    b.run(5000 * MS, |b| !b.resets.is_empty()).unwrap();
+                    let first = b.stops().into_iter().next().map(|s| (s.1, s.2));
+                    assert_eq!(first, Some((why.to_string(), detail)), "{dead:?} {pace}");
+                    assert_eq!(b.resets.len(), 1);
+                    clean(&b);
+                    pads_low(&b);
+                }
+            }
+        }
+    }
+}
+
+const RESETS: usize = 5;
+/// The last reasons on the line, without the numbers.
+fn last_reasons(b: &Board, n: usize) -> Vec<String> {
+    let mut all: Vec<_> = b.stops().into_iter().map(|s| s.1).collect();
+    all.split_off(all.len().saturating_sub(n))
+}
+
+/// After some resets by the watchdog the board stays: pads low, both reasons again and again.
+#[test]
+fn a_reset_loop_stops_and_says_so() {
+    let Some(file) = file(QUIET) else { return };
+    // A reason that the program knows, a trap, and two parts that hang without a word.
+    for case in 0..4 {
+        for pace in BOUNDS {
+            let mut b = Board::new(
+                &file,
+                Config {
+                    pace,
+                    lsi_hz: 60e3,
+                    ..Config::default()
+                },
+            )
+            .unwrap();
+            match case {
+                0 => b.chip_mut().plan(0, Accident::SensorSilent(true)),
+                1 => b.trap("TIM3_IRQ").unwrap(),
+                2 => b.hang("Slow8slow_ref").unwrap(),
+                _ => b.hang("hw3bus6repair").unwrap(),
+            }
+            b.run(9000 * MS, |b| b.resets.len() == RESETS).unwrap();
+            assert_eq!(b.resets.len(), RESETS, "{case}");
+            // Longer than any watchdog.
+            b.run(b.now() + 3500 * MS, |_| false).unwrap();
+            assert_eq!(b.resets.len(), RESETS, "{case}");
+            let known = ["sensor-silent", "processor", "", ""][case];
+            let want = if known.is_empty() {
+                vec!["reset-loop"; 3]
+            } else {
+                vec!["reset-loop", known, "reset-loop", known]
+            };
+            assert_eq!(last_reasons(&b, want.len()), want, "{case}");
+            assert!(b
+                .stops()
+                .iter()
+                .any(|s| s.1 == "reset-loop" && s.2 == RESETS as i64));
+            clean(&b);
+            pads_low(&b);
+        }
+    }
+}
+
+/// Unplugging always gives a normal start, if the RAM kept its content or not. So does the reset pin.
+#[test]
+fn unplugging_ends_a_reset_loop() {
+    let Some(file) = file(QUIET) else { return };
+    for how in 0..3 {
+        let config = sensor(SensorConfig::default());
+        let mut b = Board::new(
+            &file,
+            Config {
+                pace: 0.,
+                lsi_hz: 60e3,
+                ..config
+            },
+        )
+        .unwrap();
+        b.chip_mut().plan(0, Accident::SensorSilent(true));
+        b.run(9000 * MS, |b| last_reasons(b, 1) == ["reset-loop"])
+            .unwrap();
+        assert_eq!(b.resets.len(), RESETS);
+        let now = b.now();
+        b.chip_mut().plan(now, Accident::SensorSilent(false));
+        let stops = b.stops().len();
+        match how {
+            0 => b.unplug(true),
+            1 => b.unplug(false),
+            _ => b.pull_reset(),
+        }
+        .unwrap();
+        b.run(b.now() + 900 * MS, |_| false).unwrap();
+        let s = b.status().unwrap();
+        assert_eq!((s.stage.as_str(), s.hz), ("run", 2000), "{how}");
+        assert_eq!(s.reset, ["power", "power", "pin"][how]);
+        // The line that was cut can be finished by the next one.
+        assert!(b.stops().len() <= stops + 1);
+        pads_low(&b);
+        // The count is at zero again: one more reset only starts again.
+        let resets = b.resets.len();
+        let now = b.now();
+        b.chip_mut().plan(now, Accident::SensorSilent(true));
+        b.chip_mut()
+            .plan(now + 30 * MS, Accident::SensorSilent(false));
+        b.run(b.now() + 900 * MS, |_| false).unwrap();
+        assert_eq!(b.resets.len(), resets + 1);
+        assert_eq!(b.status().unwrap().stage, "run");
+    }
+}
+
+/// Resets far apart never stop the board for good.
+#[test]
+fn a_long_good_run_forgets_the_resets() {
+    let Some(file) = file(QUIET) else { return };
+    let mut b = Board::new(
+        &file,
         Config {
-            clocks_after_nack: true,
+            pace: 0.,
             ..Config::default()
         },
-        8,
-        0x68,
-    );
+    )
+    .unwrap();
+    for i in 1..=RESETS + 1 {
+        let at = b.now() + 10_800 * MS;
+        b.chip_mut().plan(at, Accident::SensorSilent(true));
+        b.chip_mut()
+            .plan(at + 30 * MS, Accident::SensorSilent(false));
+        b.run(at + 400 * MS, |_| false).unwrap();
+        assert_eq!(b.resets.len(), i);
+    }
+    b.run(b.now() + 500 * MS, |_| false).unwrap();
+    assert_eq!(b.status().unwrap().stage, "run");
 }
 
 /// Not still: it waits, says so, and the watchdog is fed.

@@ -55,6 +55,7 @@ fn one(file: &[u8], case: u64) {
         pace: random(0., 1.),
         count_sleep: random(0., 1.) < 0.5,
         late_unmask: random(0., 5.) as u32,
+        clocks_after_nack: case % 2 == 1,
         ..Config::default()
     };
     let mut b = Board::new(file, config.clone()).unwrap();

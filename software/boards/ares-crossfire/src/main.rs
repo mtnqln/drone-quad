@@ -71,6 +71,7 @@ mod app {
                     continue;
                 }
                 let byte = report.byte(now, || {
+                    hw::good_run(now);
                     // SAFETY: interrupts off.
                     let copy = free(|_| unsafe { board(|b, m| (Now::run(b), m.take())) });
                     let (now, fast) = copy.unwrap_or_default();
@@ -99,7 +100,9 @@ mod app {
     }
 
     fn start() -> Result<(Slow, Report), Stop> {
-        let reset = reset_cause(hw::reset_flags());
+        let flags = hw::reset_flags();
+        hw::count_reset(flags);
+        let reset = reset_cause(flags);
         let hse = hw::init()?;
         let mut report = Report::new(hse.hz() / 1_000_000, reset);
         let mut boot = Boot::new().ok_or(Cause::Software)?;

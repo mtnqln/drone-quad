@@ -34,11 +34,13 @@ fn after(b: &Board, at: Ps) -> Vec<(usize, Ps, Ps)> {
 #[test]
 fn arms_and_sends_one_pulse_per_loop() {
     let Some(file) = file(MOTORS) else { return };
-    for pace in BOUNDS {
+    // With and without a byte more on the bus of the sensor.
+    for (pace, clocks_after_nack) in [(0., false), (1., false), (0., true), (1., true)] {
         let mut b = start(
             &file,
             Config {
                 pace,
+                clocks_after_nack,
                 ..Config::default()
             },
         );
@@ -70,9 +72,11 @@ fn arms_and_sends_one_pulse_per_loop() {
             .filter(|p| p.0 == 0)
             .map(|p| p.1 + p.2)
             .collect();
+        // With a byte more before the STOP, 25 µs later.
+        let jitter = if clocks_after_nack { 105 } else { 80 } * US;
         for pair in ends.windows(2) {
             assert!(
-                (420 * US..580 * US).contains(&(pair[1] - pair[0])),
+                (500 * US - jitter..500 * US + jitter).contains(&(pair[1] - pair[0])),
                 "{pair:?}"
             );
         }

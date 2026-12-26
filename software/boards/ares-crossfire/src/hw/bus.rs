@@ -1,6 +1,10 @@
 //! I2C2 master (PB10, PB11) at 400 kHz. A reading costs five short interrupts and one from the
-//! DMA. `repair` and `Blocking` wait, only in the main thread. `start` waits for the end of a STOP,
-//! a few µs, only when a gyro follows an acceleration directly.
+//! DMA. `repair` and `Blocking` wait, only in the main thread. No interrupt waits: when the STOP of the
+//! last reading still runs, TIM2 looks again every 5 µs and then sends the START.
+//!
+//! RM0008 does not say if SCL goes on after the last refused byte, until the STOP. ES096 §2.8.1 speaks of
+//! "an extra byte" after a late STOP. So both are expected: `go` empties the data register, and the STOP
+//! can come a whole byte later (§26.6.1: "after the current byte transfer").
 //!
 //! Sources: RM0008 rev 21 §26.3.3, §26.3.7 (the interrupt of the DMA sends the STOP) and table 78
 //! (I2C2_RX is DMA1 channel 5). ES096 rev 15 §2.8: the DMA reads the bytes, so no event of a
@@ -33,6 +37,7 @@ const LAST: u32 = 1 << 12;
 const SB: u32 = 1;
 const ADDR: u32 = 1 << 1;
 const BTF: u32 = 1 << 2;
+const RXNE: u32 = 1 << 6;
 /// OVR, AF, ARLO and BERR.
 const FAULTS: u32 = 0xf << 8;
 const BUSY: u32 = 1 << 1;
@@ -54,15 +59,17 @@ const DMA_READ: u32 = 1 << 7 | 1 << 3 | 1 << 1 | 1;
 /// BTF stays set until the repeated START is on the wire (RM0008 §26.6.6). Without this limit they
 /// would block the lower priorities: `Board::timer`, and a radio byte, lost after 120 µs.
 const STUCK: u32 = 4320;
-/// 10 µs for a STOP, twice its longest time at 400 kHz: refused byte 2.5 µs, rise 0.3 µs, setup of the
-/// STOP 0.6 µs, bus free 1.3 µs, so 4.7 µs. These I2C times and a sensor that never holds SCL are
-/// *not verified*. An interrupt does not stop the bus, and `start` reads the time before the flags, so
+/// 33 µs for a STOP. At 400 kHz: a whole byte more 22.5 µs, end of the refused one 2.5 µs, rise 0.3 µs, setup
+/// of the STOP 0.6 µs, bus free 1.3 µs, so 27.2 µs. These I2C times and a sensor that never holds SCL are
+/// *not verified*. An interrupt does not stop the bus, and `go` reads the time before the flags, so
 /// an interrupt can only make a good STOP look finished, never late.
-const STOP_LIMIT: u32 = 720;
+const STOP_LIMIT: u32 = 2376;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
     Idle,
+    /// The STOP of the last transfer still runs. `go` sends the START after it.
+    Closing,
     Start,
     Address,
     Register,
@@ -118,7 +125,7 @@ pub(super) fn init() {
 fn over(phase: Phase) -> bool {
     matches!(
         phase,
-        Phase::Idle | Phase::Written | Phase::Failed | Phase::Broken
+        Phase::Idle | Phase::Closing | Phase::Written | Phase::Failed | Phase::Broken
     )
 }
 
@@ -126,30 +133,13 @@ fn phase() -> Phase {
     free(|cs| STATE.borrow(cs).get().phase)
 }
 
-/// Reads `len` bytes, 2 to 8, or writes `value`. False: the bus is not free.
+/// Reads `len` bytes, 2 to 8, or writes `value`. False: another transfer runs, or the bus is closed. A bus
+/// that does not get free gives a failed reading.
 pub fn start(register: u8, value: Option<u8>, len: usize) -> bool {
-    if phase() != Phase::Idle {
-        return false;
-    }
-    // CR1 must not change before the hardware clears STOP (RM0008 §26.6.1).
-    let since = cycles();
-    loop {
-        let late = cycles().wrapping_sub(since) > STOP_LIMIT;
-        if I2C2.read(CR1) & (START | STOP) == 0 && I2C2.read(SR2) & BUSY == 0 {
-            break;
-        }
-        if late {
+    free(|cs| {
+        if STATE.borrow(cs).get().phase != Phase::Idle {
             return false;
         }
-    }
-    free(|cs| {
-        let s = STATE.borrow(cs);
-        s.set(Transfer {
-            phase: Phase::Start,
-            register,
-            value,
-            since: cycles(),
-        });
         DMA1.write(DMA_CCR, 0);
         DMA1.write(DMA_IFCR, DMA_FLAGS);
         if value.is_none() {
@@ -157,11 +147,56 @@ pub fn start(register: u8, value: Option<u8>, len: usize) -> bool {
             DMA1.write(DMA_CNDTR, len.clamp(2, 8) as u32);
             DMA1.write(DMA_CCR, DMA_READ);
         }
-        I2C2.write(SR1, 0); // old error flags
-        I2C2.write(CR2, I2C2_FREQ_MHZ | EVENTS | ERRORS);
-        I2C2.write(CR1, PE | ACK | START);
+        let transfer = Transfer {
+            phase: Phase::Closing,
+            register,
+            value,
+            since: cycles(),
+        };
+        go(cs, transfer);
         true
     })
+}
+
+/// Called by TIM2: the START that waits for the end of the last STOP.
+pub(super) fn go_on() {
+    free(|cs| {
+        let s = STATE.borrow(cs).get();
+        if s.phase == Phase::Closing {
+            go(cs, s);
+        }
+    })
+}
+
+/// Sends the START now, or lets TIM2 look again.
+#[inline]
+fn go(cs: &cortex_m::interrupt::CriticalSection, s: Transfer) {
+    let cell = STATE.borrow(cs);
+    let now = cycles();
+    // CR1 must not change before the hardware clears STOP (RM0008 §26.6.1).
+    if I2C2.read(CR1) & (START | STOP) != 0 || I2C2.read(SR2) & BUSY != 0 {
+        cell.set(s);
+        return if now.wrapping_sub(s.since) > STOP_LIMIT {
+            end(Phase::Failed)
+        } else {
+            wake_soon(cs)
+        };
+    }
+    if I2C2.read(SR1) & (RXNE | BTF) != 0 {
+        // One or two bytes more than the DMA took. SR1 then DR clears BTF (§26.6.7).
+        for _ in 0..2 {
+            let _ = I2C2.read(SR1);
+            let _ = I2C2.read(DR);
+        }
+    }
+    I2C2.write(SR1, 0); // old error flags
+    cell.set(Transfer {
+        phase: Phase::Start,
+        since: now,
+        ..s
+    });
+    I2C2.write(CR2, I2C2_FREQ_MHZ | EVENTS | ERRORS);
+    I2C2.write(CR1, PE | ACK | START);
 }
 
 /// Gives up the transfer. The bus stays closed until `repair`.

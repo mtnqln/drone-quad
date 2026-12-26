@@ -2,11 +2,13 @@ use board_f103::{
     boot::{Boot, Rest, REST_READS},
     combine_timer,
     pins::{self, Pin, Port},
-    read_us, select_hse, HseClock, Ring, RxByte, APB1_HZ, APB2_HZ, FLASH_ACR, HSE_WAIT,
-    I2C2_CCR_400KHZ, I2C2_FREQ_MHZ, I2C2_TRISE_400KHZ, IWDG_BOOT_PR, IWDG_BOOT_RLR, IWDG_RUN_PR,
-    IWDG_RUN_RLR, LOOP_HZ, MOTOR_TIMING, MOTOR_TIM_CLOCK_HZ, MOTOR_TIM_PSC, PERIOD_US, SYSCLK_HZ,
-    TIM3_ARR, TIM_APB1_HZ, TIM_APB2_HZ, TIM_US_PSC, USART2_SBUS_BRR, USART2_SBUS_CR1,
-    USART2_SBUS_CR2,
+    read_us,
+    report::{count_resets, Cause, MAX_RESETS},
+    select_hse, HseClock, Ring, RxByte, APB1_HZ, APB2_HZ, CLOCK_WAIT, COUNT_WAIT, DOG_WAIT,
+    FLASH_ACR, HSE_WAIT, I2C2_CCR_400KHZ, I2C2_FREQ_MHZ, I2C2_TRISE_400KHZ, IWDG_BOOT_PR,
+    IWDG_BOOT_RLR, IWDG_RUN_PR, IWDG_RUN_RLR, LOOP_HZ, MOTOR_TIMING, MOTOR_TIM_CLOCK_HZ,
+    MOTOR_TIM_PSC, PERIOD_US, SYSCLK_HZ, TIM3_ARR, TIM_APB1_HZ, TIM_APB2_HZ, TIM_US_PSC,
+    USART2_SBUS_BRR, USART2_SBUS_CR1, USART2_SBUS_CR2,
 };
 use drivers::{
     mpu6xxx::{BusError, I2cBus},
@@ -48,14 +50,59 @@ fn clock_and_peripheral_register_math() {
         [5600, 8400, 11200]
     );
 
-    // A silent crystal is reported before the watchdog acts. One look takes 5 to 10 cycles at 8 MHz.
-    let boot_us = (u64::from(IWDG_BOOT_RLR) + 1) * (4 << IWDG_BOOT_PR) * 1000 / 60;
-    assert!(u64::from(HSE_WAIT) * 10 / 8 < boot_us / 2);
-
     assert_eq!(combine_timer(0, 0xffff, false), 0x0000_ffff);
     assert_eq!(combine_timer(0, 5, true), 0x0001_0005);
     assert_eq!(combine_timer(1, 0xffff, true), 0x0001_ffff);
     assert_eq!(combine_timer(1, 0, false), 0x0001_0000);
+}
+
+/// Even if each wait that works takes nearly its limit, the last one gives its reason in time.
+#[test]
+fn the_waits_of_the_start_end_before_the_watchdog() {
+    // Cycles of one look on the fast buses, on APB1 and in the count. `HSI`: at least 7.8 MHz.
+    let us = |looks: u32, cycles: u64, khz: u64| u64::from(looks) * cycles * 1000 / khz;
+    let (hsi, hse) = (7_800, 4_000);
+    let boot_us = (u64::from(IWDG_BOOT_RLR) + 1) * (4 << IWDG_BOOT_PR) * 1000 / 60;
+    // Until its settings are taken, the watchdog has those of its reset: /4 and 4096.
+    assert!(us(DOG_WAIT, 15, hsi) < 4096 * 4 * 1000 / 60);
+    // Flash, LSI, three times the RTC, first count, crystal.
+    let first = us(1_000 + CLOCK_WAIT, 10, hsi)
+        + us(4 * CLOCK_WAIT, 15, hsi)
+        + us(COUNT_WAIT, 20, hsi)
+        + us(HSE_WAIT, 10, hsi);
+    // From a crystal of 4 MHz: switch, second count, switch.
+    let second = us(2 * CLOCK_WAIT, 10, hse) + us(CLOCK_WAIT, 15, hse) + us(COUNT_WAIT, 20, hse);
+    // PLL and switch.
+    let third = us(2 * CLOCK_WAIT, 10, hsi);
+    println!("{first} {second} {third} of {boot_us} us");
+    // The line of the reason takes 5 ms.
+    assert!([first, second, third].iter().all(|&t| t < boot_us - 20_000));
+    // And long enough for the slowest good part, with the shortest look, 5 cycles.
+    assert!(us(CLOCK_WAIT, 5, 8_200) > 10 * 200);
+    assert!(us(COUNT_WAIT, 5, 16_000) > 2 * 32 * 4 * 1000 / 30);
+    assert!(us(DOG_WAIT, 5, 72_000) > 6 * (4 << IWDG_BOOT_PR) * 1000 / 30);
+}
+
+#[test]
+fn resets_by_the_watchdog_are_counted() {
+    let (dog, power, pin) = (1 << 29 | 1 << 26, 3 << 26, 1 << 26);
+    let kept = |n: u32| [n, !n];
+    for n in 0..MAX_RESETS {
+        assert_eq!(count_resets(dog, kept(n)), n + 1);
+    }
+    assert_eq!(count_resets(dog, kept(MAX_RESETS)), MAX_RESETS);
+    // Power and pin always start normally, whatever the RAM says. With all flags, power wins.
+    for csr in [power, pin, 0, power | dog] {
+        assert_eq!(count_resets(csr, kept(MAX_RESETS)), 0);
+    }
+    // A RAM without a count.
+    for ram in [[0; 2], [!0; 2], [0xa5a5_a5a5; 2], [3, 3], [MAX_RESETS, 0]] {
+        assert_eq!(count_resets(dog, ram), 1);
+    }
+    assert_eq!(count_resets(dog, kept(1000)), MAX_RESETS);
+    for (i, cause) in Cause::ALL.into_iter().enumerate() {
+        assert_eq!(cause as usize, i);
+    }
 }
 
 #[test]

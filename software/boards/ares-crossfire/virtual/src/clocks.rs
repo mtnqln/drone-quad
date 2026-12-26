@@ -1,6 +1,6 @@
 //! Time, clock tree, flash wait states, backup domain, RTC and watchdog.
 //! RM0008 rev 21: §7 (RCC), §3.3.3 (flash), §5.4.1 (PWR_CR), §18 (RTC), §19 (IWDG).
-use crate::{Config, Note, Ps, NEVER, US};
+use crate::{Config, Dead, Note, Ps, NEVER, US};
 
 /// HCLK cycles to time. The frequency changes, so the line starts again at each change.
 #[derive(Clone)]
@@ -59,6 +59,7 @@ pub struct Clocks {
     pub crystal: crate::Crystal,
     pub monitor: Ps,
     pub coast_hz: f64,
+    pub dead: Option<Dead>,
     cr: u32,
     cfgr: u32,
     pub ahb: u32,
@@ -183,6 +184,7 @@ impl Clocks {
             crystal: config.crystal,
             monitor: config.monitor,
             coast_hz: config.coast_hz,
+            dead: config.dead,
             cr: 0,
             cfgr: 0,
             ahb: 0,
@@ -455,7 +457,8 @@ impl Clocks {
             Source::Hse => self.cr >> 17 & 1,
             Source::Pll => self.cr >> 25 & 1,
         };
-        if bits != self.cfgr >> 2 & 3 && ready != 0 {
+        let dead = self.dead == Some(Dead::Switch(bits));
+        if bits != self.cfgr >> 2 & 3 && ready != 0 && !dead {
             // A few cycles, not in the manual.
             self.switch_at = self.time.cycle + 8;
         }
@@ -481,7 +484,7 @@ impl Clocks {
             0x20 => self.bdcr,
             0x24 => {
                 // §7.3.10: ready after 3 edges.
-                let ready = self.lsi_on() && self.edge() > 3;
+                let ready = self.lsi_on() && self.edge() > 3 && self.dead != Some(Dead::Lsi);
                 self.csr | u32::from(ready) << 1
             }
             _ => return None,
@@ -515,7 +518,11 @@ impl Clocks {
                 let old = self.cr;
                 self.cr = x | old & 0x0202_ff02;
                 let rises = x & !old;
-                if rises & HSEON != 0 && self.crystal.hz.is_some() && !self.hse_dead {
+                if rises & HSEON != 0
+                    && self.crystal.hz.is_some()
+                    && !self.hse_dead
+                    && self.dead != Some(Dead::Hse)
+                {
                     self.hse_at = now + self.crystal.start;
                 }
                 if x & HSEON == 0 {
@@ -529,7 +536,7 @@ impl Clocks {
                         self.note(format!(
                             "PLL started with an input of {input} Hz, ready: {ready}"
                         ));
-                    } else {
+                    } else if self.dead != Some(Dead::Pll) {
                         self.pll_at = now + 200 * US;
                     }
                 }
@@ -618,7 +625,12 @@ impl Clocks {
 
     pub fn read_flash(&self, offset: u32) -> Option<u32> {
         // PRFTBS follows PRFTBE.
-        (offset == 0).then_some(self.acr & 0x1f | (self.acr & 0x10) << 1)
+        let acr = if self.dead == Some(Dead::Flash) {
+            0
+        } else {
+            self.acr
+        };
+        (offset == 0).then_some(acr & 0x1f | (acr & 0x10) << 1)
     }
     pub fn write_flash(&mut self, offset: u32, x: u32) -> Option<()> {
         if offset != 0 || x & !0x37 != 0 || x & 7 > 2 {
@@ -646,8 +658,20 @@ impl Clocks {
         self.rtc_sync();
         let edge = self.rtc_edge().unwrap_or(self.rtc.base);
         let r = &self.rtc;
+        let edge = if self.dead == Some(Dead::RtcCount) {
+            r.base
+        } else {
+            edge
+        };
         Some(match offset {
-            0x04 => r.crl | u32::from(r.busy.is_none()) << 5,
+            0x04 => {
+                let crl = r.crl | u32::from(r.busy.is_none()) << 5;
+                match self.dead {
+                    Some(Dead::RtcSync) => crl & !8,
+                    Some(Dead::RtcWrite) => crl & !(1 << 5),
+                    _ => crl,
+                }
+            }
             0x18 => r.now(edge) >> 16,
             0x1c => r.now(edge) & 0xffff,
             _ => return None,
@@ -693,7 +717,8 @@ impl Clocks {
     pub fn read_dog(&mut self, offset: u32) -> Option<u32> {
         let edge = self.edge();
         self.dog.sync(edge);
-        let [prescaler, reload] = self.dog.next.map(|n| u32::from(n.is_some()));
+        let dead = self.dead == Some(Dead::WatchdogSettings);
+        let [prescaler, reload] = self.dog.next.map(|n| u32::from(n.is_some() || dead));
         (offset == 0x0c).then_some(reload << 1 | prescaler)
     }
     pub fn write_dog(&mut self, offset: u32, x: u32) -> Option<()> {
