@@ -29,6 +29,8 @@ def describe(rows):
                 continuous=sum(air(r) and bool(r.wrong) for r in rows),
                 air=sum(map(air, rows)), over=sum(map(reaches, rows)),
                 end=sum(bool(r.end) for r in rows),
+                powered_ms=sum(r.ms for r in rows),
+                at_16_ms=sum(r.at_horizon_ms for r in rows),
                 guard=sum(0 <= r.guard < 16 for r in rows))
 
 

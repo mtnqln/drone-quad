@@ -70,6 +70,8 @@ pub enum Brain {
 }
 
 pub struct Out {
+    /// Estimated roll, pitch and yaw in radians for contact traces.
+    pub angles: Option<V3>,
     pub motors: V4,
     pub off: bool,
     pub confirmed: bool,
@@ -125,6 +127,7 @@ impl Brain {
                 );
                 let (confirmed, healthy_us) = kernel.study();
                 Out {
+                    angles: Some(s.angles.map(f64::from)),
                     motors: s.moteurs.map(f64::from),
                     off: !matches!(s.mode, vol::guard::Mode::Pilot),
                     confirmed,
@@ -152,6 +155,7 @@ impl Brain {
                 );
                 let (confirmed, healthy_us) = kernel.study();
                 Out {
+                    angles: s.angles_urad.map(|a| a.map(|v| f64::from(v) / 1e6)),
                     motors: s.motors.map(|m| f64::from(m) / 2000.),
                     off: s.mode != fixed::Mode::Pilot,
                     confirmed,

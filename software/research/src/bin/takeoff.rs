@@ -5,6 +5,7 @@
 //! `takeoff loss FLIGHTS FIRST_SEED` uses the linked kernel, with a new block per drone and height.
 //! Backs and faults use a fresh seed block for each drone and fault.
 //! `takeoff backs FLIGHTS FIRST_SEED`: thrown on its back near the ground.
+//! `takeoff contact grand|petit SEED float|int [gentle]` prints IMU and commands from contact.
 //! `takeoff trace grand|petit SEED float|int`
 //! `takeoff faults TAKEOFFS FIRST_SEED [NAME [show]]`: wiring faults with random motors, air and throttle.
 use research::takeoff::{fly, Change, Flight, Pins, HZ, REST_US};
@@ -279,6 +280,56 @@ fn trace(args: &[String]) {
     println!("{f:.2?}");
 }
 
+fn audit_load(args: &[String]) -> Change {
+    let mut load = Change::NONE;
+    if args.get(3).is_some_and(|a| a == "gentle") {
+        load.sticks = 0.;
+        load.climb = 0.1;
+    }
+    load
+}
+
+/// Ground truth selects the observation window only. Show the IMU as
+/// sampled in the rig, before integer rounding, and commands before cut.
+fn contact(args: &[String]) {
+    let drone = TOUS
+        .into_iter()
+        .find(|p| p.nom.starts_with(&args[0]))
+        .expect("expected drone name");
+    let int = match args[2].as_str() {
+        "int" => true,
+        "float" => false,
+        _ => panic!("expected int or float"),
+    };
+    let load = audit_load(args);
+    let mut samples = Vec::new();
+    let mut tipped = false;
+    let f = fly(drone, args[1].parse().unwrap(), int, &load, |s, o| {
+        if !tipped && !s.body.touching {
+            samples.clear();
+            return;
+        }
+        tipped |= s.body.tilt_deg() > 60.;
+        samples.push((
+            s.t,
+            s.reading.gyro,
+            s.reading.accel,
+            s.throttle,
+            o.angles,
+            o.motors,
+        ));
+    });
+    println!("ms,gx,gy,gz,ax,ay,az,throttle,roll,pitch,m0,m1,m2,m3");
+    let Some(start) = f.contact else { return };
+    let end = f.stop.map(|s| s.t).or(f.guard).unwrap_or(f64::INFINITY);
+    for (t, [p, q, r], [x, y, z], h, angles, [a, b, c, d]) in samples {
+        if t >= start && t < end {
+            let [u, v, _] = angles.expect("armed attitude");
+            println!("{:.1},{p:.4},{q:.4},{r:.4},{x:.4},{y:.4},{z:.4},{h:.4},{u:.4},{v:.4},{a:.5},{b:.5},{c:.5},{d:.5}", (t-start)*1000.);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -289,6 +340,9 @@ fn main() {
         Some("stops") if args.len() > 2 => stops(&args[1..]),
         Some("faults") if args.len() > 2 => faults(&args[1..]),
         Some("backs") if args.len() > 2 => backs(&args[1..]),
+        Some("contact") if args.len() == 4 || (args.len() == 5 && args[4] == "gentle") => {
+            contact(&args[1..])
+        }
         Some("trace") if args.len() > 3 => trace(&args[1..]),
         _ => eprintln!("usage: see the top of src/bin/takeoff.rs"),
     }
@@ -302,11 +356,7 @@ fn audit(args: &[String]) {
         .into_iter()
         .find(|p| p.nom.starts_with(&args[2]))
         .unwrap();
-    let mut load = Change::NONE;
-    if args.get(3).is_some_and(|a| a == "gentle") {
-        load.sticks = 0.;
-        load.climb = 0.1;
-    }
+    let load = audit_load(args);
     println!("seed,int,reason,stop,ground,legacy,wrong,contact,over,first,peak,last,ms,tilt,recovered,end,guard,confirmed,contact_peak,at_horizon_ms");
     for int in [false, true] {
         let all = batch(first, n, |seed| fly(drone, seed, int, &load, |_, _| {}));

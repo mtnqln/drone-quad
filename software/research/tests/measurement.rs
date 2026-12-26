@@ -254,3 +254,39 @@ fn hooks_agree_with_the_linked_kernels_on_a_throw() {
         assert!(saw_cut);
     }
 }
+
+/// The 433 ms delay in the second study starts well after the first
+/// contact. Keep separate clocks for contact, tipping and the cut.
+#[test]
+fn rolling_contact_has_three_distinct_times() {
+    let f = fly(TOUS[0], 1_106_573, true, &Change::NONE, |_, _| {});
+    let stop = f.stop.unwrap();
+    assert!(stop.touching);
+    assert_eq!(stop.reason, "WildTakeoff");
+    assert_eq!(f.powered_ticks, 72);
+    assert_eq!(f.at_horizon_ms, 36.);
+    assert_eq!(f.first_command, 1.);
+    assert!((f.contact.unwrap() - 12.8675).abs() < 1e-8);
+    assert!((f.wreck.unwrap() - 12.966).abs() < 1e-8);
+    assert!((stop.t - 13.002).abs() < 1e-8);
+}
+
+#[test]
+fn study_angles_are_in_radians_in_both_kernels() {
+    for int in [false, true] {
+        let mut brain = Brain::new(TOUS[0], int);
+        shadow::ignore_stops(true);
+        let mut angle = 0.;
+        for k in 0..400 {
+            let r = Reading {
+                gyro: [if k < 200 { 0. } else { 4. }, 0., (k % 2) as f64 * 0.002],
+                accel: [0., 0., 9.8],
+                messages: [None; 4],
+                volts: 12.,
+            };
+            let o = brain.step(k, &r, [0.; 3], if k < 100 { 0.02 } else { 0.4 });
+            angle = o.angles.unwrap()[0];
+        }
+        assert!((0.35..0.45).contains(&angle), "{int}: {angle}");
+    }
+}

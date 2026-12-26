@@ -1,0 +1,37 @@
+drone,kernel,fault,miss_old,miss_new,ended_old,ended_new,p99_old_ms,p99_new_ms,worst_old_ms,worst_new_ms
+grand-drone,float,yaw reversed,0,0,32,32,2884.5,2884.5,3474.5,3474.5
+grand-drone,int,yaw reversed,1,1,24,24,2802,2802,9999,9999
+grand-drone,float,yaw gyro inverted,0,0,37,37,2964.5,2964.5,3347,3347
+grand-drone,int,yaw gyro inverted,3,3,26,25,2912,2912,9999,9999
+grand-drone,float,roll or pitch gyro inverted,0,0,0,0,1364.5,1364.5,1664.5,1664.5
+grand-drone,int,roll or pitch gyro inverted,0,0,1,1,1664.5,1664.5,2402,2352
+grand-drone,float,two motors swapped,20,20,20,20,2554.5,2554.5,9999,9999
+grand-drone,int,two motors swapped,17,17,17,17,2339.5,2339.5,9999,9999
+grand-drone,float,wrong propeller,538,538,488,488,9999,9999,9999,9999
+grand-drone,int,wrong propeller,614,614,456,456,9999,9999,9999,9999
+grand-drone,float,reversed motor,232,232,0,0,9999,9999,9999,9999
+grand-drone,int,reversed motor,403,403,0,0,9999,9999,9999,9999
+grand-drone,float,missing propeller,321,321,27,27,9999,9999,9999,9999
+grand-drone,int,missing propeller,446,446,9,9,9999,9999,9999,9999
+grand-drone,float,snagged arm,430,430,350,350,9999,9999,9999,9999
+grand-drone,int,snagged arm,557,557,343,343,9999,9999,9999,9999
+grand-drone,float,board turned,0,0,39,39,2607,2449.5,2982,2867
+grand-drone,int,board turned,0,0,32,32,2542,2387,2957,2832
+petit-drone,float,yaw reversed,0,0,0,0,1692,1692,2107,2107
+petit-drone,int,yaw reversed,0,0,0,0,1792,1792,2159.5,2159.5
+petit-drone,float,yaw gyro inverted,0,0,0,0,1764.5,1764.5,2164.5,2164.5
+petit-drone,int,yaw gyro inverted,0,0,0,0,1854.5,1854.5,2329.5,2329.5
+petit-drone,float,roll or pitch gyro inverted,0,0,0,0,767,327,1784.5,494.5
+petit-drone,int,roll or pitch gyro inverted,0,0,0,0,809.5,254.5,2414.5,482
+petit-drone,float,two motors swapped,0,0,0,0,2229.5,2229.5,2617,2617
+petit-drone,int,two motors swapped,0,0,0,0,1992,1992,2239.5,2239.5
+petit-drone,float,wrong propeller,613,613,564,564,9999,9999,9999,9999
+petit-drone,int,wrong propeller,642,642,457,457,9999,9999,9999,9999
+petit-drone,float,reversed motor,466,466,0,0,9999,9999,9999,9999
+petit-drone,int,reversed motor,396,396,0,0,9999,9999,9999,9999
+petit-drone,float,missing propeller,539,539,12,12,9999,9999,9999,9999
+petit-drone,int,missing propeller,540,540,8,8,9999,9999,9999,9999
+petit-drone,float,snagged arm,598,598,409,409,9999,9999,9999,9999
+petit-drone,int,snagged arm,663,663,335,335,9999,9999,9999,9999
+petit-drone,float,board turned,0,0,0,0,834.5,832,1364.5,1017
+petit-drone,int,board turned,4,0,0,0,1342,1262,9999,1552
