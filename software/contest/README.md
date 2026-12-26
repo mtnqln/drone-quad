@@ -1,4 +1,23 @@
-# Flight Controller Contest — Final Report (Round 3)
+# Which flight gains are the best?
+
+## Two stages of gains (issue 278)
+
+Today's gains stay for the takeoff. Better gains come only after the takeoff check found a healthy flight ([`stage.rs`](../vol/src/stage.rs)). They leave again after a landing, a hard knock, a stop or a radio loss.
+
+**The rule, written before the final flights** (seeds `0xB200_0000`, used once: `cargo run --release -p contest --example staged final`). Today's score is 1, lower is better. "Warm" flights fly calmly for 3 s first. Each drone passes or fails alone, and one failure is enough to keep today's gains:
+
+1. At 2 and 8 kHz, warm: at least 5 % better than today, over the whole 95 % interval. From the first tick: not worse than today, over the whole interval.
+2. Warm: at least as good as the classic controller of issue 259, over the whole 95 % interval. A classic controller tuned again without safety limits is shown too. It is better, but fails the present tests.
+3. No more crashes in any group, and motors not busier.
+4. Six attacks: angle error at most 15 % larger, no more crashes.
+5. Thrust and motor delay from 0.5 to 2, loop up to 4 ms later: not worse than today, no more crashes.
+6. Knocks, motor limits, strong gusts, stability margins: inside the limits of the present tests, also with the 64 mixes of all gains 10 % off.
+7. Lost propeller, radio loss and random knocks: not worse than today.
+8. All present tests pass, unchanged.
+
+Gains to judge (`angle_kp / kp / ki / kd`, yaw `kp / ki`): `grand-drone` `4.1 / 0.136 / 0.22 / 0.002`, yaw `0.33 / 0.33`; `petit-drone` `4.2 / 0.14 / 0.2 / 0.0012`, yaw `0.27 / 0.2`.
+
+## Round 3, issue 259
 
 **Verdict: KEEP `Gains::DEFAULT` active.** The kernel now accepts validated per-drone `controle::Gains` (`Vol::set_gains`/`with_gains`, `Gains::DEFAULT` bit-identical over 84 MB `bits` output, `+2.05` M4F cycles/tick). Round 3 gains passed all 6 contest rules (`-29.3%` to `-32.7%` vs `Present`, beat `Classic` over the whole 95 % CI, `-24.1%` to `-31.4%` motor activity, 12/12 attacks, 29/29 normal takeoff, `night_review > 0.15`), **but broke 4 existing `simu` tests** (plus `drivers/tests/flight.rs` wiring). No existing test was edited.
 
@@ -8,7 +27,7 @@
 - **New gains are about 30 % better than today and beat the classic controller on both drones**, with a quarter less motor activity. **Not active:** they fail four present safety tests. One is serious: a wrong propeller is balanced in the air instead of stopped at takeoff.
 - **The fast descents do not crash because of the control.** The simulated pilot brakes too late with a tired battery: a perfect controller hits the ground just as often.
 
-## 1. Why `grand-drone` Fast Descents (`20 → 8 m`) Crash
+### 1. Why `grand-drone` Fast Descents (`20 → 8 m`) Crash
 
 On retired #254 seeds (`0x8000_0000`, `n=40` @ 2 kHz; `0x9000_0000`, `n=10` @ 8 kHz; `examples/diagnose_descent.rs`):
 - **Not a control failure:** all 100 closed-loop crashes are level ground impacts (`max_tilt <= 4.9°`, `0` cuts/stops).
@@ -17,7 +36,7 @@ On retired #254 seeds (`0x8000_0000`, `n=40` @ 2 kHz; `0x9000_0000`, `n=10` @ 8 
 - **Why #254 `PresentTuned` lost `6/10` vs `5/10` @ 8 kHz (`idx=6`):** `slow_brake` (`tau_down = 2·tau_up`) rectifies motor chatter into phantom lift (`Present`: `|du|=0.0079`, `+0.363 N`; `PresentTuned`: `|du|=0.0032`, `+0.172 N`). Without `slow_brake` or IMU noise, all controllers crash identically.
 - **Added `descent_real` beside unchanged `descent`:** `30 → 20 m`, `Pilote` cap `0.75`, `charge ∈ [0.75, 1.00]`, `curve ∈ [0.00, 0.20]`, `mass ×[0.85, 1.08]`, `thrust ×[0.92, 1.25]` → `0/200` `Oracle-075` fails, `200/200` reach `vz < -2.0 m/s`, `min_z = 8.09 m`.
 
-## 2. Round 3 Once-Used Contest Results (`0xB100_0000`..`0xE100_0000`)
+### 2. Round 3 Once-Used Contest Results (`0xB100_0000`..`0xE100_0000`)
 
 Wider box (`angle_kp [1.5,16]`, `kp [0.04,0.55]`, `ki [0.005,0.45]`, `kd [0.0001,0.008]`, `yaw_kp [0.1,1.0]`, `yaw_ki [0.005,0.35]`), `48+48` evals (`16×4` `TRAIN_REAL`), attack- & safety-gated on `choose` (`24×8` @ 2k, `12×8` @ 8k, `16×6` attacks). Physics-scaled formula (`1/G_rp`, `1/G_yaw`) lost on `choose` (`grand=0.8364`, `petit=1.0564`). Round 2 (`0xB000_0000`..`0xE000_0000`) was retired after `petit` missed `atk_thrust_2x` (`+21.5% > +15%`).
 
@@ -41,7 +60,7 @@ Wider box (`angle_kp [1.5,16]`, `kp [0.04,0.55]`, `ki [0.005,0.45]`, `kd [0.0001
   4. `gust_flights::gusts_never_crash_a_drone_with_a_good_gyro`: hit bound (`tilt=0.343, err=0.069, sat=0.160 s, lost=0`).
   5. `drivers/tests/flight.rs`: `drivers::Flight` still constructs `Vol::initialiser` (`Gains::DEFAULT`), mismatching `Noyau::new`.
 
-## 3. Integer Kernel (`software/fixed` Untouched) & Sensitivity
+### 3. Integer Kernel (`software/fixed` Untouched) & Sensitivity
 
 Exact split `i32` formulas (`mul_div_i32(x, n, d) = (x / d) * n + (x % d) * n / d`; `0` overflows, `0` mismatches vs `i64` across extremes + 3M random tuples; `examples/fixed_proof.rs`):
 - `grand`: `angle_kp=69/20, kp=4/25, ki=7/25, kd_us=1900 (max_diff=171_053), yaw_kp=18/25, yaw_ki=7/20`. Contest 2k: `S=0.6953` vs `0.6944` `f32` (`lockstep <= 6/2000` counts).
@@ -56,7 +75,7 @@ Sensitivity where Round 3 gains stay `< 1.000` with `<= Present` crashes (`SENS_
 | `petit` 2 kHz | `{0.50–2.00, 3.00}` (`2.5/4.0`: `S=1.05/1.12`) | `[7.5, 100.0]` (`0/0`) | `[0.25, 4.00]` (`0/0`) | **`[0.0, 5.0]`** (`7.5`: `S=2.26`) |
 | `petit` 8 kHz | `{0.50–2.00, 3.00, 4.00}` (`2.5`: `S=1.04`) | `[7.5, 100.0]` (`0/0`) | `[0.25, 4.00]` (`0/0`) | **`[0.0, 5.0]`** (`7.5`: `S=2.50`) |
 
-## 4. Cycles, Reproduce & Limits
+### 4. Cycles, Reproduce & Limits
 
 - **Cortex-M4F 8 kHz (`tick.py`, budget `21,000`):** between `1951 → 1953` (`+2`), full `4223 → 4226` (`+3`), mean `2064.6 → 2066.65` (`+2.05`), worst on time `5300 → 5303`, 20 missed `7566 → 7569`. (No float controller fits 72 MHz Cortex-M3 @ 2 kHz.)
 - **Reproduce:** `cargo run --offline --release -p contest --example {diagnose_descent,diagnose_safety,search_gains,fixed_proof,sensitivity}` · `python3 -B software/contest/probes/cycles.py`

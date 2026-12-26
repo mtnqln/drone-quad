@@ -164,6 +164,8 @@ pub struct FlightSpec {
     pub knock: Option<KnockSpec>,
     pub late: Option<LateReadSpec>,
     pub battery_limits: Option<BatteryLimits>,
+    /// A calm flight comes first, so the second stage of gains is active (issue 278).
+    pub warm: bool,
 }
 
 fn drone_id(drone: &ParamsDrone) -> u64 {
@@ -422,6 +424,7 @@ impl FlightSpec {
             knock,
             late,
             battery_limits,
+            warm: false,
         }
     }
 
@@ -509,6 +512,7 @@ impl FlightSpec {
             knock: None,
             late,
             battery_limits: None,
+            warm: false,
         }
     }
 
