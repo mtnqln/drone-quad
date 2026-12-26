@@ -52,11 +52,16 @@ fn hook(text: &str, name: &str) -> String {
         return text.replace(head, &format!("{head}{more}"));
     }
     let mut text = text.to_string();
-    for r in ["WildTakeoff", "Blocked", "UpsideDown", "Crash"] {
-        text = text.replace(
-            &format!("return Some({r});"),
-            &format!("return {}.then_some({r});", ask(r)),
-        );
+    // Fail the study build if a cut site changes without a review of its hook.
+    for (r, count) in [
+        ("WildTakeoff", 4),
+        ("Blocked", 2),
+        ("UpsideDown", 1),
+        ("Crash", 4),
+    ] {
+        let cut = format!("return Some({r});");
+        assert_eq!(text.matches(&cut).count(), count, "{r}");
+        text = text.replace(&cut, &format!("return {}.then_some({r});", ask(r)));
     }
     let end = ".then_some(Blocked)\n    }";
     assert_eq!(text.matches(end).count(), 1);
