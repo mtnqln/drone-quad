@@ -11,7 +11,16 @@ import math
 import yaml
 
 RACINE_PROJET = Path(__file__).resolve().parent.parent
-DRONES = ("grand-drone", "petit-drone")
+
+
+def find_drones(racine: Path) -> tuple[str, ...]:
+    """Drone names from partage/interfaces: grand-drone (the root YAML files) first,
+    then each subfolder name in sorted order."""
+    interfaces = racine / "partage" / "interfaces"
+    return ("grand-drone", *(d.name for d in sorted(interfaces.iterdir()) if d.is_dir()))
+
+
+DRONES = find_drones(RACINE_PROJET)
 GRAVITE_M_S2 = 9.81
 
 _ORDRE_CONFIANCE = ("a_definir", "hypothese", "calcule", "exigence", "mesure")
@@ -302,7 +311,8 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
 
 
 if __name__ == "__main__":
-    # Arguments numériques du banc Rust. Le grand conserve sa bande historique.
+    # Numeric arguments of the Rust bench. The first drone (root interface files)
+    # keeps the historical default band; every other drone passes its own band.
     specs = charger_specs(drone_cli())
-    bande = specs.rotation_stationnaire_hz if specs.drone == "petit-drone" else ()
+    bande = () if specs.drone == DRONES[0] else specs.rotation_stationnaire_hz
     print(specs.essai_rpm_hz, *bande)
