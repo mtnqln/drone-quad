@@ -700,6 +700,8 @@ struct Worker {
     revision: u64,
     phase: Phase,
     unsupported: bool,
+    /// This board never has an editor: do not ask it again.
+    no_editor: bool,
 }
 
 impl Worker {
@@ -723,6 +725,7 @@ impl Worker {
             revision: 0,
             phase: Phase::Ready,
             unsupported,
+            no_editor: unsupported,
         }
     }
 
@@ -1166,6 +1169,10 @@ impl Worker {
     }
 
     fn handle(&mut self, action: Action) -> Snapshot {
+        // A new read asks the board again: another firmware may answer now.
+        if matches!(action, Action::Read) && !self.no_editor {
+            self.unsupported = false;
+        }
         if self.unsupported {
             return self.unsupported_snapshot(Some(
                 "This board has no settings editor yet. No fields are shown because there is nothing to edit."

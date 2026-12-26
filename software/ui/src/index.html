@@ -701,6 +701,7 @@ body[data-alarm="true"] .action {
   font-size: 0.94rem;
 }
 .expert-field input[type="number"] { max-width: 100%; }
+.is-settings-busy .btn:not(#settings-theme-btn) { opacity: 0.45; cursor: wait; }
 .settings-busy-text { margin: 0; color: var(--muted); font-size: 0.88rem; }
 
 .word.long { font-size: clamp(1.5rem, 4vw, 2.4rem); max-width: 24ch; line-height: 1.15; }
@@ -1270,7 +1271,7 @@ body[data-alarm="true"] .word.long { font-size: clamp(1.9rem, 8vmin, 4.2rem); }
     setVal("ex-acc", accOk ? a.map((x) => x.toFixed(2)).join(", ") + " m/s\u00b2" : "", !accOk);
     num("battery-short", v.battery_v, 2, " V");
     num("ex-alt", v.altitude_m, 2, " m");
-    num("ex-clock", v.time_us / 1e6, 2, " s");
+    num("ex-clock", isNum(v.time_us) ? v.time_us / 1e6 : null, 2, " s");
     const span = rateWindow[rateWindow.length - 1] - rateWindow[0];
     const hz = span > 0 ? ((rateWindow.length - 1) * 1000) / span : 0;
     setVal("ex-rate", "#" + v.seq + " (" + hz.toFixed(1) + " Hz)", !isNum(v.seq));
