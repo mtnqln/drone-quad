@@ -314,7 +314,7 @@ Replaces the P3 results below and above. Simulation only: nothing here was measu
 - **Two opposite motors lost:** hopeless with this code. The four choices are the same within a few J from 8 m (43 to 45 J grand, 16 to 19 J petit).
 - **Detector:** right motor in every detection of one lost propeller; half in 85 ms, 95 % in 118 to 138 ms (grand) and 222 to 352 ms (petit). In 3 to 9 % of the flights nothing is detected, often because the kernel cut first.
 - **Healthy flights, 16 s each, knocks to 14 rad/s, gusts, 2 to 90 % battery, one motor down to 65 %, wake, landing, second takeoff** (seeds 930000 to 939999): 0 false alarms in 10,000 on each drone, so under 3 in 10,000 flights (95 %), or under 1 in 13 h of such flying. The detector of the first study gives 987 and 981 in 1,000.
-- **The present kernel also stops healthy motors** in these hard flights: 18 % (grand) and 6 % (petit), mostly `WildTakeoff` and `UpsideDown` in the air. It also cuts 3 % (grand) and 7 % (petit) of the flights just after the loss, mostly by `WildTakeoff`. Explained and corrected in issue 282, below; gusts and vibration were not the cause.
+- **The present kernel also stops healthy motors** in these hard flights: 18 % (grand) and 6 % (petit), mostly `WildTakeoff` and `UpsideDown` in the air. It also cuts 3 % (grand) and 7 % (petit) of the flights just after the loss, mostly by `WildTakeoff`. Explained in issue 282, below, and not corrected yet; gusts and vibration were not the cause.
 - **Cost, Cortex-M4F, longest path counted by `probe/lostprop_m4f.py`, not measured on a chip:** reading the messages 260 cycles at each loop, detector 1,829 at 500 Hz, descent 1,218 at each loop in place of the kernel. One loop at 8 kHz and 168 MHz has 21,000. No motor speeds on Crossfire: no detector there.
 
 **First final, failed** (seeds 900000 to 900299): same means within 1.5 J, but one `petit-drone` from 15 m climbed 130 m. The loss was seen after 1 s and the thrust learned meanwhile was wrong. Corrected, kept as a test, then 0 of 20,000 other flights above 10 m.
@@ -324,6 +324,8 @@ Replaces the P3 results below and above. Simulation only: nothing here was measu
 **Reproduce:** `lostprop replay | look | tune | ablate | quiet | sweep | high | final`, built with `cargo build --release -p research`. `python3 -B software/research/probe/lostprop_m4f.py software/build/lostprop-m4f`.
 
 ### Wrong Stops in Hard Healthy Flights (issue 282)
+
+**Result: the cause is found, the kernels are unchanged.** The tried change removes 96 to 99 % of the wrong stops, but it failed one point of its rule.
 
 Simulation only. Command: `cargo run --release -p research --features shadow --bin takeoff`. The feature copies both flight kernels at build time; the copies can note a stop and fly on. The flights are those of `lostprop quiet`.
 
@@ -343,7 +345,7 @@ Simulation only. Command: `cargo run --release -p research --features shadow --b
 
 **Needed for a wrong stop:** a knock. Half the size: 1.5 % (grand) and 1 % (petit) of the flights. None: 0 to 0.2 %. The sticks, the battery, the gusts and the vibration are not needed. `WildTakeoff` also needs a weak motor: with none under 90 % it falls by about two thirds. The campaigns of the simulator have knocks of this size (4 m/s and 22 rad/s) but no weak motor with a knock. So they never showed it. The 12,000 correct starts of issue 267 have a weak motor and gusts but no knock: 0 stops in the air.
 
-**The change, the same in both kernels.**
+**The change that was tried, the same in both kernels. It is not in the kernels.**
 
 - The yaw limit follows the highest rate seen, from 0.10 up to 0.35 rad/s, and each new highest rate starts the 1.5 s again: a reversed drive always grows, a weak motor does not.
 - This starts only after a lift, a change of 3 m/s² in the filtered vertical acceleration. Without it, a drone held on the ground by a missing propeller and turning slowly ended its check too early: 108 of 1,000 starts instead of 6 (petit).
@@ -362,6 +364,23 @@ Simulation only. Command: `cargo run --release -p research --features shadow --b
 5. the 5,000 wiring starts and the full matrix of issue 267 stay in their deadlines, and the worst loop of the Crossfire stays under 25,200 cycles.
 
 If a point fails, it is written here as a failure.
+
+**Final flights, old kernel to new kernel, run once.**
+
+| Drone | Kernel | Wrong stops in 10,000 hard flights | Right stops | Wrong stops in 2,000 gentle flights | On its back, motors on, 99 % | Worst |
+|---|---|---:|---:|---:|---:|---:|
+| grand | f32 | 1,419 to 53 | 45 to 11 | 204 to 6 | 182 to 182 ms | 222 to 227 ms |
+| grand | integer | 1,678 to 69 | 63 to 12 | 280 to 14 | **152 to 177 ms** | 209 to 209 ms |
+| petit | f32 | 610 to 10 | 1 to 0 | 35 to 3 | never on its back | |
+| petit | integer | 577 to 6 | 2 to 0 | 33 to 0 | never on its back | |
+
+1. Wrong stops: passed, 0.06 to 0.69 % of the hard flights. More `grand-drone` flights end turned over on the ground without a stop: 150 to 174 (f32), 143 to 172 (integer).
+2. Wiring: passed. The nine faults give the same lines, old and new. Both miss many takeoffs with a wrong or missing propeller, a reversed motor or a snagged arm: a drone with little throttle stays on the ground with its motors on.
+3. **On its back: failed**, 25 ms longer for the integer kernel of the `grand-drone`, 20 allowed. The 99 % is the fourth longest of 276 times. It is still a real delay: on 3,000 tuning throws the limit of 15 m/s² alone gives 155 to 167 ms, and the yaw rule alone 155 to 155 ms.
+4. Lost propeller: passed, at most 0.4 % more energy. After a short ESC reset, at most 4.9 % (0.2 J, petit).
+5. Wiring starts and full matrix: passed, same lines. Worst Crossfire loop: 25,143 to 25,138 cycles.
+
+**Next, for a human to decide:** the yaw rule without the limit of 15 m/s² would leave the `UpsideDown` stops, 38 to 65 % of the wrong ones. It was not flown on new seeds. It needs its own rule and seeds. The code of the tried change is in the commit "Takeoff check: a steady slow turn and a short push are not faults". Two ignored tests, `healthy_knocks` and `healthy_stops`, show the defect.
 
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
