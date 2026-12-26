@@ -89,6 +89,7 @@ The watchdog resets the board 5.6 to 11.2 ms after the last feed. It is fed only
 | Panic, HardFault, unknown interrupt | pins low first, in a few µs. A running pulse is cut. Then the reason goes to the PC | watchdog | not tested |
 | Crystal stops | clock monitor, then as a panic. The running pulse can grow, see below | watchdog | not tested |
 | Motor timer blocked | no new pulse | watchdog | 0 |
+| Gyro over 32 rad/s | reads as 32 in flight, stops after 50 ms | stays stopped until the switch is off | 50 ms |
 | Gyro frozen | 50 ms | stays stopped until the switch is off | 49.8 ms |
 | Radio lost | descent after 0.5 s, then cut | | on the ground at 3.5 s, from 2 m |
 
@@ -116,8 +117,10 @@ So a stop pulse of 125 µs can become 137 µs plus `t_monitor`: 10 % of throttle
 7. `PB2`: on a Rev6 it may drive the inverter of the radio line. The program does not touch it. *Not verified.*
 8. The start needs an acceleration within 3 % of 1 g while still. A sensor with a larger offset never starts: measure it.
 
-**Not done:** battery voltage (pin unknown, the kernel gets `None`), log, settings. Descent thrust and drag are the defaults of
-the kernel, not values of this drone.
+**Not done:** battery voltage (pin unknown, the kernel gets `None`), log, settings. The descent throttle is 0.12. It must stay below the hover throttle:
+in simulation it lands with 250 to 900 g of thrust per motor at 560 g, and climbs away with 1200 g. Measure the thrust. The drag is the default of the kernel.
+
+[`tests/hunt.rs`](tests/hunt.rs) flies random drones against the f32 kernel. Its header has the results and the command of the long campaign.
 
 ## Choices
 
