@@ -1,9 +1,11 @@
 //! The part of a 32-bit little-endian ELF that the interpreter needs.
+#[derive(Clone)]
 pub struct Segment {
     pub base: u32,
     pub data: Vec<u8>,
     pub writable: bool,
 }
+#[derive(Clone)]
 pub struct Function {
     pub name: String,
     pub start: u32,
@@ -34,6 +36,21 @@ pub fn parse(b: &[u8]) -> Result<Elf, String> {
         return Err("not a linked 32-bit Arm ELF program".into());
     }
     read(b).ok_or_else(|| "damaged ELF file".into())
+}
+
+/// What a tool writes in the flash: each load address with its bytes. The data of the program are
+/// here at their place in the flash, not in the RAM.
+pub fn flash(b: &[u8]) -> Option<Vec<(u32, Vec<u8>)>> {
+    let (table, size, count) = (u32_at(b, 28)?, u16_at(b, 42)?, u16_at(b, 44)?);
+    let parts = (0..count).map(|i| table + i * size).map(|p| {
+        let data = slice(b, u32_at(b, p + 4)?, u32_at(b, p + 16)?)?;
+        Some((u32_at(b, p)?, u32_at(b, p + 12)? as u32, data.to_vec()))
+    });
+    let parts: Option<Vec<_>> = parts.collect();
+    let load = parts?
+        .into_iter()
+        .filter(|(kind, _, data)| *kind == 1 && !data.is_empty());
+    Some(load.map(|(_, at, data)| (at, data)).collect())
 }
 
 fn read(b: &[u8]) -> Option<Elf> {

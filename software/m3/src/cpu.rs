@@ -2,6 +2,7 @@
 //! Every encoding that is not listed here is an error.
 use crate::clock::{between, exactly, Bounds, Op};
 use crate::elf::Segment;
+use crate::system::{System, HARD_FAULT};
 
 const SP: usize = 13;
 const LR: usize = 14;
@@ -13,9 +14,29 @@ pub const RAM: u32 = 0x2000_0000;
 pub type Kind = (&'static str, u32);
 type Step<T> = Result<T, String>;
 
-pub struct Cpu {
+/// What is outside the memories: the peripherals of a board.
+pub trait Bus {
+    fn read(&mut self, at: u32, size: u32) -> Step<u32>;
+    fn write(&mut self, at: u32, size: u32, x: u32) -> Step<()>;
+}
+/// Only memory.
+pub struct NoBus;
+impl Bus for NoBus {
+    fn read(&mut self, at: u32, _: u32) -> Step<u32> {
+        Err(format!("no memory at {at:#010x}"))
+    }
+    fn write(&mut self, at: u32, _: u32, _: u32) -> Step<()> {
+        Err(format!("no memory at {at:#010x}"))
+    }
+}
+
+#[derive(Clone)]
+pub struct Cpu<B = NoBus> {
     pub r: [u32; 16],
     pub memory: Vec<Segment>,
+    pub bus: B,
+    /// Without it, exceptions, sleep and masks are refused.
+    pub system: Option<System>,
     n: bool,
     z: bool,
     c: bool,
@@ -81,9 +102,17 @@ fn plain(cost: Bounds) -> Op {
 
 impl Cpu {
     pub fn new(memory: Vec<Segment>) -> Self {
+        Self::with(memory, NoBus, None)
+    }
+}
+
+impl<B: Bus> Cpu<B> {
+    pub fn with(memory: Vec<Segment>, bus: B, system: Option<System>) -> Self {
         Self {
             r: [0; 16],
             memory,
+            bus,
+            system,
             n: false,
             z: false,
             c: false,
@@ -96,19 +125,19 @@ impl Cpu {
     pub fn leave_block(&mut self) {
         self.it = 0;
     }
-    pub fn bytes(&mut self, at: u32, size: u32, write: bool) -> Step<&mut [u8]> {
-        for s in &mut self.memory {
+    fn inside(&mut self, at: u32, size: u32) -> Option<(bool, &mut [u8])> {
+        self.memory.iter_mut().find_map(|s| {
             let start = at.wrapping_sub(s.base) as usize;
-            if let Some(end) = start.checked_add(size as usize) {
-                if end <= s.data.len() {
-                    if write && !s.writable {
-                        return Err(format!("write to read-only memory at {at:#010x}"));
-                    }
-                    return Ok(&mut s.data[start..end]);
-                }
-            }
+            let part = s.data.get_mut(start..start.checked_add(size as usize)?)?;
+            Some((s.writable, part))
+        })
+    }
+    pub fn bytes(&mut self, at: u32, size: u32, write: bool) -> Step<&mut [u8]> {
+        match self.inside(at, size) {
+            Some((false, _)) if write => Err(format!("write to read-only memory at {at:#010x}")),
+            Some((_, part)) => Ok(part),
+            None => Err(format!("no memory at {at:#010x}")),
         }
-        Err(format!("no memory at {at:#010x}"))
     }
     /// What the program cannot write is in flash, the rest is in RAM, at any address.
     fn in_flash(&self, at: u32) -> bool {
@@ -116,13 +145,26 @@ impl Cpu {
         self.memory.iter().find(inside).is_some_and(|s| !s.writable)
     }
     fn load(&mut self, at: u32, size: u32) -> Step<u32> {
-        let b = self.bytes(at, size, false)?;
-        Ok(b.iter().rev().fold(0, |x, &b| x << 8 | u32::from(b)))
+        if let Some((_, b)) = self.inside(at, size) {
+            return Ok(b.iter().rev().fold(0, |x, &b| x << 8 | u32::from(b)));
+        }
+        match &mut self.system {
+            Some(system) if System::owns(at) => system.read(at, size),
+            _ => self.bus.read(at, size),
+        }
     }
     fn store(&mut self, at: u32, size: u32, x: u32) -> Step<()> {
-        let b = self.bytes(at, size, true)?;
-        b.copy_from_slice(&x.to_le_bytes()[..size as usize]);
-        Ok(())
+        match self.inside(at, size) {
+            Some((true, b)) => {
+                b.copy_from_slice(&x.to_le_bytes()[..size as usize]);
+                Ok(())
+            }
+            Some(_) => Err(format!("write to read-only memory at {at:#010x}")),
+            None => match &mut self.system {
+                Some(system) if System::owns(at) => system.write(at, size, x),
+                _ => self.bus.write(at, size, x),
+            },
+        }
     }
     fn word(&mut self, at: u32) -> Step<u32> {
         if !at.is_multiple_of(4) {
@@ -156,6 +198,7 @@ impl Cpu {
     }
     /// Branch to an address that carries the Thumb bit.
     fn branch(&mut self, to: u32) -> Step<u32> {
+        // 0xffffffff would be a call without a return: LR after a reset (PM0056 2.1.3).
         if to & 1 == 0 {
             return Err(format!("branch to Arm code at {to:#010x}"));
         }
@@ -170,6 +213,117 @@ impl Cpu {
             jump: yes.then(|| (self.jump(to), 1)),
             refused: !yes,
             ..plain(exactly(1))
+        }
+    }
+
+    fn status(&self) -> u32 {
+        let flags = [self.n, self.z, self.c, self.v];
+        let flags = flags.iter().fold(0, |x, &f| x << 1 | u32::from(f)) << 28;
+        let ipsr = self.system.as_ref().map_or(0, |s| s.ipsr);
+        // DDI 0403E B1.4.2: the state of IT is in two parts, and T is always set.
+        flags | (self.it & 3) << 25 | 1 << 24 | (self.it >> 2) << 10 | ipsr
+    }
+
+    /// Between two instructions: end or start of an exception (PM0056 2.3.7). Gives its cycles and
+    /// the address of its handler, or of the program that goes on.
+    /// Late arrivals during the entry are not modelled: they come as a preemption just after it.
+    pub fn exceptions(&mut self) -> Step<Option<(Bounds, u32)>> {
+        let Some(system) = &mut self.system else {
+            return Ok(None);
+        };
+        let returns = self.r[PC] >= 0xffff_fff0;
+        if returns {
+            if system.ipsr == 0 || !matches!(self.r[PC] | 1, 0xffff_fff1 | 0xffff_fff9) {
+                return Err(format!("wrong exception return {:#010x}", self.r[PC]));
+            }
+            system.leave();
+        }
+        let Some(n) = system.next() else {
+            if !returns {
+                return Ok(None);
+            }
+            let sp = self.r[SP];
+            let mut frame = [0; 8];
+            for (i, x) in frame.iter_mut().enumerate() {
+                *x = self.word(sp + 4 * i as u32)?;
+            }
+            let [r0, r1, r2, r3, r12, lr, pc, psr] = frame;
+            let main = self.r[PC] | 1 == 0xffff_fff9;
+            self.r[..4].copy_from_slice(&[r0, r1, r2, r3]);
+            (self.r[12], self.r[LR], self.r[PC]) = (r12, lr, pc);
+            self.r[SP] = sp + if psr >> 9 & 1 != 0 { 36 } else { 32 };
+            [self.n, self.z, self.c, self.v] = [31, 30, 29, 28].map(|i| psr >> i & 1 != 0);
+            self.it = psr >> 25 & 3 | (psr >> 10 & 63) << 2;
+            let system = self.system.as_mut().ok_or("no system")?;
+            system.ipsr = psr & 511;
+            if main != (system.ipsr == 0) {
+                return Err("exception return to the wrong mode".into());
+            }
+            // DDI 0337E 5.7: the pop and the fetch overlap. As long as an entry, an estimate.
+            return Ok(Some((between(10, 16), pc)));
+        };
+        let vector = system.vtor + 4 * n;
+        let nested = system.ipsr != 0;
+        let psr = self.status();
+        let cost = if returns {
+            // DDI 0337E 5.6. The high bound adds the wait states of the vector.
+            self.r[LR] = self.r[PC] | 1;
+            between(6, 12)
+        } else {
+            let r = self.r;
+            // CCR.STKALIGN is 0 on this core (PM0056 4.4.7): no padding.
+            let sp = r[SP].wrapping_sub(32);
+            for (i, x) in [r[0], r[1], r[2], r[3], r[12], r[LR], r[PC], psr]
+                .into_iter()
+                .enumerate()
+            {
+                self.set_word(sp + 4 * i as u32, x)?;
+            }
+            self.r[SP] = sp;
+            self.r[LR] = if nested { 0xffff_fff1 } else { 0xffff_fff9 };
+            between(12, 18)
+        };
+        self.it = 0;
+        let handler = self.word(vector)?;
+        let system = self.system.as_mut().ok_or("no system")?;
+        system.enter(n);
+        system.asleep = false;
+        Ok(Some((cost, self.branch(handler)?)))
+    }
+    pub fn hard_fault(&mut self) {
+        if let Some(system) = &mut self.system {
+            system.pend(HARD_FAULT);
+        }
+    }
+
+    /// MRS, MSR of PRIMASK and the barriers (DDI 0403E B5.2 and A7.7). Cycles: DDI 0337E table 18-1.
+    fn special(&mut self, i: u32, j: u32) -> Option<(Kind, Op)> {
+        let system = self.system.as_mut()?;
+        let sp = self.r[SP];
+        match (i, j) {
+            (0xf3ef, _) if j >> 12 == 8 && !bad(bits(j, 8, 4) as usize) => {
+                self.r[bits(j, 8, 4) as usize] = match j & 255 {
+                    5 => system.ipsr,
+                    8 => sp,
+                    16 => u32::from(system.primask),
+                    _ => return None,
+                };
+                Some((("system", 0), plain(between(1, 2))))
+            }
+            (0xf380..=0xf38e, 0x8810) if i & 15 != 13 => {
+                system.primask = self.r[(i & 15) as usize] & 1 != 0;
+                Some((("system", 1), plain(between(1, 2))))
+            }
+            (0xf3bf, 0x8f4f | 0x8f5f) => Some((("system", 2), plain(between(1, 4)))),
+            // Acts as a branch to the next instruction.
+            (0xf3bf, 0x8f6f) => Some((
+                ("system", 3),
+                Op {
+                    jump: Some((self.r[PC], 1)),
+                    ..plain(exactly(1))
+                },
+            )),
+            _ => None,
         }
     }
 
@@ -574,6 +728,16 @@ impl Cpu {
                 self.it = i & 255;
                 (("if then", 0), plain(between(0, 1)))
             }
+            6 if self.system.is_some() && matches!(i, 0xb662 | 0xb672) => {
+                let system = self.system.as_mut().ok_or("no system")?;
+                system.primask = i == 0xb672;
+                (("system", 4), plain(between(1, 2)))
+            }
+            15 if self.system.is_some() && i == 0xbf30 => {
+                let system = self.system.as_mut().ok_or("no system")?;
+                system.asleep = true;
+                (("system", 5), one)
+            }
             15 if matches!(i, 0xbf00 | 0xbf10) => (("nop", 0), plain(between(0, 1))),
             _ => return Ok(None),
         }))
@@ -603,7 +767,10 @@ impl Cpu {
                     )
                 })
             }
-            (2, _) if j & 1 << 15 != 0 => self.long_branch(pc, i, j),
+            (2, _) if j & 1 << 15 != 0 => match self.special(i, j) {
+                None => self.long_branch(pc, i, j),
+                done => done,
+            },
             (2, k) if k & 32 == 0 => {
                 let (op, flags) = (bits(i, 5, 4), i & 16 != 0);
                 let (b, carry) = self.expand(i, j)?;
@@ -644,6 +811,10 @@ impl Cpu {
                     (9, 9) if n == m => {
                         self.r[d] = b.swap_bytes().rotate_right(16);
                         ("reverse long", 1)
+                    }
+                    (9, 11) if n == m => {
+                        self.r[d] = signed(b.swap_bytes() >> 16, 16);
+                        ("reverse long", 3)
                     }
                     (11, 8) if n == m => {
                         self.r[d] = b.leading_zeros();

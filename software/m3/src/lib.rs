@@ -4,6 +4,7 @@
 pub mod clock;
 pub mod cpu;
 pub mod elf;
+pub mod system;
 
 pub use clock::Bounds;
 use clock::Clock;

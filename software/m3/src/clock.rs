@@ -48,6 +48,7 @@ pub struct Op {
 const RELOAD_MAX: u64 = 3;
 
 /// Instruction fetch: blocks of 8 bytes, read one after the other.
+#[derive(Clone)]
 struct Side {
     high: bool,
     wait: u64,
@@ -107,6 +108,7 @@ impl Side {
     }
 }
 
+#[derive(Clone)]
 pub struct Clock {
     low: Side,
     high: Side,
@@ -125,6 +127,23 @@ impl Clock {
             loaded: None,
             jumped: true,
         }
+    }
+    /// New number of wait states, from the next fetch.
+    pub fn set_wait(&mut self, wait: u64) {
+        (self.wait, self.low.wait, self.high.wait) = (wait, wait, wait);
+    }
+    /// Time without an instruction: sleep, or the wait of an access to a peripheral.
+    pub fn pass(&mut self, cycles: u64) {
+        self.low.now += cycles;
+        self.high.now += cycles;
+    }
+    /// Start or end of an exception: the pipeline is loaded again from `target`.
+    pub fn exception(&mut self, cost: Bounds, target: u32) {
+        self.low.now += cost.low;
+        self.high.now += cost.high;
+        self.low.jump(None, target);
+        self.high.jump(None, target);
+        (self.loaded, self.jumped) = (None, true);
     }
     pub fn now(&self) -> Bounds {
         between(self.low.now, self.high.now)
