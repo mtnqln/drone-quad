@@ -114,6 +114,8 @@ pub struct FlightResult {
     pub gust_err_deg: f64,
     pub delay_ms: f64,
     pub overshoot_pct: f64,
+    /// Time to turn 80 % of the way to the pilot's angle (700 ms if never, the length of a step). Not in the score.
+    pub rise_ms: f64,
     pub wobble_rad_s: f64,
     pub motor_act_du_ms: f64,
     pub angle_err_deg: f64,
@@ -271,6 +273,8 @@ struct StepTracker {
     samples: Vec<(u64, f64)>,
     peak_signed: f64,
     saw_angle: bool,
+    first_angle: Option<f64>,
+    rise_us: Option<u64>,
 }
 
 impl StepTracker {
@@ -281,7 +285,14 @@ impl StepTracker {
             samples: Vec::new(),
             peak_signed: f64::NEG_INFINITY,
             saw_angle: false,
+            first_angle: None,
+            rise_us: None,
         }
+    }
+
+    fn rise_ms(&self) -> Option<f64> {
+        (self.edge.axis < 2 && self.edge.end_us > self.edge.start_us)
+            .then(|| self.rise_us.map_or(700.0, |t| t as f64 * 1e-3))
     }
 
     fn observe(&mut self, t_us: u64, angles: [f64; 3], omega: [f64; 3]) {
@@ -295,6 +306,11 @@ impl StepTracker {
             self.samples.push((t_us - self.edge.start_us, delta));
         }
         if t_us <= self.edge.end_us && axis < 2 {
+            let from = *self.first_angle.get_or_insert(angles[axis]);
+            let done = (angles[axis] - from) / (self.edge.target - from);
+            if done >= 0.8 && self.rise_us.is_none() {
+                self.rise_us = Some(t_us - self.edge.start_us);
+            }
             let sign = self.edge.target.signum();
             let signed = sign * angles[axis];
             if !self.saw_angle || signed > self.peak_signed {
@@ -495,6 +511,9 @@ impl MetricsAcc {
             0.0
         };
 
+        let rises: Vec<f64> = self.steps.iter().filter_map(StepTracker::rise_ms).collect();
+        let rise_ms = rises.iter().sum::<f64>() / rises.len().max(1) as f64;
+
         let wobble_rad_s = if matches!(self.group, Some(Group::Descent | Group::DescentReal))
             && self.wobble_n > 0
         {
@@ -515,6 +534,7 @@ impl MetricsAcc {
             gust_err_deg: err_deg,
             delay_ms,
             overshoot_pct,
+            rise_ms,
             wobble_rad_s,
             motor_act_du_ms,
             angle_err_deg: err_deg,

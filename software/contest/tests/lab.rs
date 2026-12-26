@@ -54,9 +54,9 @@ fn same_flights_as_the_classic_controller() {
 fn a_stick_model_changes_nothing_without_the_stick() {
     let ours = LabParams::ours(NEW);
     let model = LabParams {
-        rate_ff: 1.0,
-        accel_ff: 0.005,
-        ref_hz: 6.0,
+        stick_ff: 0.03,
+        model_i: 1.0,
+        ref_hz: 4.0,
         ..ours
     };
     let s = FlightSpec::sample(TOUS[0], 0xC2F0_0000, Group::Gust, 0, 2000);

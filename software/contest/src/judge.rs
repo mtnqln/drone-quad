@@ -167,3 +167,34 @@ pub fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Ve
     out.sort_by_key(|(i, _)| *i);
     out.into_iter().map(|(_, r)| r).collect()
 }
+
+/// Wrong motor assumptions: name, change of the flight.
+pub type Wrong = (&'static str, fn(&mut FlightSpec, u32));
+pub const WRONG: [Wrong; 10] = [
+    ("thrust 0.5", |s, _| {
+        s.essai.physique.poussee_max_moteur *= 0.5
+    }),
+    ("thrust 0.7", |s, _| {
+        s.essai.physique.poussee_max_moteur *= 0.7
+    }),
+    ("thrust 1.4", |s, _| strong(s, 1.4)),
+    ("thrust 2", |s, _| strong(s, 2.0)),
+    ("motor lag 0.5", |s, _| s.essai.physique.tau_moteur *= 0.5),
+    ("motor lag 1.5", |s, _| s.essai.physique.tau_moteur *= 1.5),
+    ("motor lag 2", |s, _| s.essai.physique.tau_moteur *= 2.0),
+    ("loop delay +1 ms", |s, hz| {
+        s.essai.retard += hz as usize / 1000
+    }),
+    ("loop delay +2 ms", |s, hz| {
+        s.essai.retard += hz as usize / 500
+    }),
+    ("loop delay +4 ms", |s, hz| {
+        s.essai.retard += hz as usize / 250
+    }),
+];
+
+/// Also lifts the limit of the chassis, or the simulator hides the stronger motor.
+fn strong(s: &mut FlightSpec, k: f64) {
+    s.essai.physique.poussee_max_moteur *= k;
+    s.essai.physique.poussee_max_chassis *= k;
+}

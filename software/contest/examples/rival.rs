@@ -2,12 +2,12 @@
 //! and what one change at a time brings to ours. Tuning and choice flights only, no verdict.
 //!
 //! `search`: tunes one structure. `point`: scores points, for example
-//! `point 0 b ours free free/k_ff=0 new/ref_hz=5/rate_ff=1`. A `!` in front removes the first stage.
+//! `point 0 b ours free free/k_ff=0 new/stick_ff=0.03`. A `!` in front removes the first stage.
 use contest::{
     classic::ClassicParams,
     fleets::{Attack, FlightSpec, Group},
     hard::{lost_propeller, radio_loss, random_knock, stability_margins},
-    judge::{fleet, parallel, tune, Judge, TODAY},
+    judge::{fleet, parallel, tune, Judge, TODAY, WRONG},
     lab::{LabParams, SIZE},
     sim::{run_fleet, ControllerKind},
     stats::{
@@ -90,9 +90,9 @@ const CLASSIC: [Free; 3] = [
     (15, 60.0, 180.0, false),
 ];
 const STICK: [Free; 3] = [
-    (9, 0.0, 0.012, false),
-    (10, 0.0, 0.06, false),
-    (16, 2.0, 12.0, true),
+    (8, 0.0, 0.08, false),
+    (9, 0.0, 1.0, false),
+    (16, 0.3, 5.0, true),
 ];
 
 /// What a search may change.
@@ -109,8 +109,8 @@ fn shape(name: &str, d: usize) -> Shape {
     let mut like_ours = NEW[d];
     for (i, v) in [
         (6, 0.12),
+        (10, 1.0),
         (11, 1.0),
-        (12, 1.0),
         (13, 1.0),
         (14, 100.0),
         (15, 120.0),
@@ -121,12 +121,15 @@ fn shape(name: &str, d: usize) -> Shape {
         let (a, b) = (like_ours.array(), FREE[d].array());
         LabParams::from_array(std::array::from_fn(|i| 0.5 * (a[i] + b[i])))
     };
-    let rivals = vec![OLD_CLASSIC[d], FREE[d], like_ours, half, FREE[1 - d]];
+    // The best point of a first search with the wide notches of issue 254.
+    let first = classic([
+        4.6467, 0.1326, 0.23067, 0.0021163, 0.0, 95.8, 125.64, 0.32566, 0.25949,
+    ]);
+    let rivals = vec![first, OLD_CLASSIC[d], FREE[d], like_ours, half, FREE[1 - d]];
     let stick = LabParams {
-        rate_ff: 1.0,
-        accel_ff: 0.004,
-        yaw_ff: 0.01,
-        ref_hz: 5.0,
+        stick_ff: 0.03,
+        model_i: 1.0,
+        ref_hz: 3.0,
         ..NEW[d]
     };
     match name {
@@ -136,19 +139,22 @@ fn shape(name: &str, d: usize) -> Shape {
             free: with(&[]),
             known: vec![NEW[d], NEW[1 - d]],
         },
-        "stick" => Shape {
+        "stick" | "quick" => Shape {
             base: stick,
             staged: true,
             free: with(&STICK),
             known: vec![stick],
         },
-        "classic" | "staged-classic" => Shape {
-            base: FREE[d],
+        "classic" | "even-classic" | "staged-classic" => Shape {
+            base: LabParams {
+                even: f32::from(u8::from(name != "classic")),
+                ..FREE[d]
+            },
             staged: name == "staged-classic",
             free: with(&CLASSIC),
             known: rivals,
         },
-        _ => panic!("ours, stick, classic or staged-classic"),
+        _ => panic!("ours, stick, quick, classic, even-classic or staged-classic"),
     }
 }
 
@@ -192,7 +198,7 @@ impl Shape {
 }
 
 /// Settings that count as gains: they can be 10 % off.
-const SCALED: [usize; 9] = [0, 1, 2, 3, 4, 5, 7, 9, 10];
+const SCALED: [usize; 8] = [0, 1, 2, 3, 4, 5, 7, 8];
 
 fn scaled(p: LabParams, by: impl Fn(usize) -> f32) -> LabParams {
     let mut v = p.array();
@@ -204,7 +210,7 @@ fn scaled(p: LabParams, by: impl Fn(usize) -> f32) -> LabParams {
 
 /// The same two bad mixes as in the search of our gains: weak, then nervous.
 fn corners(p: LabParams) -> [LabParams; 2] {
-    let weak = [0.9, 0.9, 1.1, 0.9, 1.1, 1.1, 0.9, 0.9, 0.9];
+    let weak = [0.9, 0.9, 1.1, 0.9, 1.1, 1.1, 0.9, 0.9];
     [scaled(p, |k| weak[k]), scaled(p, |_| 1.1)]
 }
 
@@ -251,6 +257,9 @@ fn search(d: usize, name: &str, budget: usize, free: bool) {
                 let more = r.total_crashes().saturating_sub(today.total_crashes());
                 score += 0.5 * composite_score_point_real(&r, today);
                 l += 0.2 * more as f64 + 5.0 * (act - 0.95).max(0.0);
+                if name == "quick" {
+                    l += (rise(&r) / rise(today) - 1.1).max(0.0);
+                }
             }
             l += score;
             if free {
@@ -260,10 +269,15 @@ fn search(d: usize, name: &str, budget: usize, free: bool) {
             if l >= 1.0 {
                 return (l + 2.0, score, u);
             }
-            l += 5.0 * (judge.hard(lab(p), 1, 1).0 - 0.985).max(0.0);
+            let mut hard = (judge.hard(lab(p), 1, 1).0 - 0.985).max(0.0);
             for c in corners(p) {
-                l += 5.0 * (judge.hard(lab(c), 1, 1).0 - 0.998).max(0.0);
+                hard += (judge.hard(lab(c), 1, 1).0 - 0.998).max(0.0);
             }
+            // The same at 8 kHz, only for points that are safe so far.
+            if hard < 0.05 {
+                hard += (judge.hard(lab(p), 0, 2).0 - 0.985).max(0.0);
+            }
+            l += 5.0 * hard;
             (l, score, u)
         },
     );
@@ -291,10 +305,22 @@ fn search(d: usize, name: &str, budget: usize, free: bool) {
             0.5 * (s[0].0 + s[1].0),
             s,
             hard.0,
-            hard.1,
+            short(&hard.1),
             text(p, &shape.base)
         );
     }
+}
+
+/// Mean time to 80 % of the pilot's angle.
+fn rise(r: &DroneGroupResults) -> f64 {
+    let all = r.group(Group::Step);
+    all.iter().map(|x| x.rise_ms).sum::<f64>() / all.len().max(1) as f64
+}
+
+fn short(why: &str) -> String {
+    let all: Vec<&str> = why.split(", ").collect();
+    let more = all.len().saturating_sub(4);
+    format!("{} (+{more})", all[..all.len() - more].join(", "))
 }
 
 /// As the arguments of `point`: only what a search can change.
@@ -341,10 +367,11 @@ fn point(d: usize, base: u64, args: &[String], hard: bool) {
         for (hz, specs, today) in &sets {
             let r = run(specs, &Group::ALL, *hz, k, 5);
             print!(
-                " | {hz} S {:.3} gust {:.2} delay {:.2} over {:.2} wobble {:.2} act {:.2} crash {:+}",
+                " | {hz} S {:.3} gust {:.2} delay {:.2} (rise {:.0} ms) over {:.2} wobble {:.2} act {:.2} crash {:+}",
                 composite_score_point_real(&r, today),
                 r.mean_gust_err() / today.mean_gust_err(),
                 r.mean_delay_ms() / today.mean_delay_ms(),
+                rise(&r),
                 (r.mean_overshoot_pct() + 2.0) / (today.mean_overshoot_pct() + 2.0),
                 r.mean_wobble_real() / today.mean_wobble_real(),
                 r.mean_motor_act() / today.mean_motor_act(),
@@ -354,12 +381,127 @@ fn point(d: usize, base: u64, args: &[String], hard: bool) {
         if hard {
             let (h, why) = judge.hard(k, 1, 2);
             print!(
-                " | margins {:?} {:?} | hard {h:.2} {why}",
+                " | margins {:?} {:?} | hard {h:.2} {}",
                 stability_margins(drone, &k, 400),
-                stability_margins(drone, &k, 8000)
+                stability_margins(drone, &k, 8000),
+                short(&why)
             );
         }
         println!();
+    }
+}
+
+/// The fair table on flights that no search has seen: one block per point, against today and
+/// against `new`, then every safety limit of the rule of `README.md`, with all gains 10 % off.
+fn table(d: usize, args: &[String]) {
+    const SOME: [Group; 4] = [Group::Gust, Group::Step, Group::Knock, Group::DescentReal];
+    let drone = TOUS[d];
+    let judge = Judge::new(drone);
+    let sets = sets(drone, CHOICE_B, &Group::ALL, [80, 40]);
+    let reference = sets
+        .each_ref()
+        .map(|(hz, specs, _)| run(specs, &Group::ALL, *hz, read("new", d), 5));
+    for a in args {
+        let k = read(a, d);
+        println!("\n## {} {a}", drone.nom);
+        for ((hz, specs, today), new) in sets.iter().zip(&reference) {
+            let r = run(specs, &Group::ALL, *hz, k, 5);
+            let t = composite_bootstrap_real(&r, today, 1);
+            let n = composite_ratio_bootstrap_real(&r, new, today, 2);
+            println!(
+                "{hz} Hz: S {:.3} [{:.3}, {:.3}] | against new {:+.1} % [{:+.1}, {:+.1}] | gust {:.2} delay {:.2} over {:.2} wobble {:.2} | rise {:.0} ms (today {:.0}) | act {:.2} | crash {:?} today {:?}",
+                1.0 + 0.01 * t.rel_pct, 1.0 + 0.01 * t.ci_lo, 1.0 + 0.01 * t.ci_hi,
+                n.rel_pct, n.ci_lo, n.ci_hi,
+                r.mean_gust_err() / today.mean_gust_err(),
+                r.mean_delay_ms() / today.mean_delay_ms(),
+                (r.mean_overshoot_pct() + 2.0) / (today.mean_overshoot_pct() + 2.0),
+                r.mean_wobble_real() / today.mean_wobble_real(),
+                rise(&r), rise(today),
+                r.mean_motor_act() / today.mean_motor_act(),
+                r.crashes_by_group(), today.crashes_by_group(),
+            );
+        }
+        let (h, why) = judge.hard(k, 8, 2);
+        println!("hard flights: {h:.3} of the limit, {}", short(&why));
+        println!(
+            "margins (late us, stronger x): 400 Hz {:?}, 2 kHz {:?}, 8 kHz {:?}",
+            stability_margins(drone, &k, 400),
+            stability_margins(drone, &k, 2000),
+            stability_margins(drone, &k, 8000)
+        );
+        // All mixes of the gains 10 % off. Both effects of the stick move together.
+        let ControllerKind::Lab(p, staged) = k else {
+            continue;
+        };
+        let mixes: Vec<u32> = (0..128)
+            .filter(|m| p.k_ff + p.stick_ff > 0.0 || *m < 64)
+            .collect();
+        let off = parallel(&mixes, |m| {
+            let by = |i: usize| if m >> i.min(6) & 1 == 1 { 1.1 } else { 0.9 };
+            judge.hard(ControllerKind::Lab(scaled(p, by), staged), 1, 2)
+        });
+        let bad = off.iter().filter(|o| o.0 >= 1.0).count();
+        let worst = off
+            .iter()
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("mixes");
+        println!(
+            "gains 10 % off: {bad} of {} fail, worst {:.3} {}",
+            mixes.len(),
+            worst.0,
+            short(&worst.1)
+        );
+        for (hz, n) in [(2000, 16), (8000, 8)] {
+            print!("{hz} Hz wrong thrust, lag, delay:");
+            for (name, change) in WRONG {
+                let mut specs = fleet(drone, CHOICE_B ^ 0x5_0000, &SOME, n, hz);
+                specs.iter_mut().for_each(|s| change(s, hz));
+                let [t, x] = [TODAY, k].map(|k| run(&specs, &SOME, hz, k, 5));
+                let more = x.total_crashes() as i64 - t.total_crashes() as i64;
+                print!(" {name} {:.2}/{more:+}", composite_score_point_real(&x, &t));
+            }
+            println!();
+            let mut specs = FlightSpec::attack_fleet(drone, CHOICE_B ^ 0x4_0000, n, hz);
+            specs.iter_mut().for_each(|s| s.warm = true);
+            let [t, x] = [TODAY, k]
+                .map(|k| DroneAttackResults::from_flat(n as usize, run_fleet(&specs, k, hz, 5)));
+            print!("{hz} Hz attacks:");
+            for a in Attack::ALL {
+                let more = 100.0 * (x.mean_angle_err(a) / t.mean_angle_err(a) - 1.0);
+                print!(
+                    " {} {more:+.0} %/{:+}",
+                    a.name(),
+                    x.crashes(a) as i64 - t.crashes(a) as i64
+                );
+            }
+            println!();
+        }
+        for (hz, n) in [(400, 60), (8000, 20)] {
+            let seeds: Vec<u64> = (0..n).map(|i| melanger(CHOICE_B ^ 0x6_0000 ^ i)).collect();
+            let count = |k: ControllerKind| {
+                let all = parallel(&seeds, |seed| {
+                    let at = 1_600_000 + seed % 2_400_000;
+                    let motor = (seed >> 32) as usize % 4;
+                    let lost = lost_propeller(drone, &k, hz, motor, at, *seed);
+                    let (speed, _, cut) = radio_loss(drone, &k, hz, *seed);
+                    let stop = random_knock(drone, &k, hz, *seed);
+                    [
+                        f64::from(u8::from(lost.0.is_some())),
+                        lost.1,
+                        speed,
+                        f64::from(u8::from(cut)),
+                        f64::from(u8::from(stop)),
+                    ]
+                });
+                [0, 1, 2, 3, 4].map(|i| all.iter().map(|v| v[i]).sum::<f64>())
+            };
+            let [t, x] = [TODAY, k].map(count);
+            let mean = n as f64;
+            println!(
+                "{hz} Hz, {n} each: lost propeller stops {} -> {}, height {:.1} -> {:.1} m | radio loss {:.2} -> {:.2} m/s, cuts {} -> {} | knocks stop {} -> {}",
+                t[0], x[0], t[1] / mean, x[1] / mean, t[2] / mean, x[2] / mean, t[3], x[3], t[4], x[4]
+            );
+        }
     }
 }
 
@@ -382,6 +524,9 @@ fn main() {
             &rest,
             false,
         ),
-        _ => println!("rival search|free 0|1 shape [n] | point|score 0|1 a|b name..."),
+        "table" => table(d, &std::env::args().skip(3).collect::<Vec<_>>()),
+        _ => println!(
+            "rival search|free 0|1 shape [n] | point|score 0|1 a|b name... | table 0|1 name..."
+        ),
     }
 }

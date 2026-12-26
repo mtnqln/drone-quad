@@ -108,6 +108,30 @@ pub fn step_rpm_notch(
     rpm: Option<f32>,
     fs_hz: f32,
 ) -> f32 {
+    step_rpm_notch_bw(notches, sample, rpm, fs_hz, LatticeNotch::DEFAULT_BW)
+}
+
+/// Width of a notch that stays the same in Hz over 2 kHz. The default one is a constant angle per
+/// sample: four times wider at 8 kHz than at 2 kHz, with much more delay.
+pub fn even_bw(fs_hz: f32) -> (f32, f32) {
+    let (_, sin) = LatticeNotch::DEFAULT_BW;
+    if fs_hz <= 2000.0 {
+        return LatticeNotch::DEFAULT_BW;
+    }
+    // The angle is small: `sin` grows like it.
+    let (cos, sin) = cos_sin(sin * 1.014 * 2000.0 / fs_hz);
+    (cos, sin)
+}
+
+/// [`step_rpm_notch`] with a chosen width.
+#[inline(always)]
+pub fn step_rpm_notch_bw(
+    notches: &mut [LatticeNotch; 2],
+    sample: f32,
+    rpm: Option<f32>,
+    fs_hz: f32,
+    bw: (f32, f32),
+) -> f32 {
     if !sample.is_finite() {
         notches[0].reset();
         notches[1].reset();
@@ -135,7 +159,7 @@ pub fn step_rpm_notch(
         let f_hz = (idx + 1) as f32 * rpm_hz;
         if f_hz >= RPM_MIN_HZ && f_hz <= max_hz {
             let rot = cos_sin(TAU * f_hz / fs_hz);
-            y = notch.apply(y, rot);
+            y = notch.apply_with_bw(y, rot, bw);
         } else {
             notch.reset();
         }
@@ -171,6 +195,8 @@ pub struct RegaliaNotch {
     freq_hz: f32,
     fs_hz: f32,
     initialized: bool,
+    /// Width of both notches, [`Self::BW`] at first.
+    pub bw: (f32, f32),
 }
 
 impl RegaliaNotch {
@@ -209,6 +235,7 @@ impl RegaliaNotch {
             freq_hz: Self::INIT_HZ,
             fs_hz: 0.0,
             initialized: false,
+            bw: Self::BW,
         }
     }
 
@@ -282,7 +309,7 @@ impl RegaliaNotch {
 
             // Pre-update inner state v[n] is strictly in-phase / anti-phase with y[n].
             let pre_inner = self.est_notch.inner();
-            let y_est = self.est_notch.apply_with_bw(x_hp, rot, Self::BW);
+            let y_est = self.est_notch.apply_with_bw(x_hp, rot, self.bw);
             let p_alpha = pt1_alpha(dt, Self::POWER_LPF_HZ);
             self.power += p_alpha * (pre_inner * pre_inner - self.power);
             if !self.power.is_finite() || self.power < 0.0 {
@@ -302,7 +329,7 @@ impl RegaliaNotch {
             }
         }
 
-        self.main_notch.apply_with_bw(sample, rot, Self::BW)
+        self.main_notch.apply_with_bw(sample, rot, self.bw)
     }
 }
 

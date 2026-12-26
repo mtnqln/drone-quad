@@ -6,7 +6,7 @@ use contest::{
         checks, clipped_impact, lost_propeller, radio_loss, random_knock, second_stage,
         stability_margins, Setup,
     },
-    judge::{fleet, parallel, tune, Judge, TODAY},
+    judge::{fleet, parallel, tune, Judge, TODAY, WRONG},
     sim::{run_fleet, ControllerKind},
     stats::{
         composite_bootstrap_real, composite_ratio_bootstrap_real, composite_score_point_real,
@@ -456,37 +456,6 @@ fn late(flight: [Gains; 2], base: u64, n: u64) {
             }
         }
     }
-}
-
-/// Wrong motor assumptions: name, change of the flight.
-type Wrong = (&'static str, fn(&mut FlightSpec, u32));
-const WRONG: [Wrong; 10] = [
-    ("thrust 0.5", |s, _| {
-        s.essai.physique.poussee_max_moteur *= 0.5
-    }),
-    ("thrust 0.7", |s, _| {
-        s.essai.physique.poussee_max_moteur *= 0.7
-    }),
-    ("thrust 1.4", |s, _| strong(s, 1.4)),
-    ("thrust 2", |s, _| strong(s, 2.0)),
-    ("motor lag 0.5", |s, _| s.essai.physique.tau_moteur *= 0.5),
-    ("motor lag 1.5", |s, _| s.essai.physique.tau_moteur *= 1.5),
-    ("motor lag 2", |s, _| s.essai.physique.tau_moteur *= 2.0),
-    ("loop delay +1 ms", |s, hz| {
-        s.essai.retard += hz as usize / 1000
-    }),
-    ("loop delay +2 ms", |s, hz| {
-        s.essai.retard += hz as usize / 500
-    }),
-    ("loop delay +4 ms", |s, hz| {
-        s.essai.retard += hz as usize / 250
-    }),
-];
-
-/// Also lifts the limit of the chassis, or the simulator hides the stronger motor.
-fn strong(s: &mut FlightSpec, k: f64) {
-    s.essai.physique.poussee_max_moteur *= k;
-    s.essai.physique.poussee_max_chassis *= k;
 }
 
 /// The rule of `README.md`, one line per check. `base` is new and used once for the final.

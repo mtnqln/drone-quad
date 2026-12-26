@@ -4,12 +4,12 @@
 //! With [`LabParams::ours`] the law gives the same motor values as `controle::cascade`, with
 //! [`LabParams::classic`] the same as [`crate::classic::ClassicLaw`]. Both are tested.
 //!
-//! The model of the stick (`ref_hz`, `rate_ff`, `accel_ff`) is the usual "two degrees of freedom"
+//! The model of the stick (`stick_ff`, `model_i`, `ref_hz`) is the usual "two degrees of freedom"
 //! control: the pilot's command has its own path, so that it changes nothing in the reaction to
 //! gusts and knocks. Source: K. J. Astrom and T. Hagglund, "Advanced PID Control", ISA, 2006.
 
 use crate::{
-    classic::{step_rpm_notch, ClassicParams, RegaliaNotch},
+    classic::{even_bw, step_rpm_notch_bw, ClassicParams, RegaliaNotch},
     math::{mix_limited, pt1_alpha, LatticeNotch},
     shell::{ControlLaw, LawInput},
 };
@@ -28,16 +28,17 @@ pub struct LabParams {
     pub d_clamp: f32,
     /// Classic: effort for the change of the wanted turn rate, in s.
     pub k_ff: f32,
-    /// Share of the turn rate of the stick model added to the wanted rate.
-    pub rate_ff: f32,
-    /// Effort for the angular acceleration of the stick model, in s^2/rad.
-    pub accel_ff: f32,
-    /// Effort for the change of the wanted yaw rate, in s^2/rad.
-    pub yaw_ff: f32,
+    /// Effort for the change of the pilot's angle only, in s/rad.
+    pub stick_ff: f32,
+    /// Share of the stick model in the integral: it sums only what the model does not expect.
+    pub model_i: f32,
     /// Share of the slower integral while the wanted rate changes.
     pub relax: f32,
     /// Share of the classic gyro filters, instead of the ones of the kernel.
     pub own_filter: f32,
+    /// 1: the notches, ours and the classic ones, keep the same width in Hz over 2 kHz instead of
+    /// growing with the rate.
+    pub even: f32,
     /// Share of the low-pass filter on the derivative.
     pub d_soft: f32,
     pub d_lpf_hz: f32,
@@ -59,11 +60,11 @@ impl LabParams {
         "yaw_ki",
         "d_clamp",
         "k_ff",
-        "rate_ff",
-        "accel_ff",
-        "yaw_ff",
+        "stick_ff",
+        "model_i",
         "relax",
         "own_filter",
+        "even",
         "d_soft",
         "d_lpf_hz",
         "gyro_lpf_hz",
@@ -81,11 +82,11 @@ impl LabParams {
             yaw_ki: g.yaw_ki,
             d_clamp: 0.065,
             k_ff: 0.0,
-            rate_ff: 0.0,
-            accel_ff: 0.0,
-            yaw_ff: 0.0,
+            stick_ff: 0.0,
+            model_i: 0.0,
             relax: 0.0,
             own_filter: 0.0,
+            even: 0.0,
             d_soft: 0.0,
             d_lpf_hz: 60.0,
             gyro_lpf_hz: 90.0,
@@ -104,11 +105,11 @@ impl LabParams {
             yaw_ki: p.yaw_ki,
             d_clamp: 0.12,
             k_ff: p.k_ff,
-            rate_ff: 0.0,
-            accel_ff: 0.0,
-            yaw_ff: 0.0,
+            stick_ff: 0.0,
+            model_i: 0.0,
             relax: 1.0,
             own_filter: 1.0,
+            even: 0.0,
             d_soft: 1.0,
             d_lpf_hz: p.d_lpf_hz,
             gyro_lpf_hz: p.gyro_lpf_hz,
@@ -126,11 +127,11 @@ impl LabParams {
             self.yaw_ki,
             self.d_clamp,
             self.k_ff,
-            self.rate_ff,
-            self.accel_ff,
-            self.yaw_ff,
+            self.stick_ff,
+            self.model_i,
             self.relax,
             self.own_filter,
+            self.even,
             self.d_soft,
             self.d_lpf_hz,
             self.gyro_lpf_hz,
@@ -148,11 +149,11 @@ impl LabParams {
             yaw_ki: v[5],
             d_clamp: v[6],
             k_ff: v[7],
-            rate_ff: v[8],
-            accel_ff: v[9],
-            yaw_ff: v[10],
-            relax: v[11],
-            own_filter: v[12],
+            stick_ff: v[8],
+            model_i: v[9],
+            relax: v[10],
+            own_filter: v[11],
+            even: v[12],
             d_soft: v[13],
             d_lpf_hz: v[14],
             gyro_lpf_hz: v[15],
@@ -170,6 +171,7 @@ impl LabParams {
             d_lpf_hz: b.d_lpf_hz,
             gyro_lpf_hz: b.gyro_lpf_hz,
             ref_hz: b.ref_hz,
+            even: b.even,
             ..mixed
         }
     }
@@ -235,12 +237,14 @@ pub struct LabLaw {
     blend: u8,
     rpm_notches: [[LatticeNotch; 2]; 3],
     dyn_notches: [RegaliaNotch; 3],
+    bw: Option<(f32, f32)>,
     gyro_lpf: [f32; 3],
     sp_filt: [f32; 3],
     prev_sp_filt: Option<[f32; 3]>,
     prev_gyro: Option<[f32; 3]>,
     d_filt: [f32; 2],
     model: Option<[StickModel; 2]>,
+    stick: Option<[f32; 2]>,
     integral: [f32; 3],
 }
 
@@ -255,35 +259,47 @@ impl LabLaw {
             blend: 0,
             rpm_notches: [[LatticeNotch::default(); 2]; 3],
             dyn_notches: [RegaliaNotch::new(); 3],
+            bw: None,
             gyro_lpf: [0.0; 3],
             sp_filt: [0.0; 3],
             prev_sp_filt: None,
             prev_gyro: None,
             d_filt: [0.0; 2],
             model: None,
+            stick: None,
             integral: [0.0; 3],
         }
     }
 
-    fn step_model(&mut self, inp: &LawInput) -> [(f32, f32, f32); 2] {
+    /// Difference between the model and the pilot's angle, and turn rate of the model.
+    fn step_model(&mut self, inp: &LawInput) -> [(f32, f32); 2] {
         let hz = self.flight.ref_hz;
-        let t = [inp.target[0], inp.target[1]];
         if hz <= 0.0 {
-            return t.map(|x| (x, 0.0, 0.0));
+            return [(0.0, 0.0); 2];
         }
+        let t = [inp.target[0], inp.target[1]];
         let w = core::f32::consts::TAU * hz;
-        let mut m = self
-            .model
-            .unwrap_or(t.map(|angle| StickModel { angle, rate: 0.0 }));
-        let out = core::array::from_fn(|a| {
-            let s = &mut m[a];
-            let accel = w * w * (t[a] - s.angle) - 2.0 * w * s.rate;
+        let still = t.map(|angle| StickModel { angle, rate: 0.0 });
+        let mut m = self.model.unwrap_or(still);
+        for (s, t) in m.iter_mut().zip(t) {
+            let accel = w * w * (t - s.angle) - 2.0 * w * s.rate;
             s.rate += accel * inp.dt;
             s.angle += s.rate * inp.dt;
-            (s.angle, s.rate, accel)
-        });
+        }
         self.model = Some(m);
-        out
+        core::array::from_fn(|a| (m[a].angle - t[a], m[a].rate))
+    }
+
+    /// Change of the pilot's angles (rad/s), smoothed as in the classic controller.
+    fn step_stick(&mut self, inp: &LawInput, alpha: f32) -> [f32; 2] {
+        let mut s = self.stick.unwrap_or([inp.target[0], inp.target[1]]);
+        let change = core::array::from_fn(|a| {
+            let step = alpha * (inp.target[a] - s[a]);
+            s[a] += step;
+            step * inp.hz
+        });
+        self.stick = Some(s);
+        change
     }
 
     /// The gyro of the kernel, or the one of the classic filters.
@@ -292,8 +308,10 @@ impl LabLaw {
             return inp.filt_gyro;
         }
         let alpha = pt1_alpha(dt, self.flight.gyro_lpf_hz);
+        let bw = self.bw.unwrap_or(LatticeNotch::DEFAULT_BW);
         let own: [f32; 3] = core::array::from_fn(|a| {
-            let g = step_rpm_notch(&mut self.rpm_notches[a], inp.raw_gyro[a], inp.rpm, hz);
+            let g = inp.raw_gyro[a];
+            let g = step_rpm_notch_bw(&mut self.rpm_notches[a], g, inp.rpm, hz, bw);
             let g = self.dyn_notches[a].step(g, hz, inp.imu_fresh);
             self.gyro_lpf[a] += alpha * (g - self.gyro_lpf[a]);
             if !self.gyro_lpf[a].is_finite() {
@@ -319,6 +337,10 @@ fn part<const N: usize>(a: [f32; N], b: [f32; N], share: f32) -> [f32; N] {
 impl ControlLaw for LabLaw {
     fn reset(&mut self) {
         *self = Self::new(self.flight, self.staged);
+    }
+
+    fn notch_width(&self, _hz: f32) -> (f32, f32) {
+        self.bw.unwrap_or(LatticeNotch::DEFAULT_BW)
     }
 
     fn stage(
@@ -366,6 +388,11 @@ impl ControlLaw for LabLaw {
         if !ok(&inp.raw_gyro) || !ok(&inp.angles) || !ok(&inp.target) || !ok(&inp.bias) {
             return None;
         }
+        if self.flight.even > 0.0 && self.bw.is_none() {
+            let bw = even_bw(inp.hz);
+            self.bw = Some(bw);
+            self.dyn_notches.iter_mut().for_each(|n| n.bw = bw);
+        }
         let g = self.now;
         let (dt, hz) = (inp.dt, inp.hz);
         let low = inp.throttle < LOW_THROTTLE;
@@ -373,12 +400,7 @@ impl ControlLaw for LabLaw {
         let model = self.step_model(inp);
         let alpha_sp = pt1_alpha(dt, 40.0);
         let alpha_d = pt1_alpha(dt, self.flight.d_lpf_hz);
-        // The model has its full effect only with the full flight gains.
-        let share = if self.staged {
-            f32::from(self.blend) / f32::from(BLEND)
-        } else {
-            1.0
-        };
+        let stick = self.step_stick(inp, alpha_sp);
         let mut sp_filt = self.sp_filt;
         let mut next_i = [0.0; 3];
         let mut effort = [0.0; 3];
@@ -386,13 +408,7 @@ impl ControlLaw for LabLaw {
             let rate = if a == 2 {
                 inp.target[2]
             } else {
-                let (angle, rate, _) = model[a];
-                let wanted = if self.flight.ref_hz > 0.0 {
-                    inp.target[a] + share * (angle - inp.target[a])
-                } else {
-                    angle
-                };
-                (g.angle_kp * (wanted - inp.angles[a]) + g.rate_ff * rate).clamp(-4.0, 4.0)
+                (g.angle_kp * (inp.target[a] - inp.angles[a])).clamp(-4.0, 4.0)
             };
             sp_filt[a] = self.sp_filt[a] + alpha_sp * (rate - self.sp_filt[a]);
             let d_sp = self.prev_sp_filt.map_or(0.0, |prev| {
@@ -405,19 +421,20 @@ impl ControlLaw for LabLaw {
             } else {
                 1.0
             };
+            let (gap, turn) = if a < 2 { model[a] } else { (0.0, 0.0) };
+            let summed = error + g.model_i * (g.angle_kp * gap + turn);
             next_i[a] = if low {
                 0.0
             } else {
-                (self.integral[a] + error * dt * slow).clamp(-I_CLAMP, I_CLAMP)
+                (self.integral[a] + summed * dt * slow).clamp(-I_CLAMP, I_CLAMP)
             };
             effort[a] = if a == 2 {
-                let ff = (g.yaw_ff * d_sp).clamp(-0.1, 0.1);
-                g.yaw_kp * error + g.yaw_ki * next_i[2] + ff
+                g.yaw_kp * error + g.yaw_ki * next_i[2]
             } else {
                 let raw = self.prev_gyro.map_or(0.0, |prev| -(gyro[a] - prev[a]) * hz);
                 self.d_filt[a] += alpha_d * (raw - self.d_filt[a]);
                 let [d] = part([raw], [self.d_filt[a]], g.d_soft);
-                let ff = (g.k_ff * d_sp + g.accel_ff * model[a].2).clamp(-0.25, 0.25);
+                let ff = (g.k_ff * d_sp + g.stick_ff * stick[a]).clamp(-0.25, 0.25);
                 g.kp * error + g.ki * next_i[a] + (g.kd * d).clamp(-g.d_clamp, g.d_clamp) + ff
             };
         }
@@ -428,6 +445,7 @@ impl ControlLaw for LabLaw {
         if low {
             self.integral = [0.0; 3];
             self.model = None;
+            self.stick = None;
             if g.d_soft > 0.0 {
                 self.prev_gyro = None;
                 self.prev_sp_filt = None;
