@@ -46,9 +46,20 @@ impl Filter {
     }
 }
 
+/// Flight-trim integral authority (issue 313), matching `vol/src/cascade.rs`.
+/// Roll/pitch integral stays in `effort * 25` units so `next[i] / 25` matches `Present`
+/// bit-for-bit before `TRIM_HOLD_US` with zero extra division on the hot path.
+const TRIM_THROTTLE_MIN: i32 = 220_000;
+const TRIM_HOLD_US: u32 = 1_500_000;
+const TRIM_BASE_CAP: i32 = 200_000;
+const TRIM_MAX_CAP: i32 = 3_125_000; // 0.125 * 25
+const TRIM_CALM_RATE: i32 = 2_500_000;
+const TRIM_FREEZE_RATE: i32 = 3_000_000;
+
 #[derive(Default)]
 pub(crate) struct Controller {
     integral: [i32; 3],
+    flight_us: u32,
     previous: Option<[i32; 3]>,
 }
 
@@ -97,18 +108,46 @@ impl Controller {
     pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
         // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
         // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
+        if throttle < 80_000 {
+            self.flight_us = 0;
+        } else if throttle >= TRIM_THROTTLE_MIN
+            && gyro[0].abs() < TRIM_CALM_RATE
+            && gyro[1].abs() < TRIM_CALM_RATE
+        {
+            self.flight_us = self.flight_us.saturating_add(dt).min(TRIM_HOLD_US);
+        } else {
+            self.flight_us = self.flight_us.saturating_sub(dt);
+        }
+        let boosted = self.flight_us >= TRIM_HOLD_US;
+        let (rp_cap, freeze_rp) = if boosted {
+            let extra = (throttle - TRIM_THROTTLE_MIN).max(0) * 25 / 4;
+            let cap = (TRIM_BASE_CAP + extra).min(TRIM_MAX_CAP);
+            let high_w = gyro[0].abs() > TRIM_FREEZE_RATE || gyro[1].abs() > TRIM_FREEZE_RATE;
+            (cap, high_w)
+        } else {
+            (TRIM_BASE_CAP, false)
+        };
         let mut next = [0; 3];
         let mut error = [0; 3];
         let effort = core::array::from_fn(|i| {
             let rate = rates[i];
             let e = rate - gyro[i];
             error[i] = e;
-            if throttle >= 80_000 {
-                next[i] = (self.integral[i] + integrate(e, dt)).clamp(-200_000, 200_000);
-            }
             if i == 2 {
-                e / 4 + next[i] / 20
+                if throttle >= 80_000 {
+                    next[2] = (self.integral[2] + integrate(e, dt)).clamp(-200_000, 200_000);
+                }
+                e / 4 + next[2] / 20
             } else {
+                if throttle >= 80_000 {
+                    next[i] = if freeze_rp {
+                        self.integral[i].clamp(-rp_cap, rp_cap)
+                    } else {
+                        let inc = integrate(e, dt);
+                        let delta = if boosted { inc * 25 / 2 } else { inc };
+                        (self.integral[i] + delta).clamp(-rp_cap, rp_cap)
+                    };
+                }
                 let diff = self.previous.map_or(0, |p| gyro[i] - p[i]);
                 let d = derivative(diff, dt);
                 e * 3 / 25 + next[i] / 25 - d
