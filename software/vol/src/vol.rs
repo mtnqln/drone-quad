@@ -6,6 +6,7 @@ use crate::{
     gyro::GyroFilter,
     observer::Observer,
     safety::{CutReason, Safety},
+    stage::Stage,
     Acquisition,
 };
 /// Largest estimated roll and pitch to start the motors, in rad. Assumption.
@@ -69,6 +70,7 @@ pub struct Vol<const F: u32> {
     late_idle: Option<Restart>,
     battery: Battery,
     safety: Safety,
+    stage: Stage,
 }
 
 #[cold]
@@ -115,6 +117,7 @@ impl<const F: u32> Vol<F> {
             late_idle: None,
             battery: Battery::disabled(),
             safety: Safety::default(),
+            stage: Stage::default(),
         })
     }
     /// Slows the fall after a radio loss instead of a fixed throttle. Select before arming.
@@ -130,11 +133,21 @@ impl<const F: u32> Vol<F> {
         self.pid = Cascade::with_gains(gains)?;
         Some(())
     }
+    /// Second stage of gains: only in a flight that the takeoff check confirmed, see
+    /// `stage.rs`. The gains of [`Self::set_gains`] keep the takeoff and the descent
+    /// without radio. Call it after `set_gains`, before the first tick.
+    pub fn set_flight_gains(&mut self, gains: Gains) -> Option<()> {
+        if !self.garde.idle() || self.capteurs.precedent.is_some() {
+            return None;
+        }
+        self.pid.set_flight(gains)
+    }
     /// Builder form of [`Self::set_gains`], accepted only before the first tick while idle.
     pub fn with_gains(mut self, gains: Gains) -> Option<Self> {
         self.set_gains(gains)?;
         Some(self)
     }
+    /// Gains in use now.
     pub fn gains(&self) -> Gains {
         self.pid.gains()
     }
@@ -400,6 +413,10 @@ impl<const F: u32> Vol<F> {
                     self.pid.reset();
                     [0.; 4]
                 } else {
+                    let ok = self.safety.confirmed();
+                    let calm = self.stage.step(ok, angles, g, throttle, w_us);
+                    let flying = calm && d.mode == Mode::Pilot;
+                    self.pid.stage(flying);
                     out
                 }
             } else {
@@ -414,6 +431,7 @@ impl<const F: u32> Vol<F> {
             self.battery
                 .step(voltage_v, dt_us, dt, d.mode == Mode::Idle, 0.);
             self.safety.idle(input.accel, valide, dt);
+            self.stage = Stage::default();
             self.pid.reset();
             [0.; 4]
         };

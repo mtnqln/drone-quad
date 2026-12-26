@@ -114,38 +114,105 @@ impl Default for Gains {
     }
 }
 
+/// Windows of the change between the two stages, about 0.25 s. Simulation assumption.
+const BLEND: u8 = 100;
+
 pub struct Cascade {
+    /// Gains in use now.
     gains: Gains,
+    takeoff: Gains,
+    flight: Option<Gains>,
+    /// From 0, all takeoff gains, to `BLEND`, all flight gains.
+    blend: u8,
     integral: [f32; 3],
     previous: Option<[f32; 3]>,
 }
 
 impl Default for Cascade {
     fn default() -> Self {
-        Self {
-            gains: Gains::DEFAULT,
-            integral: [0.; 3],
-            previous: None,
-        }
+        Self::new(Gains::DEFAULT)
     }
 }
 
 impl Cascade {
-    pub fn with_gains(gains: Gains) -> Option<Self> {
-        gains.valid().then_some(Self {
+    fn new(gains: Gains) -> Self {
+        Self {
             gains,
+            takeoff: gains,
+            flight: None,
+            blend: 0,
             integral: [0.; 3],
             previous: None,
-        })
+        }
     }
 
+    pub fn with_gains(gains: Gains) -> Option<Self> {
+        gains.valid().then(|| Self::new(gains))
+    }
+
+    /// Gains in use now.
     pub fn gains(&self) -> Gains {
         self.gains
     }
 
+    /// Second stage, used while [`Self::stage`] says so.
+    pub(crate) fn set_flight(&mut self, gains: Gains) -> Option<()> {
+        self.flight = Some(gains.valid().then_some(gains)?);
+        Some(())
+    }
+
+    /// One step towards the flight gains or back. Call it once per attitude window.
+    #[inline(always)]
+    pub(crate) fn stage(&mut self, flying: bool) {
+        let end = if flying && self.flight.is_some() {
+            BLEND
+        } else {
+            0
+        };
+        if self.blend != end {
+            self.blend_step(end > 0);
+        }
+    }
+
+    /// The integral effort `ki * integral` stays the same, so the motors do not jump.
+    #[cold]
+    #[inline(never)]
+    fn blend_step(&mut self, up: bool) {
+        let Some(b) = self.flight else { return };
+        self.blend = if up { self.blend + 1 } else { self.blend - 1 };
+        let (a, old) = (self.takeoff, self.gains);
+        let share = f32::from(self.blend) / f32::from(BLEND);
+        let mix = |a: f32, b: f32| a + share * (b - a);
+        self.gains = match self.blend {
+            0 => a,
+            BLEND => b,
+            _ => Gains {
+                angle_kp: mix(a.angle_kp, b.angle_kp),
+                kp: mix(a.kp, b.kp),
+                ki: mix(a.ki, b.ki),
+                kd: mix(a.kd, b.kd),
+                yaw_kp: mix(a.yaw_kp, b.yaw_kp),
+                yaw_ki: mix(a.yaw_ki, b.yaw_ki),
+            },
+        };
+        let new = self.gains;
+        for (i, (old, new)) in self.integral.iter_mut().zip([
+            (old.ki, new.ki),
+            (old.ki, new.ki),
+            (old.yaw_ki, new.yaw_ki),
+        ]) {
+            if new > 0. {
+                *i = (*i * (old / new)).clamp(-0.2, 0.2);
+            }
+        }
+    }
+
+    /// Motors stopped: back to the takeoff gains.
     pub fn reset(&mut self) {
         self.integral = [0.; 3];
         self.previous = None;
+        self.gains = self.takeoff;
+        self.blend = 0;
     }
 
     /// Roll and pitch targets (rad) and yaw rate target (rad/s).
