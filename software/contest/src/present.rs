@@ -1,7 +1,7 @@
 //! Present kernel cascade PID and parameterized cascade (`PredictorGains`, `PresentTuned`).
 
 use crate::{
-    math::mix_limited,
+    math::{mix_limited, pt1_alpha},
     shell::{ControlLaw, LawInput},
 };
 
@@ -42,17 +42,35 @@ impl CascadeGains {
 }
 
 /// Exact replica of `controle::cascade::Cascade` with configurable gains.
+/// With `STICK`, the change of the pilot's angle also gives an effort, as in [`crate::lab`]
+/// (prototype of issue 278, to count its cycles).
 #[derive(Clone, Copy)]
-pub struct TunedCascadeLaw {
+pub struct TunedCascadeLaw<const STICK: bool = false> {
     gains: CascadeGains,
+    stick_ff: f32,
+    stick: Option<[f32; 2]>,
     integral: [f32; 3],
     previous: Option<[f32; 3]>,
+}
+
+impl TunedCascadeLaw<true> {
+    pub fn with_stick(gains: CascadeGains, stick_ff: f32) -> Self {
+        Self {
+            gains,
+            stick_ff,
+            stick: None,
+            integral: [0.; 3],
+            previous: None,
+        }
+    }
 }
 
 impl TunedCascadeLaw {
     pub fn new(gains: CascadeGains) -> Self {
         Self {
             gains,
+            stick_ff: 0.,
+            stick: None,
             integral: [0.; 3],
             previous: None,
         }
@@ -69,10 +87,11 @@ impl Default for TunedCascadeLaw {
     }
 }
 
-impl ControlLaw for TunedCascadeLaw {
+impl<const STICK: bool> ControlLaw for TunedCascadeLaw<STICK> {
     fn reset(&mut self) {
         self.integral = [0.; 3];
         self.previous = None;
+        self.stick = None;
     }
 
     #[inline(always)]
@@ -102,6 +121,16 @@ impl ControlLaw for TunedCascadeLaw {
                 .map_or(0., |prev| (inp.filt_gyro[axis] - prev[axis]) * inp.hz);
             effort[axis] =
                 kp * error + ki * next_i[axis] - (kd * derivative).clamp(-g.d_clamp, g.d_clamp);
+        }
+        if STICK {
+            let alpha = pt1_alpha(inp.dt, 40.);
+            let mut s = self.stick.unwrap_or([inp.target[0], inp.target[1]]);
+            for axis in 0..2 {
+                let step = alpha * (inp.target[axis] - s[axis]);
+                s[axis] += step;
+                effort[axis] += (self.stick_ff * (step * inp.hz)).clamp(-0.25, 0.25);
+            }
+            self.stick = (inp.throttle >= 0.08).then_some(s);
         }
         let (result, saturated) = mix_limited(inp.throttle, effort)?;
         self.previous = Some(inp.filt_gyro);

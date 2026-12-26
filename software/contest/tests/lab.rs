@@ -3,11 +3,13 @@ use contest::{
     classic::ClassicParams,
     fleets::{FlightSpec, Group},
     hard::Setup,
-    lab::LabParams,
+    lab::{LabLaw, LabParams},
+    present::{CascadeGains, TunedCascadeLaw},
+    shell::{ControlLaw, LawInput},
     sim::{run_flight, ControllerKind},
 };
 use controle::Gains;
-use simu::params_generes::TOUS;
+use simu::{alea::Alea, params_generes::TOUS};
 
 fn same(a: ControllerKind, b: ControllerKind) {
     for drone in TOUS {
@@ -71,4 +73,47 @@ fn a_stick_model_changes_nothing_without_the_stick() {
 fn the_settings_survive_the_change_to_an_array() {
     let v = core::array::from_fn(|i| i as f32);
     assert_eq!(LabParams::from_array(v).array(), v);
+}
+
+/// The law whose cycles are counted is the one that was flown.
+#[test]
+fn the_small_law_with_stick_feedforward_is_the_same() {
+    let gains = CascadeGains {
+        angle_kp: 4.1,
+        kp: 0.136,
+        ki: 0.22,
+        kd: 0.002,
+        yaw_kp: 0.33,
+        yaw_ki: 0.33,
+        d_clamp: 0.065,
+    };
+    let lab = LabParams {
+        stick_ff: 0.02,
+        ..LabParams::ours(NEW)
+    };
+    let (mut a, mut b) = (
+        TunedCascadeLaw::with_stick(gains, 0.02),
+        LabLaw::new(lab, false),
+    );
+    let mut r = Alea::new(0xC2F0_0000);
+    for k in 0..20_000 {
+        let gyro = [0; 3].map(|_| r.entre(-0.5, 0.5) as f32);
+        let input = LawInput {
+            // The stick jumps every 0.1 s, the throttle drops now and then.
+            target: [0.3, -0.2, 0.5].map(|x| if k / 200 % 2 == 0 { x } else { 0.0 }),
+            angles: [0; 3].map(|_| r.entre(-0.1, 0.1) as f32),
+            raw_gyro: gyro,
+            filt_gyro: gyro,
+            bias: [0.0; 2],
+            rpm: None,
+            throttle: if k % 3000 < 100 { 0.05 } else { 0.4 },
+            dt_us: 500,
+            dt: 0.0005,
+            hz: 2000.0,
+            imu_fresh: true,
+            prev_motors: [0.0; 4],
+            takeoff_confirmed: true,
+        };
+        assert_eq!(a.step(&input), b.step(&input), "tick {k}");
+    }
 }

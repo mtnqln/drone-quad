@@ -317,6 +317,14 @@ fn rise(r: &DroneGroupResults) -> f64 {
     all.iter().map(|x| x.rise_ms).sum::<f64>() / all.len().max(1) as f64
 }
 
+/// `delay_ms` becomes the time to reach the angle.
+fn arrival(r: &DroneGroupResults) -> DroneGroupResults {
+    let mut r = r.clone();
+    let step = &mut r.by_group[Group::Step.index()];
+    step.iter_mut().for_each(|x| x.delay_ms = x.rise_ms);
+    r
+}
+
 fn short(why: &str) -> String {
     let all: Vec<&str> = why.split(", ").collect();
     let more = all.len().saturating_sub(4);
@@ -419,6 +427,22 @@ fn table(d: usize, args: &[String]) {
                 rise(&r), rise(today),
                 r.mean_motor_act() / today.mean_motor_act(),
                 r.crashes_by_group(), today.crashes_by_group(),
+            );
+        }
+        // The same score with the time to reach the angle instead of the first turn.
+        for ((hz, specs, today), new) in sets.iter().zip(&reference) {
+            let r = run(specs, &Group::ALL, *hz, k, 5);
+            let [r, today, new] = [&r, today, new].map(arrival);
+            let t = composite_bootstrap_real(&r, &today, 1);
+            let n = composite_ratio_bootstrap_real(&r, &new, &today, 2);
+            println!(
+                "{hz} Hz with arrival time: S {:.3} [{:.3}, {:.3}] | against new {:+.1} % [{:+.1}, {:+.1}]",
+                1.0 + 0.01 * t.rel_pct,
+                1.0 + 0.01 * t.ci_lo,
+                1.0 + 0.01 * t.ci_hi,
+                n.rel_pct,
+                n.ci_lo,
+                n.ci_hi
             );
         }
         let (h, why) = judge.hard(k, 8, 2);
