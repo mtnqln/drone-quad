@@ -2,6 +2,10 @@
 use drivers::arming::{Reason, ReasonSet};
 use std::{borrow::Cow, fmt::Write as _};
 
+/// Data older than this is never shown as live. Nine lost samples at 20 Hz.
+/// `index.html` has the same number, and a test checks that they are equal.
+pub const STALE_MS: u64 = 450;
+
 /// One source of live or simulated data for the interface.
 ///
 /// Any future real board adapter only needs to implement this single method.
@@ -251,6 +255,24 @@ impl State {
             lost_imu: None,
             lost_radio: None,
         }
+    }
+
+    /// What stays true of this snapshot when its source goes silent: nothing live, so
+    /// every value is unknown. Only one alarm stays: a program that can turn the motors
+    /// is still dangerous without data.
+    pub fn silent(&self) -> Self {
+        let mut silent = Self::unknown(self.source_name.clone(), self.is_demo);
+        silent.stale = Some(self.stale.clone().unwrap_or(Stale {
+            title: Cow::Borrowed("Data stopped"),
+            detail: Cow::Borrowed("The last values are too old to show."),
+            action: Cow::Borrowed(""),
+        }));
+        silent.source_alarms = self
+            .alarms()
+            .into_iter()
+            .filter(|a| a.code == "motors-image")
+            .collect();
+        silent
     }
 
     /// Active alarms ordered most urgent first. All arming refusal wording comes
