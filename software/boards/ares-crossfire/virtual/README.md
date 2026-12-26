@@ -56,5 +56,6 @@ PLL, I2C, DMA, RTC or watchdog written at a wrong time.
 - Time from the stop of the crystal to the NMI, and the clock in between: options, tested from 1 to 100 µs and 8 to 72 MHz.
 - `CR1` with `PE = 0` cuts a transfer at once. The manual lets the byte end.
 - Late arrival of an exception, bus faults of the core, SysTick interrupt, other DMA channels, ADC, SPI, USB: absent.
-- Silicon bugs, except those named above. ES096 §2.2.9: chip revisions B and Z fail on some instruction orders of compilers newer than
-  2008. The erratum does not list them. **Read the revision letter on the chip: it must be Y or 1.**
+- Silicon bugs, except those named above. ES096 §2.2.9: chip revisions A, B and Z fail on some instruction orders of compilers newer than
+  2008. The erratum does not list them. Our chip is revision **X** (photo of 2026-12-26): not affected,
+  like Y, 1, 2 and 3 (ES096 Rev 15, table 3).

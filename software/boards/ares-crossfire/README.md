@@ -2,7 +2,7 @@
 
 **Remove the propellers and the battery before touching the board. PC tests only: nothing was flashed or powered.**
 **The only image that may be written first comes from `./software/drone crossfire`, when it says `GOOD`.**
-The chips were read on photos on 2026-12-25: **STM32F103CBT6** (128 KiB flash, 20 KiB RAM) and CP2102 for USB. No brand on the board.
+The chips were read on photos on 2026-12-25: **STM32F103CBT6** revision X (128 KiB flash, 20 KiB RAM) and CP2102 for USB. No brand on the board.
 It is probably Naze32-compatible. The crystal has no readable marking, and **every pin is still *not verified***.
 Written from ST and InvenSense documents and public hardware notes only, no GPL code.
 
