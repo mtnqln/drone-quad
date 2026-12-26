@@ -5,13 +5,16 @@ use setup::{
 use std::{
     io::{ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
 use ui::{
     server::{spawn, spawn_with_settings, ServerHandle, MAX_REQUEST_BYTES},
-    settings::{error_json, BoardKind, SettingsLimits, SettingsService, MAX_BODY_BYTES},
+    settings::{error_json, Action, BoardKind, SettingsLimits, SettingsService, MAX_BODY_BYTES},
     state::{Source, State},
 };
 
@@ -1322,6 +1325,63 @@ fn a_board_that_refuses_list_says_no_settings_instead_of_empty_fields() {
     }
     assert_eq!(*sent.lock().unwrap(), vec!["list".to_string()]);
     server.stop();
+}
+
+/// Refuses `list` until it is updated, then answers like the simulated board.
+struct UpdatedBoard {
+    updated: Arc<AtomicBool>,
+    refused: Arc<Mutex<Vec<String>>>,
+    after: TestBoard,
+}
+
+impl Board for UpdatedBoard {
+    fn label(&self) -> String {
+        "Board to update".to_string()
+    }
+
+    fn connect(&mut self) -> Result<(), LinkError> {
+        self.after.connect()
+    }
+
+    fn send(&mut self, line: &str) -> Result<String, LinkError> {
+        if self.updated.load(Ordering::SeqCst) {
+            return self.after.send(line);
+        }
+        self.refused.lock().unwrap().push(line.to_string());
+        Ok("Error: Unknown command.\n".to_string())
+    }
+
+    fn reconnect_after_restart(&mut self) -> Result<(), LinkError> {
+        self.after.reconnect_after_restart()
+    }
+}
+
+#[test]
+fn check_again_really_asks_the_board_again() {
+    let updated = Arc::new(AtomicBool::new(false));
+    let refused = Arc::new(Mutex::new(Vec::new()));
+    let (after, _handle) = test_board(SimBoard::with_saved_defaults());
+    let service = SettingsService::spawn(
+        Box::new(UpdatedBoard {
+            updated: Arc::clone(&updated),
+            refused: Arc::clone(&refused),
+            after,
+        }),
+        BoardKind::SerialUnverified,
+        SettingsLimits::default(),
+    )
+    .expect("service");
+    let ask = |action| service.execute(action).snapshot;
+
+    assert!(!ask(Action::Read).supported);
+    // Nothing but a read reaches a board without settings.
+    assert!(!ask(Action::Save { revision: 1 }).supported);
+    assert!(!ask(Action::Read).supported);
+    assert_eq!(*refused.lock().unwrap(), ["list", "list"]);
+
+    updated.store(true, Ordering::SeqCst);
+    let snapshot = ask(Action::Read);
+    assert!(snapshot.supported && snapshot.values_known);
 }
 
 #[test]
