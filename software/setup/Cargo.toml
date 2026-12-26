@@ -5,7 +5,6 @@ edition = "2021"
 publish = false
 description = "Step-by-step setup guide for the flight controller, with a simulated board."
 
-[workspace]
 
 [dependencies]
 drivers = { path = "../drivers" }

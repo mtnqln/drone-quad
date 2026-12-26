@@ -9,17 +9,48 @@ use std::{
 };
 use ui::{
     demo::DemoSource,
-    server::{run_blocking, STREAM_INTERVAL},
+    server::{run_blocking, run_blocking_with_settings, STREAM_INTERVAL},
+    settings::{BoardKind, SettingsLimits, SettingsService},
 };
 
 const DEFAULT_PORT: u16 = 8765;
 
 fn usage() {
-    eprintln!("Usage: ui [grand-drone|petit-drone] [--port N] [--no-open]");
-    eprintln!("  grand-drone  440 mm drone demo (default)");
-    eprintln!("  petit-drone  260 mm indoor drone demo");
-    eprintln!("  --port N     Local port on 127.0.0.1 (default: {DEFAULT_PORT}, 0 for automatic)");
-    eprintln!("  --no-open    Do not try to open the system browser");
+    eprintln!("Usage: ui [grand-drone|petit-drone] [--port N] [--no-open] [--settings | --settings-port PATH]");
+    eprintln!("  grand-drone          440 mm drone demo (default)");
+    eprintln!("  petit-drone          260 mm indoor drone demo");
+    eprintln!(
+        "  --port N             Local port on 127.0.0.1 (default: {DEFAULT_PORT}, 0 for automatic)"
+    );
+    eprintln!("  --no-open            Do not try to open the system browser");
+    eprintln!("  --settings           Open the settings editor on a SIMULATED board");
+    eprintln!("  --settings-port P    Open the settings editor on a real serial port (not verified on hardware)");
+}
+
+enum SettingsChoice {
+    Simulated,
+    Serial(String),
+}
+
+fn build_service(choice: &SettingsChoice) -> std::io::Result<SettingsService> {
+    match choice {
+        SettingsChoice::Simulated => {
+            let board = setup::sim::SimBoard::with_saved_defaults();
+            SettingsService::spawn(
+                Box::new(board),
+                BoardKind::Simulated,
+                SettingsLimits::default(),
+            )
+        }
+        SettingsChoice::Serial(path) => {
+            let board = setup::serial::SerialBoard::new(path.clone());
+            SettingsService::spawn(
+                Box::new(board),
+                BoardKind::SerialUnverified,
+                SettingsLimits::default(),
+            )
+        }
+    }
 }
 
 fn try_open_browser(url: &str) {
@@ -35,6 +66,8 @@ fn main() -> ExitCode {
     let mut drone = &GRAND_DRONE;
     let mut port = DEFAULT_PORT;
     let mut open_browser = true;
+    let mut settings_sim = false;
+    let mut settings_port: Option<String> = None;
 
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -42,6 +75,20 @@ fn main() -> ExitCode {
             "grand-drone" => drone = &GRAND_DRONE,
             "petit-drone" => drone = &PETIT_DRONE,
             "--no-open" => open_browser = false,
+            "--settings" => settings_sim = true,
+            "--settings-port" => {
+                let Some(path) = args.next() else {
+                    eprintln!("Missing serial port after --settings-port");
+                    usage();
+                    return ExitCode::from(2);
+                };
+                if path.trim().is_empty() {
+                    eprintln!("The serial port path must not be empty");
+                    usage();
+                    return ExitCode::from(2);
+                }
+                settings_port = Some(path);
+            }
             "--port" => {
                 let Some(raw) = args.next() else {
                     eprintln!("Missing port number after --port");
@@ -68,24 +115,78 @@ fn main() -> ExitCode {
         }
     }
 
+    if settings_sim && settings_port.is_some() {
+        eprintln!("Use either --settings (simulated board) or --settings-port PATH (serial board), not both");
+        usage();
+        return ExitCode::from(2);
+    }
+    let settings_choice = if settings_sim {
+        Some(SettingsChoice::Simulated)
+    } else {
+        settings_port.map(SettingsChoice::Serial)
+    };
+
     let source = DemoSource::new(drone);
     let stop = AtomicBool::new(false);
     let on_ready = |addr: SocketAddr| {
         let url = format!("http://{addr}/");
         println!("Flight UI (DEMO — {}) listening on {url}", drone.nom);
-        println!("Read-only local server (127.0.0.1 only). Press Ctrl-C to stop.");
+        match &settings_choice {
+            None => println!("Read-only local server (127.0.0.1 only). Press Ctrl-C to stop."),
+            Some(SettingsChoice::Simulated) => {
+                println!("Settings editor enabled on a SIMULATED board (not hardware).");
+                println!("Local server on 127.0.0.1 only; settings editing uses one guarded route. Press Ctrl-C to stop.");
+            }
+            Some(SettingsChoice::Serial(path)) => {
+                println!(
+                    "Settings editor enabled on serial port {path} (NOT VERIFIED on hardware)."
+                );
+                println!("Local server on 127.0.0.1 only; settings editing uses one guarded route. Press Ctrl-C to stop.");
+            }
+        }
         if open_browser {
             try_open_browser(&url);
         }
     };
 
     // If the default port is busy, fall back to an ephemeral loopback port.
-    let result = match run_blocking(port, source, STREAM_INTERVAL, &stop, on_ready) {
-        Err(e) if port == DEFAULT_PORT && e.kind() == std::io::ErrorKind::AddrInUse => {
-            let fallback_source = DemoSource::new(drone);
-            run_blocking(0, fallback_source, STREAM_INTERVAL, &stop, on_ready)
+    let result = if let Some(choice) = settings_choice.as_ref() {
+        let service = match build_service(choice) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Could not start the settings worker: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match run_blocking_with_settings(port, source, STREAM_INTERVAL, &stop, on_ready, service) {
+            Err(e) if port == DEFAULT_PORT && e.kind() == std::io::ErrorKind::AddrInUse => {
+                let fallback_source = DemoSource::new(drone);
+                let fallback_service = match build_service(choice) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("Could not start the settings worker: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                run_blocking_with_settings(
+                    0,
+                    fallback_source,
+                    STREAM_INTERVAL,
+                    &stop,
+                    on_ready,
+                    fallback_service,
+                )
+            }
+            other => other,
         }
-        other => other,
+    } else {
+        match run_blocking(port, source, STREAM_INTERVAL, &stop, on_ready) {
+            Err(e) if port == DEFAULT_PORT && e.kind() == std::io::ErrorKind::AddrInUse => {
+                let fallback_source = DemoSource::new(drone);
+                run_blocking(0, fallback_source, STREAM_INTERVAL, &stop, on_ready)
+            }
+            other => other,
+        }
     };
 
     match result {

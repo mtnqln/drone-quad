@@ -1,5 +1,5 @@
 [workspace]
-members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "diagnostic", "fixed", "boards/ares-crossfire/backup", "boards/ares-crossfire/flash", "boards/ares-crossfire/show", "m3", "contest", "ui", "research", "boards/ares-crossfire/virtual"]
+members = ["vol", "simulation", "port", "simu", "simu/log", "drivers", "log", "settings", "setup", "diagnostic", "fixed", "boards/ares-crossfire/backup", "boards/ares-crossfire/flash", "boards/ares-crossfire/show", "m3", "contest", "ui", "research", "boards/ares-crossfire/virtual"]
 exclude = ["boards/geprc-f405", "boards/ares-crossfire"]
 resolver = "2"
 
