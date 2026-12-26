@@ -23,6 +23,14 @@ pub enum PlantFault {
     None,
     /// Two ESC/motor wires swapped (`a` and `b` in 0..4).
     SwappedMotors(usize, usize),
+    /// Command index for each physical motor, a permutation of 0..4.
+    MotorOrder([usize; 4]),
+    /// Same thrust and yaw model as ReversedMotor, for any subset.
+    ReversedMotors([bool; 4]),
+    /// Board rolled by pi on an upright vehicle.
+    BoardInverted,
+    /// Sign error on one gyro axis only.
+    GyroInverted(usize),
     /// One wrong-handed or upside-down propeller: pushes down (`-0.5` thrust), normal yaw drag.
     WrongProp(usize),
     /// One motor spinning backwards with normal prop: pushes down (`-0.5` thrust), inverted yaw.
@@ -295,6 +303,16 @@ impl ContactBody {
         match fault {
             PlantFault::None | PlantFault::BoardYawDeg(_) | PlantFault::UpsideDown { .. } => {}
             PlantFault::SwappedMotors(a, b) => motor_map.swap(a, b),
+            PlantFault::MotorOrder(order) => motor_map = order,
+            PlantFault::ReversedMotors(mask) => {
+                for (i, reversed) in mask.into_iter().enumerate() {
+                    if reversed {
+                        thrust_sign[i] = -0.5;
+                        yaw_sign[i] = -1.;
+                    }
+                }
+            }
+            PlantFault::BoardInverted | PlantFault::GyroInverted(_) => {}
             PlantFault::WrongProp(m) => thrust_sign[m] = -0.5,
             PlantFault::ReversedMotor(m) => {
                 thrust_sign[m] = -0.5;
@@ -749,6 +767,16 @@ pub fn run_fault_with(
     let dt = 1.0 / f64::from(hz);
     let mut start = trial.start;
     start.position[2] = start.position[2].max(HALF_HEIGHT);
+    match trial.fault {
+        PlantFault::MotorOrder(mut order) => {
+            order.sort_unstable();
+            if order != [0, 1, 2, 3] {
+                return Err(Erreur::Parametre);
+            }
+        }
+        PlantFault::GyroInverted(3..) => return Err(Erreur::Parametre),
+        _ => {}
+    }
     let mut body = ContactBody::new(trial.physique, start, trial.fault);
     body.force = body
         .compute_forces(
@@ -779,10 +807,6 @@ pub fn run_fault_with(
     let mut pilote = Pilote::new(trial.drone, Some(hold_z));
     crate::study::trim(&mut pilote, trial.power);
 
-    let board_deg = match trial.fault {
-        PlantFault::BoardYawDeg(d) => d,
-        _ => 0,
-    };
     let fault_ref_us = match trial.fault {
         PlantFault::MidAirPropLoss { at_us, .. } | PlantFault::Impact { at_us, .. } => Some(at_us),
         _ => None,
@@ -844,9 +868,18 @@ pub fn run_fault_with(
         });
 
         let mut imu = sensors.mesurer(t_us as f64 * 1e-6, &state, body.force, rotor, &alea.bruit());
-        if board_deg != 0 {
-            imu.gyro = rotate_board(imu.gyro, board_deg);
-            imu.accel = rotate_board(imu.accel, board_deg);
+        match trial.fault {
+            PlantFault::BoardYawDeg(deg) => {
+                imu.gyro = rotate_board(imu.gyro, deg);
+                imu.accel = rotate_board(imu.accel, deg);
+            }
+            PlantFault::BoardInverted => {
+                let flip = |[x, y, z]: V3| [x, -y, -z];
+                imu.gyro = flip(imu.gyro);
+                imu.accel = flip(imu.accel);
+            }
+            PlantFault::GyroInverted(axis) => imu.gyro[axis] *= -1.,
+            _ => {}
         }
         if trial.clip_accel {
             imu.accel = imu.accel.map(|v| v.clamp(-157., 157.));
