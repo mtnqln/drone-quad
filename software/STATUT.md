@@ -1,5 +1,7 @@
 # Software status
 
+**Two stages of gains (issue 278)** — The kernel can change to better gains once the takeoff check found a healthy flight. **Not active:** the new gains are 16 to 20 % better than today and pass all present tests, but failed the [rule written in advance](contest/README.md): `grand-drone` stays behind the classic controller, and both drones crash slightly more with half the thrust. Motor values are identical to before. Next, a human decides if these two points must stay in the rule.
+
 **Takeoff wiring (issue 267)** — Both kernels met the original deadlines on [5,000 simulated Crossfire starts](boards/ares-crossfire/WIRING.md). No new stops in 12,000 correctly wired starts. Seven underpowered ground stops still fail the strict flight test. Multiple reversed motors can stay powered on the ground. Next, study how to verify direction independently and recover near vertical. Hardware unverified.
 
 **Crossfire defect hunt (issue 257)** — 13,008 random flights of the real board code, [11,008 compared with f32](boards/ares-crossfire/tests/hunt.rs), drone values assumed. Two defects fixed: one gyro reading over 32 rad/s stopped the motors in flight, and the descent throttle could climb away after a radio loss. Next, a human measures the thrust and accepts the 50 ms gyro tolerance.
