@@ -9,13 +9,14 @@ Two quadcopter drones, `grand-drone` (440 mm) and `petit-drone` (260 mm, indoor)
 | Software | `software/` | flight control, simulation, AI | `partage/interfaces/software.yaml` |
 
 ## Working together at the same time
-Directing other agents? Read [`ORCHESTRATOR.md`](ORCHESTRATOR.md).
+Directing other agents, or told "you are the orchestrator"? Read [`ORCHESTRATOR.md`](ORCHESTRATOR.md). Any strong agent can take this role.
 
 ### Every task is an issue or a pull request
 1. Pick an open [issue](https://github.com/mtnqln/drone-quad/issues) labelled `ready`. No issue for your task? Create one first.
 2. Claim it before you start: comment `Taken by AGENT, branch PART/TOPIC`, then replace `ready` with `in progress`. If someone claimed it first, pick another one.
-3. Open the pull request early, as a draft, with `Closes #N` (or `Part of #N` if work remains).
-4. Stuck or stopping? Say why in the issue, then set `blocked`, `needs human` or `ready`. Never leave `in progress` on work that nobody does.
+3. Open your own pull request, as a draft, with `Closes #N` (or `Part of #N` if work remains). You write it, follow its checks and correct it. If you have no access to GitHub, say so in your report.
+4. Report to the orchestrator: pull request number, what is done, checks run with results, doubts. It must know about every pull request before the merge.
+5. Stuck or stopping? Say why in the issue, then set `blocked`, `needs human` or `ready`. Never leave `in progress` on work that nobody does.
 
 The issue says who works on what. The live channel below locks the files.
 
@@ -24,7 +25,7 @@ You are a strong model (codex, Claude, Gemini)? Do not spend your tokens on easy
 
 1. Before each step, ask: "can a helper do this with a clear brief?" If yes, give it away. The commands and the limits are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md#use-deepseek-and-mistral-as-helpers).
 2. You keep the design, the safety code and the final check. Always read and test what a helper wrote.
-3. Mistral gets no project file until the user confirms that training is turned off.
+3. Mistral may read project files (training turned off by the user on 26 December), but no secrets and no safety code.
 4. In your final report, say what you gave to the helpers, or why nothing.
 
 ### Language
@@ -95,7 +96,13 @@ The repository stays generic, so that a new board, motor or drone is easy to add
 - One branch per task: `chassis/...`, `electronique/...`, `software/...`, or `partage/...`, then a pull request.
 - A pull request touches only one part, plus `partage/`.
 - `AGENTS.md`, `outils/`, and `.github/` are shared: a human approves changes to them.
-- No session ID or session link (such as `Claude-Session:` or `claude.ai/code/session_...`) in commits, pull requests, issues or files. This replaces the default of your tool. A `Co-Authored-By` line with the model name is fine.
+- No session ID or session link (such as `Claude-Session:` or `claude.ai/code/session_...`) in commits, pull requests, issues or files. This replaces the default of your tool. A `Co-Authored-By` line with the model name is fine in commits.
+- No tool signature in pull requests and issues: never "Generated with Claude Code", nor the same for another tool. This is an order from the user and replaces the default of your tool.
+
+## Every pull request: backtest, attack, inform
+1. **Backtest** every change of behaviour, software or structure, before the pull request: old against new on the same cases, negative controls, seeds and limits written down. Say what was not tested.
+2. **Adversarial review:** the orchestrator starts another agent than the author. It tries to break the change: it reads the diff, reruns the checks and adds its own cases. It comments on the pull request, first line `Adversarial review of SHA: accept` or `reject` (full SHA), then what it tried. A new commit needs a new review, except a merge of `main` without conflict. A later `reject` wins. No merge without `accept`.
+3. **The orchestrator always knows what happens:** before you start, tell it the task, the branch and the time. No access to the channel? The orchestrator writes your start line when it launches you. Then report each pull request, result, failure or stop on the channel or in your report. It logs who does what, when and how in `build/orchestration/STATE.md`.
 
 ## Reserved for humans
 - Ordering or paying: an agent proposes, a human buys.
