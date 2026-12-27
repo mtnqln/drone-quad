@@ -1,0 +1,122 @@
+diff --git a/software/vol/src/cascade.rs b/software/vol/src/cascade.rs
+index dedb2ab..93c5ad1 100644
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -213,7 +213,9 @@ impl Cascade {
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            // Allow up to 8% static effort per axis only during level hold.
++            let limit = if target == [0.; 3] { 2. } else { 0.85 };
++            (0.2 + (throttle - 0.22) * 25. * 0.375).min(limit)
+         } else {
+             0.2
+         };
+@@ -274,3 +276,17 @@ impl Cascade {
+         Some(result)
+     }
+ }
++
++#[test]
++fn level_hold_trim() {
++    for dt in [0.001, 0.0005] {
++        let mut c = Cascade::default();
++        for _ in 0..4000 {
++            c.step([0.; 3], [0.06, -0.06], [0., 0., -0.15], 0.45, dt)
++                .unwrap();
++        }
++        assert!((c.integral[1] - 2.).abs() < 1e-5);
++        c.reset();
++        assert_eq!(c.integral, [0.; 3]);
++    }
++}
+diff --git a/software/contest/src/present.rs b/software/contest/src/present.rs
+index 423d124..c0c78ec 100644
+--- a/software/contest/src/present.rs
++++ b/software/contest/src/present.rs
+@@ -108,7 +108,9 @@ impl ControlLaw for TunedCascadeLaw {
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            // Allow up to 8% static effort per axis only during level hold.
++            let limit = if target == [0.; 3] { 2. } else { 0.85 };
++            (0.2 + (throttle - 0.22) * 25. * 0.375).min(limit)
+         } else {
+             0.2
+         };
+diff --git a/software/fixed/src/control.rs b/software/fixed/src/control.rs
+index de7c944..cb8c44c 100644
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -51,6 +51,7 @@ pub(crate) struct Controller {
+     integral: [i32; 3],
+     inhibited: bool,
+     trim: bool,
++    pub level: bool,
+     previous: Option<[i32; 3]>,
+ }
+
+@@ -127,7 +128,9 @@ impl Controller {
+             next[2] = (z + next[2]).clamp(-200_000, 200_000);
+             if self.trim || x.abs().max(y.abs()) > 200_000 {
+                 let cap = if self.trim {
+-                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
++                    // Allow up to 8% static effort per axis only during level hold.
++                    let limit = if self.level { 2_000_000 } else { 850_000 };
++                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(limit)
+                 } else {
+                     200_000
+                 };
+@@ -332,3 +335,17 @@ mod trim_tests {
+         }
+     }
+ }
++
++#[test]
++fn level_hold_trim() {
++    for dt in [500, 1000] {
++        let mut c = Controller {
++            level: true,
++            ..Controller::default()
++        };
++        for _ in 0..4000 {
++            c.step([-270_000, 270_000, 0], [0, 0, -150_000], 450_000, dt);
++        }
++        assert_eq!(c.integral[1], 2_000_000);
++    }
++}
+diff --git a/software/fixed/src/lib.rs b/software/fixed/src/lib.rs
+index b58121f..59e421d 100644
+--- a/software/fixed/src/lib.rs
++++ b/software/fixed/src/lib.rs
+@@ -455,6 +455,8 @@ impl Kernel {
+             let angles = self.observer.angles();
+             plan.rates = control::rates(target, angles);
+             plan.throttle = t;
++            plan.level = target == [0; 3];
++            self.pid.level = plan.level;
+             let drive = self.pid.step(plan.rates, gyro, t, dt);
+             if window != 0 {
+                 if let Some(reason) =
+diff --git a/software/fixed/src/split.rs b/software/fixed/src/split.rs
+index 5ce5e31..3af7225 100644
+--- a/software/fixed/src/split.rs
++++ b/software/fixed/src/split.rs
+@@ -9,6 +9,7 @@ pub const MAX_AGE: u64 = 2500;
+ pub(super) struct Setpoint {
+     pub rates: [i32; 3],
+     pub throttle: i32,
++    pub level: bool,
+     bias: [i32; 3],
+     mode: Mode,
+     flown: bool,
+@@ -232,6 +233,7 @@ impl Fast {
+                 *r += d;
+             }
+         }
++        self.pid.level = self.plan.level && delta == [0; 3];
+         let drive = self.pid.step(rates, gyro, self.plan.throttle, dt);
+         (drive.motors, job)
+     }

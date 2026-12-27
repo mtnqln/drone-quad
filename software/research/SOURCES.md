@@ -971,3 +971,82 @@ contribution before updating. Gate tests overlap.
   Estimation is already the larger RMS term in both groups. The observer
   cannot distinguish all sustained acceleration and bias with these sensors.
   No true angles are fed back.
+
+#### Issue 323 candidates and locked final rule
+
+All three candidates preserve #313's entry gate, inhibition until low throttle,
+slew, integral gains, throttle ramp and mixer anti-windup. Only the ceiling
+on boosted roll/pitch effort changes. The safety code stays identical.
+All thresholds are simulation hypotheses. No staged gain set from #278,
+takeoff timer or blanket increase in integral gain. The #278 comparison is
+in [contest](../contest/README.md), #313 above. Archived patches include
+the contest copy. Apply from repository root with `git apply` in a disposable
+copy of the baseline.
+
+Tuning, base 1900000 as above plus six attacks at 1901000 and a weak-motor
+knock at 1902000. Same 32 indices in all cells. Changes in the equal-weight
+mean of gust, real descent and weak motor. The last column is the upper peak
+of the six linked Crossfire replays, baseline 24,938 cycles.
+
+| Candidate and physical hypothesis | grand | petit | cycles |
+|---|---:|---:|---:|
+| [A](steady323/A.patch) Level hold can spend up to 0.080 if all commands are zero | −27.57% | −8.95% | 26,496 |
+| [B](steady323/B.patch) With settled yaw below 0.125 rad/s and zero yaw request, allow 0.072 | −1.02% | −1.58% | 24,975 |
+| [C](steady323/C.patch) Strong uncommanded yaw suggests an imbalanced corner | −21.62% | −5.36% | 25,180 |
+
+**Choose C for one independent evaluation.** Of the two inside the cycle
+limit it reduces the load error most on both drones. Allow up to 0.068
+with zero yaw request and absolute filtered yaw ≥0.20 rad/s. Keep this
+reserve while either incoming axis still uses more than 0.034, still
+requiring trim and zero yaw request. No increase to the default 0.008.
+At zero throttle the larger stored effort can take up to 16 active updates
+to clear instead of nine. Disarm and stops still reset immediately.
+
+None qualified in tuning. A and C added grand float stops in the damaged
+propeller attack at both rates. B barely moved either mean. C is unlikely
+to pass petit. No further selection after this point. The gzip tuning
+reports in [steady323](steady323) include two real negative controls.
+Reducing angle gain 4.5 → 3.6 slows the corrected halfway response
+19.6–23.5% in eight cells. Multiplying roll/pitch integral effort by ten
+causes excess overshoot in four fixed cells and stops on weak-motor
+knocks in both kernels. Both judges refused both controls. These controls
+only use the tuning fleets. A three-index smoke test at 1910000 checked
+the extended fault harness and rejected unchanged code for lack of gain.
+
+**Final seeds and decision before the run.** Exactly one paired run against
+6256341. Cross both drones, both compiled kernels, 1000/2000 Hz. Use 200
+flights per case per cell, identical paired inputs, indices 0–199.
+Base 1950000 for the seven #313 groups, 1951000 for all six attacks,
+1952000 for weak motor plus the #313 knock. Use the existing FlightSpec
+seed mixer. For the other 32 cases use 1953000–1953199 directly, including
+the #313 motor draw and clipped acceleration. Wrong and missing propeller,
+reversed motor, arm snag, pinned flat and board turned 180° each have
+standard takeoff and ramps of 1.5, 3 and 5 s. Healthy has flight and the
+same three ramps. Loss is at 1 s, 2 s and random 1–4 s. Hard landings from
+2.5 m at 60% hover thrust alternate touch-and-go and idle. Require touchdown
+faster than 1.8 m/s. Total 73,600 flights per version plus the unchanged
+eight deterministic #313 integer margin fixtures.
+
+- Run [integral_judge.py](integral_judge.py) unchanged with the corrected
+  halfway measure, including its legacy 30% weak-motor target, new crashes,
+  falls, stops, activity, single-step, overshoot, wobble and margin checks.
+  Report the #323 gates separately in [judge.py](steady323/judge.py).
+- For each drone the mean over the 12 equally weighted group × rate ×
+  kernel means of gust, descent_real and weak_motor must fall ≥15%.
+  In every cell no group mean angle may rise >2%, including attacks and
+  weak knocks. Step mean halfway time at most +1%, mean overshoot at
+  most +1 percentage point. Yaw uses commanded rate.
+- Preserve every baseline fault stop by seed, no later in both absolute
+  and fault-relative time. No stop on healthy flight, step, gust, real
+  descent, low battery, late read, knock, weak knock or hard landing.
+  Keep motor latch assertions and ≤0.01 integral jump before limiting.
+- Require unchanged existing tests including the fault and mutation tests,
+  new regressions, negative controls rejected, six linked motor replays
+  ≤25,200 cycles, final project checks green. Any failure rejects both
+  kernels and the contest change. Keep patches for research only.
+
+From software with the above environment, use `nice python3 -B research/steady323/study.py tune old A B C slow huge`
+and `python3 -B research/steady323/judge.py slow` (or another label).
+The locked command is `nice python3 -B research/steady323/study.py final`.
+It saves each batch under build/steady323 and refuses to overwrite a final.
+To audit the archived data alone use `python3 -B research/steady323/judge.py`.

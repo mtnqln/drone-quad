@@ -1,0 +1,104 @@
+diff --git a/software/vol/src/cascade.rs b/software/vol/src/cascade.rs
+index dedb2ab..e08f01a 100644
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -213,7 +213,15 @@ impl Cascade {
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            // Strong uncommanded yaw can signal an unbalanced corner.
++            // Keep the reserve only while the extra trim is in use.
++            let limit = if target[2] == 0. && (gyro[2].abs() >= 0.2 || x.abs().max(y.abs()) > 0.85)
++            {
++                1.7
++            } else {
++                0.85
++            };
++            (0.2 + (throttle - 0.22) * 25. * 0.375).min(limit)
+         } else {
+             0.2
+         };
+@@ -274,3 +282,20 @@ impl Cascade {
+         Some(result)
+     }
+ }
++
++#[test]
++fn yaw_reserve_trim() {
++    for dt in [0.001, 0.0005] {
++        let mut c = Cascade::default();
++        for _ in 0..4000 {
++            c.step([0.; 3], [0.06, -0.06], [0., 0., -0.2], 0.45, dt)
++                .unwrap();
++        }
++        assert_eq!(c.integral[1], 1.7);
++        for _ in 0..100 {
++            c.step([0., 0., 0.25], [0.06, -0.06], [0., 0., -0.125], 0.45, dt)
++                .unwrap();
++        }
++        assert_eq!(c.integral[1], 0.85);
++    }
++}
+diff --git a/software/contest/src/present.rs b/software/contest/src/present.rs
+index 423d124..6a7e50a 100644
+--- a/software/contest/src/present.rs
++++ b/software/contest/src/present.rs
+@@ -108,7 +108,15 @@ impl ControlLaw for TunedCascadeLaw {
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            // Strong uncommanded yaw can signal an unbalanced corner.
++            // Keep the reserve only while the extra trim is in use.
++            let limit = if target[2] == 0. && (gyro[2].abs() >= 0.2 || x.abs().max(y.abs()) > 0.85)
++            {
++                1.7
++            } else {
++                0.85
++            };
++            (0.2 + (throttle - 0.22) * 25. * 0.375).min(limit)
+         } else {
+             0.2
+         };
+diff --git a/software/fixed/src/control.rs b/software/fixed/src/control.rs
+index de7c944..6dc1141 100644
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -127,7 +127,16 @@ impl Controller {
+             next[2] = (z + next[2]).clamp(-200_000, 200_000);
+             if self.trim || x.abs().max(y.abs()) > 200_000 {
+                 let cap = if self.trim {
+-                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
++                    // Strong uncommanded yaw can signal an unbalanced corner.
++                    // Keep the reserve only while the extra trim is in use.
++                    let limit = if rates[2] == 0
++                        && (gyro[2].abs() >= 200_000 || x.abs().max(y.abs()) > 850_000)
++                    {
++                        1_700_000
++                    } else {
++                        850_000
++                    };
++                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(limit)
+                 } else {
+                     200_000
+                 };
+@@ -332,3 +341,18 @@ mod trim_tests {
+         }
+     }
+ }
++
++#[test]
++fn yaw_reserve_trim() {
++    for dt in [500, 1000] {
++        let mut c = Controller::default();
++        for _ in 0..4000 {
++            c.step([-270_000, 270_000, 0], [0, 0, -200_000], 450_000, dt);
++        }
++        assert_eq!(c.integral[1], 1_700_000);
++        for _ in 0..100 {
++            c.step([-270_000, 270_000, 250_000], [0, 0, -125_000], 450_000, dt);
++        }
++        assert_eq!(c.integral[1], 850_000);
++    }
++}
