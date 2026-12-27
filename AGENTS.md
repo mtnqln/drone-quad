@@ -101,8 +101,8 @@ The repository stays generic, so that a new board, motor or drone is easy to add
 
 ## Every pull request: backtest, attack, inform
 1. **Backtest** every change of behaviour, software or structure, before the pull request: old against new on the same cases, negative controls, seeds and limits written down. Say what was not tested.
-2. **Adversarial review:** the orchestrator starts another agent than the author. It tries to break the change: it reads the diff, reruns the checks and adds its own cases. It comments on the pull request, first line `Adversarial review of SHA: accept` or `reject`, then what it tried. A new commit needs a new review. No merge without `accept`.
-3. **The orchestrator always knows what happens:** before you start, tell it the task, the branch and the time. Then report each pull request, result, failure or stop on the channel or in your report. It logs who does what, when and how in `build/orchestration/STATE.md`.
+2. **Adversarial review:** the orchestrator starts another agent than the author. It tries to break the change: it reads the diff, reruns the checks and adds its own cases. It comments on the pull request, first line `Adversarial review of SHA: accept` or `reject` (full SHA), then what it tried. A new commit needs a new review, except a merge of `main` without conflict. A later `reject` wins. No merge without `accept`.
+3. **The orchestrator always knows what happens:** before you start, tell it the task, the branch and the time. No access to the channel? The orchestrator writes your start line when it launches you. Then report each pull request, result, failure or stop on the channel or in your report. It logs who does what, when and how in `build/orchestration/STATE.md`.
 
 ## Reserved for humans
 - Ordering or paying: an agent proposes, a human buys.

@@ -8,7 +8,7 @@ The user can give this role to codex, Gemini or Claude at any time: "you are the
 **When you arrive:**
 1. Read `AGENTS.md`, this file, `ORCHESTRATOR_MEMORY.md`, then the end of `build/orchestration/STATE.md` (local log, the newest).
 2. Check what is true now: `gh pr list`, `gh issue list`, `git worktree list`, `python3 outils/canal.py etat`, and the running processes. Do not start again a task that still runs.
-3. Say it on the channel: `python3 outils/canal.py --agent NAME dire "I am the orchestrator now"`. One orchestrator at a time: if another one still works, ask the user.
+3. Read `canal.py lire` first. If another orchestrator is active, ask the user and wait. Otherwise say it on the channel: `python3 outils/canal.py --agent NAME dire "I am the orchestrator now"`.
 4. Tell the user in 5 lines: what is merged, what runs, what waits for them. Then continue.
 
 **While you work:** write each start, result and decision in `STATE.md`, in one line. Update `ORCHESTRATOR_MEMORY.md` after each merge. A user decision goes there the same day, never only in your own memory.
@@ -160,7 +160,9 @@ agy --mode plan --new-project -p "Review PR N, read only."
 4. `low` for simple edits, `medium` by default, `high` only for a review.
 5. Run `agy usage` before and after a task to learn the real cost. The price gap comes from public API prices, the effect on this quota is not measured yet.
 
-Launch them in the background. With these options codex can commit, push and use `gh`, tested on 27 December. It cannot write in the main checkout: take its locks for it if the channel refuses.
+Launch them in the background. With these options codex reaches GitHub and writes in `.git`: tested in its sandbox on 27 December. A full commit, push and pull request by codex is *not verified* yet.
+
+**Limits for every agent with network access, put them in its brief:** push only your own branch. Never push to `main`, never force push, never merge. Never edit `.git/hooks` or `.git/config`, never touch another branch or worktree, never print or copy a token. Do not count on GitHub to enforce this: after each run, the orchestrator checks `git log origin/main`, `.git/hooks` and `.git/config`. It cannot write in the main checkout: take its locks for it if the channel refuses.
 
 **A good brief contains:** the files to read, the expected result, the folders to write in, the bans, the check commands, and "invent nothing: if you are not sure, write *not verified*".
 
@@ -169,7 +171,7 @@ Launch them in the background. With these options codex can commit, push and use
 1. Read the diff, not only the agent's report.
 2. Rerun yourself `python3 outils/spec.py check`, `python3 -m unittest discover -s outils` and `./software/drone test`. CI also runs the Rust checks when `software/` or the interfaces change.
 3. Check links, totals, and that each cited source is in Git.
-4. Have important PRs reviewed by an agent other than the author.
+4. Check that the PR has `Adversarial review of SHA: accept` for its last commit.
 5. Wait for CI, then `gh pr merge N --merge --match-head-commit SHA`.
 6. One PR per part. The text of a PR is written by its author. You correct it only if it is wrong. If one part breaks another part's tests, fix the other first, in its own PR.
 

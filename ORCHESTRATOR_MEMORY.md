@@ -14,7 +14,7 @@ That sentence is the approval to start the wave below. Do this:
 
 ## Open work to finish first
 If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
-- **#323, hold the angle under a steady load:** codex, branch `software/steady-load`, brief `n323.txt`, starts at 20:01 on 27 December with `later323.sh`. A logout of the computer stops it: check, then run the script again. It touches both kernels, so another agent reviews it.
+- **#323, hold the angle under a steady load:** codex, branch `software/steady-load`, brief `n323.txt`, to start after 20:00 on 27 December: `later323.sh`. A logout stops it: check `pgrep -af later323`, then run it again. It touches both kernels, so another agent reviews it.
 - **#316, second final against the real Betaflight (PR 324):** in our simulator, a well tuned Betaflight 2026.12.2 scores 0.891 (large) and 0.877 (small), our kernel 1.000, a clear difference. **Do not say that we beat Betaflight.** We follow the stick better. We are worse in gusts, in descent and with a weak motor: this is #323.
 - **#278, better gains:** draft PR 286 and 295, do not merge. Refused by the safety rule, and slower to the stick than we thought: gain 14 to 28 %.
 - **#318, #264, lost propeller on the small drone:** stopping the motors at once is refused, it hits the ground harder. The user must choose, see below.
@@ -23,7 +23,7 @@ If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
 - **Quotas seen on 27 December:** codex back at 20:00, Gemini on 31 December around 11:45, Mistral on 7 January, DeepSeek unknown, Claude 89 % of the week used, reset on 29 December 13:00.
 
 **When the user says "on fait la carte": the real Crossfire board** (they hold the cable and the tweezers; ask before each step):
-1. The user has typed `sudo usermod -aG uucp $USER`. They must still log out and in: `id -nG` must show `uucp`.
+1. Done on 27 December: the account is in `uucp` (check with `id -nG`).
 2. Propellers off, flight battery unplugged. The chip is revision X: good (photo of 26 December). A jumper wire with two metal pins joins the BOOT0 holes.
 3. In the MAIN folder, `bash` first: `backup` in this order, see [its README](software/boards/ares-crossfire/backup/README.md): `settings` in normal mode, BOOT0, `identify`, `save`, `check`, power off and on, `check` again, second copy on another disk.
 4. **Stop there.** Writing our program needs a separate yes: image without motors, built from main by `./software/drone crossfire`, which must say GOOD that day (it did on 26 December). The user types the words of the flash tool.
@@ -63,7 +63,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Page: look B, the dark car dashboard, on main since #276. The web page stays until the Rust window has everything and the user agrees.
 - Everything stays inside the project folder, no global installation.
 - The software aims to replace Betaflight: safe, fast, simple to use (decision 0006). All 10 ideas of `software/BETAFLIGHT.md` are accepted (#90); 7 are done, 3 wait for hardware: motor curve, CRSF, second board.
-- All embedded code is low-level Rust, as fast as possible, and every gain is measured. Gemini: Helium by default, Neon for harder tasks (its reports are flattering: recompute). Agents may push, merge and close issues here; `AGENTS.md`, `outils/` and `.github/` need the user first.
+- All embedded code is low-level Rust, as fast as possible, and every gain is measured. Gemini: Helium by default, Neon for harder tasks (its reports are flattering: recompute). The orchestrator merges, after CI and an `accept` review, and closes issues. Other agents push only their own branch and never merge. `AGENTS.md`, `outils/` and `.github/` need the user first.
 - Pull requests and issues never carry a tool signature such as "Generated with Claude Code" (order of 27 December). Each agent opens and follows its own pull request, then reports to the orchestrator.
 - The orchestrator can be replaced at any time by codex, Gemini or Claude. State and decisions stay in the repository. Claude works until about 95 % of its week, then saves and stops.
 - The AI sends requests through the port. It never drives the motors.
