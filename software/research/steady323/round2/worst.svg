@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 634" role="img">
+<title>Worst gust and descent flights before changes</title>
+<desc>Mean square tilt error in 250 ms intervals, shown as root mean square in degrees. Estimation drift grows through gust flights. Descent starts with large control error.</desc>
+<rect width="960" height="634" fill="#fafbfc"/>
+<g font-family="sans-serif" fill="#1e293b" font-size="14">
+<text x="34" y="34" font-size="21" font-weight="bold">Worst tuning flights · baseline</text>
+<text x="34" y="60">Roll and pitch RMS in 250 ms bins  /  simulation</text>
+<path d="M535 43h32" stroke="#1163b6" stroke-width="3" /><text x="575" y="48">Estimation</text>
+<path d="M675 43h32" stroke="#b94714" stroke-width="3" stroke-dasharray="7 3"/><text x="715" y="48">Control</text>
+<path d="M815 43h32" stroke="#172534" stroke-width="3" /><text x="855" y="48">Total</text>
+<g transform="translate(62,126)">
+<text font-size="16" font-weight="bold" y="-19">Gust · grand-drone</text><text x="394" text-anchor="end" y="-19">vol · 2 kHz · #20</text>
+<path d="M0 174h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="179">0°</text>
+<path d="M0 116h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="121">2°</text>
+<path d="M0 58h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="63">4°</text>
+<path d="M0 0h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="5">6°</text>
+<text text-anchor="middle" x="0.0" y="197">0.5 s</text>
+<text text-anchor="middle" x="98.5" y="197">1.5 s</text>
+<text text-anchor="middle" x="197.0" y="197">2.5 s</text>
+<text text-anchor="middle" x="295.5" y="197">3.5 s</text>
+<text text-anchor="middle" x="394.0" y="197">4.5 s</text>
+<polyline points="12.3,168.2 36.9,163.3 61.6,157.6 86.2,151.5 110.8,145.7 135.4,140.3 160.1,135.0 184.7,128.7 209.3,120.2 233.9,111.0 258.6,102.0 283.2,93.0 307.8,83.6 332.4,73.4 357.1,66.3 381.7,58.4" stroke="#1163b6"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,110.2 36.9,114.3 61.6,120.5 86.2,124.3 110.8,125.3 135.4,125.6 160.1,125.5 184.7,124.9 209.3,125.6 233.9,124.7 258.6,123.6 283.2,123.5 307.8,126.7 332.4,128.1 357.1,128.7 381.7,130.0" stroke="#b94714" stroke-dasharray="7 3" fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,106.1 36.9,107.7 61.6,108.5 86.2,106.2 110.8,101.8 135.4,97.5 160.1,93.2 184.7,87.5 209.3,82.6 233.9,76.3 258.6,69.9 283.2,63.2 307.8,56.1 332.4,46.4 357.1,37.5 381.7,29.2" stroke="#172534"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g transform="translate(524,126)">
+<text font-size="16" font-weight="bold" y="-19">Gust · petit-drone</text><text x="394" text-anchor="end" y="-19">vol · 2 kHz · #11</text>
+<path d="M0 174h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="179">0°</text>
+<path d="M0 116h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="121">2°</text>
+<path d="M0 58h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="63">4°</text>
+<path d="M0 0h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="5">6°</text>
+<text text-anchor="middle" x="0.0" y="197">0.5 s</text>
+<text text-anchor="middle" x="98.5" y="197">1.5 s</text>
+<text text-anchor="middle" x="197.0" y="197">2.5 s</text>
+<text text-anchor="middle" x="295.5" y="197">3.5 s</text>
+<text text-anchor="middle" x="394.0" y="197">4.5 s</text>
+<polyline points="12.3,163.5 36.9,161.8 61.6,159.8 86.2,158.4 110.8,155.9 135.4,150.9 160.1,141.9 184.7,133.2 209.3,125.8 233.9,115.9 258.6,105.5 283.2,95.9 307.8,89.2 332.4,89.1 357.1,82.1 381.7,70.4" stroke="#1163b6"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,104.0 36.9,108.4 61.6,111.1 86.2,113.9 110.8,116.7 135.4,121.3 160.1,126.3 184.7,126.8 209.3,127.6 233.9,129.1 258.6,128.1 283.2,127.4 307.8,124.1 332.4,121.5 357.1,125.4 381.7,128.3" stroke="#b94714" stroke-dasharray="7 3" fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,94.4 36.9,97.7 61.6,99.1 86.2,100.9 110.8,101.0 135.4,100.4 160.1,96.2 184.7,87.7 209.3,80.1 233.9,71.5 258.6,60.7 283.2,50.9 307.8,41.6 332.4,37.2 357.1,33.7 381.7,24.7" stroke="#172534"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g transform="translate(62,389)">
+<text font-size="16" font-weight="bold" y="-19">Descent · grand-drone</text><text x="394" text-anchor="end" y="-19">fixed · 1 kHz · #19</text>
+<path d="M0 174h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="179">0°</text>
+<path d="M0 116h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="121">2°</text>
+<path d="M0 58h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="63">4°</text>
+<path d="M0 0h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="5">6°</text>
+<text text-anchor="middle" x="0.0" y="197">0.5 s</text>
+<text text-anchor="middle" x="98.5" y="197">1.5 s</text>
+<text text-anchor="middle" x="197.0" y="197">2.5 s</text>
+<text text-anchor="middle" x="295.5" y="197">3.5 s</text>
+<text text-anchor="middle" x="394.0" y="197">4.5 s</text>
+<polyline points="12.3,164.4 36.9,160.1 61.6,153.6 86.2,145.8 110.8,139.4 135.4,131.9 160.1,125.0 184.7,116.6 209.3,106.9 233.9,96.7 258.6,86.6 283.2,77.8 307.8,70.9 332.4,64.6 357.1,55.9 381.7,49.7" stroke="#1163b6"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,110.6 36.9,105.5 61.6,104.0 86.2,103.9 110.8,96.2 135.4,98.5 160.1,98.8 184.7,98.6 209.3,101.5 233.9,109.8 258.6,111.7 283.2,114.3 307.8,123.4 332.4,129.0 357.1,129.0 381.7,127.7" stroke="#b94714" stroke-dasharray="7 3" fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,109.5 36.9,103.1 61.6,99.7 86.2,94.4 110.8,76.7 135.4,67.9 160.1,59.7 184.7,51.2 209.3,45.3 233.9,41.7 258.6,32.5 283.2,28.8 307.8,35.7 332.4,40.6 357.1,37.8 381.7,31.7" stroke="#172534"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+<g transform="translate(524,389)">
+<text font-size="16" font-weight="bold" y="-19">Descent · petit-drone</text><text x="394" text-anchor="end" y="-19">vol · 1 kHz · #8</text>
+<path d="M0 174h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="179">0°</text>
+<path d="M0 116h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="121">2°</text>
+<path d="M0 58h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="63">4°</text>
+<path d="M0 0h394" stroke="#d4dce6"/><text x="-12" text-anchor="end" y="5">6°</text>
+<text text-anchor="middle" x="0.0" y="197">0.5 s</text>
+<text text-anchor="middle" x="98.5" y="197">1.5 s</text>
+<text text-anchor="middle" x="197.0" y="197">2.5 s</text>
+<text text-anchor="middle" x="295.5" y="197">3.5 s</text>
+<text text-anchor="middle" x="394.0" y="197">4.5 s</text>
+<polyline points="12.3,160.0 36.9,154.8 61.6,149.8 86.2,144.8 110.8,138.1 135.4,132.4 160.1,129.6 184.7,127.3 209.3,121.1 233.9,115.8 258.6,109.7 283.2,108.9 307.8,106.4 332.4,96.6 357.1,87.6 381.7,92.1" stroke="#1163b6"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,95.5 36.9,92.1 61.6,85.9 86.2,84.1 110.8,79.8 135.4,73.5 160.1,83.3 184.7,97.2 209.3,105.5 233.9,107.7 258.6,110.1 283.2,108.6 307.8,112.3 332.4,117.2 357.1,116.3 381.7,105.8" stroke="#b94714" stroke-dasharray="7 3" fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+<polyline points="12.3,81.7 36.9,73.1 61.6,62.0 86.2,55.8 110.8,45.4 135.4,33.9 160.1,41.2 184.7,52.7 209.3,56.7 233.9,55.5 258.6,52.3 283.2,49.1 307.8,47.5 332.4,40.8 357.1,30.2 381.7,24.9" stroke="#172534"  fill="none" stroke-width="2.8" stroke-linejoin="round"/>
+</g>
+</g></svg>
