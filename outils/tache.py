@@ -5,14 +5,15 @@ A lease is a comment on the issue. It expires after 12 hours without a sign of
 life: a renew, or a new commit on its branch. A pull request that is ready for
 review never expires. Nothing runs on a schedule: the next command sees it.
 """
-import argparse, json, re, subprocess, sys
+import argparse, json, re, secrets, subprocess, sys
 from datetime import datetime, timedelta, timezone
 
 TTL = timedelta(hours=12)
-MARK = re.compile(r"^LEASE-(TAKE|RENEW|RELEASE) agent=(\S+)(?: branch=(\S+))?")
+MARK = re.compile(r"^LEASE-(TAKE|RENEW|RELEASE) agent=(\S+)(?: branch=(\S+))?(?: over=(\S+))?")
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
-NAME = re.compile(r"[A-Za-z0-9._-]+$")
-BRANCH = re.compile(r"(chassis|electronique|software|partage)/[A-Za-z0-9._-]+$")
+NAME = re.compile(r"[A-Za-z0-9._-]+")
+BRANCH = re.compile(r"(chassis|electronique|software|partage)/[A-Za-z0-9._-]+")
+PAGE = 100          # comments that a list query of gh returns at most
 
 
 def when(text):
@@ -22,24 +23,21 @@ def when(text):
 def lease(comments, now, pushed=lambda branch: None, ready=lambda branch: False):
     """Replay the comments in the order of GitHub. Return the lease or None.
 
-    The lease is {agent, branch, seen, expired}. pushed(branch) is the date of
-    the last commit of the branch, ready(branch) tells if its PR awaits review.
+    A take counts when the issue is free, or when it names the current holder in
+    over= (the taker saw that lease expired). The first of two such takes wins.
+    Only the current lease is judged with today's pushes and pull requests:
+    pushed(branch) is the date of its last commit, ready(branch) tells if its
+    pull request awaits review.
     """
     held = None
-
-    def seen(at):
-        push = pushed(held["branch"])
-        return max(held["seen"], push) if push and push <= at else held["seen"]
-
     for c in comments:
         m = MARK.match(c.get("body", ""))
         if not m or c.get("authorAssociation") not in TRUSTED:
             continue
-        kind, agent, branch = m.groups()
+        kind, agent, branch, over = m.groups()
         at = when(c["createdAt"])
         mine = held and held["agent"] == agent
-        free = not held or (at - seen(at) > TTL and not ready(held["branch"]))
-        if kind == "TAKE" and branch and (free or mine):
+        if kind == "TAKE" and branch and (not held or held["agent"] == over):
             held = {"agent": agent, "branch": branch, "seen": at}
         elif kind == "RENEW" and mine:
             held["seen"] = at
@@ -47,32 +45,49 @@ def lease(comments, now, pushed=lambda branch: None, ready=lambda branch: False)
             held = None
     if not held:
         return None
-    last = seen(now)
+    push = pushed(held["branch"])
+    last = max(held["seen"], push) if push and push <= now else held["seen"]
     return dict(held, seen=last, expired=now - last > TTL and not ready(held["branch"]))
 
 
 def run(*args):
-    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    try:
+        r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        sys.exit("gh (GitHub CLI) is not installed")
     if r.returncode:
         sys.exit(f"gh {' '.join(args[:3])}: {r.stderr.strip() or 'failed'}")
     return r.stdout
 
 
+ISSUE = "number,title,state,labels,comments,updatedAt"
+PULL = "number,title,isDraft,headRefName,headRefOid,comments"
+
+
 class GitHub:
     def issue(self, n):
-        return json.loads(run("issue", "view", str(n), "--json", "number,title,state,labels,comments,updatedAt"))
+        return json.loads(run("issue", "view", str(n), "--json", ISSUE))
+
+    def pull(self, n):
+        return json.loads(run("pr", "view", str(n), "--json", PULL))
+
+    def every(self, kind, fields, limit, one):
+        found = json.loads(run(kind, "list", "--state", "open", "--limit", str(limit), "--json", fields))
+        if len(found) >= limit:
+            print(f"WARNING: more than {limit} open {kind}s, some are not shown", file=sys.stderr)
+        return [one(x["number"]) if len(x["comments"]) >= PAGE else x for x in found]
 
     def issues(self):
-        return json.loads(run("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,state,labels,comments,updatedAt"))
+        return self.every("issue", ISSUE, 300, self.issue)
 
     def pulls(self):
-        return json.loads(run("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,isDraft,headRefName,headRefOid,comments"))
+        return self.every("pr", PULL, 100, self.pull)
 
     def pushed(self, branch):
         r = subprocess.run(["gh", "api", f"repos/{{owner}}/{{repo}}/branches/{branch}", "--jq", ".commit.commit.committer.date"],
                            capture_output=True, text=True)
         if r.returncode:
-            if "404" in r.stderr:
+            if "Branch not found" in r.stderr:
                 return None          # not pushed yet
             sys.exit(f"gh api: {r.stderr.strip()}")
         return when(r.stdout.strip())
@@ -89,7 +104,8 @@ def labels(issue):
 
 
 def state(hub, issue, pulls, now):
-    ready = {p["headRefName"] for p in pulls if not p["isDraft"]}
+    # A rejected pull request no longer protects its lease: its author may be gone.
+    ready = {p["headRefName"] for p in pulls if not p["isDraft"] and verdict(p) != "reject"}
     return lease(issue["comments"], now, hub.pushed, ready.__contains__)
 
 
@@ -98,27 +114,29 @@ def old_claim(issue, held, now):
     return not held and "in progress" in labels(issue) and now - when(issue["updatedAt"]) <= TTL
 
 
-def take(hub, n, agent, branch, now):
+def take(hub, n, name, branch, now):
+    agent = f"{name}.{secrets.token_hex(2)}"        # two agents may have the same name
     issue = hub.issue(n)
     stop = labels(issue) & {"blocked", "needs human"}
     if issue["state"] != "OPEN" or stop:
         sys.exit(f"#{n} cannot be taken: {', '.join(stop) or 'closed'}")
     pulls = hub.pulls()
     held = state(hub, issue, pulls, now)
-    if held and not held["expired"] and held["agent"] != agent:
+    if held and not held["expired"]:
         sys.exit(f"#{n} is taken by {held['agent']} (branch {held['branch']}). Take another one.")
     if old_claim(issue, held, now):
         sys.exit(f"#{n} is marked in progress without lease, changed less than 12 h ago. Take another one.")
     branch = branch or (held and held["branch"])
-    if not branch or not BRANCH.match(branch):
+    if not branch or not BRANCH.fullmatch(branch):
         sys.exit("give --branch PART/topic (chassis, electronique, software or partage)")
-    hub.comment(n, f"LEASE-TAKE agent={agent} branch={branch}")
+    hub.comment(n, f"LEASE-TAKE agent={agent} branch={branch} over={held['agent'] if held else 'none'}")
     now = max(now, datetime.now(timezone.utc))
     won = state(hub, hub.issue(n), pulls, now)
     if not won or won["agent"] != agent:
         sys.exit(f"#{n}: {won['agent'] if won else 'someone'} was first. Take another one.")
     hub.labels(n, "in progress", "ready")
-    print(f"#{n} is yours, branch {branch}. Push early. Renew or push within 12 h.")
+    print(f"#{n} is yours, branch {branch}. Your lease name is {agent}: use it for renew and release.")
+    print("Commit and push early. A new commit or a renew within 12 h keeps the lease.")
     if held and held["expired"]:
         print(f"The lease of {held['agent']} expired: continue its branch {held['branch']} if it was pushed.")
 
@@ -182,7 +200,7 @@ def main(argv=None, hub=None, now=None):
     hub, now = hub or GitHub(), now or datetime.now(timezone.utc)
     if a.cmd == "list":
         return listing(hub, now)
-    if not NAME.match(a.agent):
+    if not NAME.fullmatch(a.agent):
         sys.exit("agent name: letters, digits, . _ - only")
     if a.cmd == "take":
         return take(hub, a.issue, a.agent, a.branch, now)

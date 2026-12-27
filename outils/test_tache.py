@@ -14,8 +14,8 @@ def c(body, hours, who="OWNER"):
     return {"body": body, "createdAt": h(hours).isoformat().replace("+00:00", "Z"), "authorAssociation": who}
 
 
-def take(agent, hours, branch="software/x", who="OWNER"):
-    return c(f"LEASE-TAKE agent={agent} branch={branch}", hours, who)
+def take(agent, hours, branch="software/x", who="OWNER", over="none"):
+    return c(f"LEASE-TAKE agent={agent} branch={branch} over={over}", hours, who)
 
 
 class Hub:
@@ -49,15 +49,20 @@ class Lease(unittest.TestCase):
         self.assertEqual(self.who([take("a", 0), take("b", 0.001)], 1), ("a", False))
 
     def test_takeover_after_expiry_only(self):
-        self.assertEqual(self.who([take("a", 0), take("b", 13)], 14), ("b", False))
+        self.assertEqual(self.who([take("a", 0), take("b", 13, over="a")], 14), ("b", False))
+        self.assertEqual(self.who([take("a", 0), take("b", 13, over="a"), take("d", 13, over="a")], 14), ("b", False))
+        self.assertEqual(self.who([take("a", 0), take("b", 13)], 14), ("a", True))
 
     def test_renew_and_push_keep_it(self):
         self.assertEqual(self.who([take("a", 0), c("LEASE-RENEW agent=a", 11)], 22), ("a", False))
         self.assertEqual(self.who([take("a", 0)], 22, pushed=lambda b: h(11)), ("a", False))
-        self.assertEqual(self.who([take("a", 0), take("b", 13)], 14, pushed=lambda b: h(5)), ("a", False))
+        # A later push never rewrites who holds the issue.
+        self.assertEqual(self.who([take("a", 0), take("b", 13, over="a")], 40, pushed=lambda b: h(30)), ("b", False))
 
     def test_ready_pull_request_never_expires(self):
-        self.assertEqual(self.who([take("a", 0), take("b", 90)], 99, ready=lambda b: True), ("a", False))
+        self.assertEqual(self.who([take("a", 0)], 99, ready=lambda b: True), ("a", False))
+        both = [take("a", 0), take("b", 13, over="a")]
+        self.assertEqual(self.who(both, 99, ready=lambda b: True), ("b", False))
 
     def test_only_the_holder_renews_or_releases(self):
         self.assertEqual(self.who([take("a", 0), c("LEASE-RELEASE agent=b", 1)], 2), ("a", False))
@@ -87,10 +92,13 @@ class Commands(unittest.TestCase):
     def test_take_free_issue(self):
         hub = Hub()
         self.assertIn("yours", self.run_it(hub, *self.TAKE))
+        self.assertRegex(hub.i["comments"][-1]["body"], r"agent=b\.[0-9a-f]{4} branch=software/y over=none$")
         self.assertEqual(hub.set, [("in progress", "ready")])
 
     def test_refusals(self):
         self.fails(Hub([take("a", 0)]), *self.TAKE, text="taken by a")
+        self.fails(Hub([take("b", 0)]), *self.TAKE, text="taken by b")
+        self.fails(Hub(), "take", "7", "--agent", "b\n", "--branch", "software/y", text="agent name")
         self.fails(Hub(labels=("blocked",)), *self.TAKE, text="blocked")
         self.fails(Hub(state="CLOSED"), *self.TAKE, text="closed")
         self.fails(Hub(labels=("in progress",)), *self.TAKE, text="without lease")
@@ -107,6 +115,7 @@ class Commands(unittest.TestCase):
         hub = Hub([take("a", 0)], labels=("in progress",), at=13)
         out = self.run_it(hub, "take", "7", "--agent", "b", hours=13)
         self.assertIn("branch software/x", out)
+        self.assertIn("over=a", hub.i["comments"][-1]["body"])
 
     def test_release_and_renew(self):
         hub = Hub([take("b", 0)])
@@ -123,6 +132,9 @@ class Commands(unittest.TestCase):
         self.assertIn("READY, accept", out)
         self.assertIn("[a, software/x", out)
         self.assertIn("expired, continue software/x", self.run_it(Hub([take("a", 0)]), "list", hours=50))
+        pull["comments"] = [c(f"Adversarial review of {sha}: reject", 1)]
+        self.assertIn("expired, continue", self.run_it(Hub([take("a", 0)], pulls=[pull]), "list", hours=50))
+        pull["comments"] = [c(f"Adversarial review of {sha}: accept", 1)]
         pull["headRefOid"] = "b" * 40
         self.assertEqual(tache.verdict(pull), "accept of an older commit")
 

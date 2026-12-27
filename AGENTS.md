@@ -23,10 +23,11 @@ An agent never merges. Only the orchestrator does, when the checks and the adver
 ### Every task is an issue or a pull request
 1. `python3 outils/tache.py list`: free issues, taken ones, open pull requests. No issue for your task? Create one, with the goal, the folders to write in, the end condition, and label it `ready`.
 2. Take it before you start: `python3 outils/tache.py take N --agent NAME --branch PART/TOPIC`. Refused? Take another one. No `--branch` needed when you continue an expired task.
-3. **The lease lasts 12 hours** without a sign of life. A push to your branch is a sign, `tache.py renew N --agent NAME` too. Commit and push unfinished work early, at least before you stop: the next agent continues your branch.
-4. Open your own pull request, as a draft, with `Closes #N` (or `Part of #N` if work remains). You write it, follow its checks and correct it. Mark it ready when it is finished: it then waits for the orchestrator and never expires. If you have no access to GitHub, say so in your report.
+`take` prints your lease name, for example `codex.3f2a`: use it in the next commands.
+3. **The lease lasts 12 hours** without a sign of life. A new commit pushed to your branch is a sign, `tache.py renew N --agent LEASE_NAME` too. Commit and push unfinished work early, at least before you stop: the next agent continues your branch.
+4. Open your own pull request, as a draft, with `Closes #N` (or `Part of #N` if work remains). You write it, follow its checks and correct it. Mark it ready when it is finished: it then waits for the orchestrator and never expires. No access to GitHub? The one who started you takes the lease, renews it and opens the pull request for you.
 5. Report: pull request number, what is done, checks run with results, doubts.
-6. Stuck or stopping? `tache.py release N --agent NAME "why"`, and `blocked` or `needs human` on the issue if it applies.
+6. Stuck or stopping? `tache.py release N --agent LEASE_NAME "why"`, and `blocked` or `needs human` on the issue if it applies.
 
 The issue says who works on what. The live channel below locks the files.
 

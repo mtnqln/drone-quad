@@ -39,13 +39,13 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 ## Keep the issues up to date
 The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list. Cut every future task into issues that an unknown agent can do alone: goal, folders, steps, end condition, what blocks it. Each agent takes its own lease with `outils/tache.py`, see [`AGENTS.md`](AGENTS.md). After each merge, unblock the issues that were waiting for it.
 
-**Each time you come back:** `python3 outils/tache.py list`. Review and merge the `READY` pull requests, send back the rejected ones, and look at expired leases.
+**Each time you come back:** `python3 outils/tache.py list`. Review and merge the `READY` pull requests, and look at expired leases. To send one back, comment the reasons and run `gh pr ready N --undo`. An agent that picks it up takes the issue without `--branch`, then reads that comment.
 
 ## One issue, one agent, one pull request
 The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). Each issue gives the goal, the only folders to write in, the steps, the end condition and what blocks it. The label says who can take it: `agent: helper` (DeepSeek, Mistral), `agent: medium` (Gemini), `agent: strong` (codex, Claude).
 
 1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
-2. **Launch** one agent per issue, with its own name, worktree and branch. It takes the lease with `tache.py`. On this computer, also lock its folders.
+2. **Launch** one agent per issue, with its own name, worktree and branch. Its first command is `python3 outils/tache.py take N --agent NAME --branch PART/TOPIC`, its last one marks its finished pull request ready (`gh pr ready`). For an agent without GitHub access, you do both. On this computer, also lock its folders.
 3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
    > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step. Push once, open your own draft pull request with `Closes #N`, wait for the checks and correct what fails. No tool signature in it. Never merge. Too big or blocked? Stop and say how to split it. Final answer to the orchestrator: pull request number, what is done, checks run with results, doubts, 15 lines at most.
 4. **Review and test** the pull request of the agent. Something wrong? Send it back to its author with exact points. Then merge after CI. DeepSeek and Mistral do not push: you, or the strong agent that uses them, open their pull request.
