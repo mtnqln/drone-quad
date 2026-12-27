@@ -1,5 +1,6 @@
 //! Equal-budget CLI tuning parameters, documented no-RPM filter presets,
-//! deterministic R-sequence sampler, and TSV persistence (Round 2, issue 291).
+//! deterministic R-sequence sampler, and TSV persistence (Round 3, issue 316;
+//! Round 2 was issue 291).
 
 use std::fs;
 use std::io;
@@ -10,13 +11,14 @@ use simu::params::ParamsDrone;
 pub const DIM: usize = 11;
 pub const N_QUASI: usize = 48;
 pub const N_REFINE: usize = 48;
-pub const TOP_K_CHOOSE: usize = 7; // + 3 documented starting points = 10 configs on CHOOSE_BASE
+pub const TOP_K_CHOOSE: usize = 7; // + 3 presets + 1 round-2 chosen = 11 configs on CHOOSE_BASE
 
-/// Disjoint pre-registered Round 2 seed bases (`README.md`).
-pub const TRAIN_BASE: u64 = 0xD110_0000;
-pub const CHOOSE_BASE: u64 = 0xD111_0000;
-pub const FINAL_BASE: u64 = 0xD112_0000;
-pub const ATTACK_BASE: u64 = 0xD113_0000;
+/// Disjoint pre-registered Round 3 seed bases (`README.md`), new and never used.
+/// Round 2 used `0xD110_0000..=0xD113_0000` (history, kept in `README.md`).
+pub const TRAIN_BASE: u64 = 0xD114_0000;
+pub const CHOOSE_BASE: u64 = 0xD115_0000;
+pub const FINAL_BASE: u64 = 0xD116_0000;
+pub const ATTACK_BASE: u64 = 0xD117_0000;
 
 /// Parameter ranges `[lo, hi]` for the 11-dimensional Betaflight CLI tuning vector.
 /// Widened lower floors for `p_rp`, `d_rp`, `p_yaw`, `i_yaw` after Round 2 Part A showed
@@ -381,11 +383,11 @@ mod tests {
     use simu::params_generes::{GRAND_DRONE, PETIT_DRONE};
 
     #[test]
-    fn round2_seeds_are_disjoint_and_correct() {
-        assert_eq!(TRAIN_BASE, 0xD110_0000);
-        assert_eq!(CHOOSE_BASE, 0xD111_0000);
-        assert_eq!(FINAL_BASE, 0xD112_0000);
-        assert_eq!(ATTACK_BASE, 0xD113_0000);
+    fn round3_seeds_are_disjoint_and_correct() {
+        assert_eq!(TRAIN_BASE, 0xD114_0000);
+        assert_eq!(CHOOSE_BASE, 0xD115_0000);
+        assert_eq!(FINAL_BASE, 0xD116_0000);
+        assert_eq!(ATTACK_BASE, 0xD117_0000);
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! Round 2 benchmark campaign runner for real Betaflight SITL vs our kernels (issue 291).
+//! Round 3 benchmark campaign runner for real Betaflight SITL vs our kernels (issue 316,
+//! point 3; Round 2 was issue 291). Rule fixed in `README.md` before any flight.
 //!
 //! Usage:
 //!   campaign smoke-cli
@@ -20,7 +21,7 @@ use contest::{
     },
 };
 use rival_betaflight::{
-    run_controller_flight_diag, run_kernel_flight_diag, sitl_binary_path,
+    run_controller_flight_diag, run_kernel_flight_diag, set_sim_diag, sitl_binary_path,
     tune::{
         append_trial, cli_from_spec, load_trials, quasi_sample, top_distinct, BfParams,
         TrialRecord, CHOOSE_BASE, DIM, FINAL_BASE, N_QUASI, N_REFINE, TOP_K_CHOOSE, TRAIN_BASE,
@@ -50,8 +51,22 @@ const FINAL_GROUPS: [Group; 7] = [
     Group::LateRead,
 ];
 
-const FINAL_PER_GROUP: usize = 12;
+const FINAL_PER_GROUP: usize = 24; // Round 3 rule: at least 24 per group (round 2: 12)
 const BOOTSTRAP_RESAMPLES: usize = 4_000;
+
+/// Best round-2 settings, frozen before any round-3 flight: last `CHOSEN` lines of
+/// `build/external/r2_grand_choose.txt` and `build/external/r2_petit_choose.txt`.
+/// Extra `choose` candidates so Betaflight cannot get worse than round 2 from bad luck.
+const R2_CHOSEN_GRAND_CSV: &str = "25,0,120,161,78,191,97,5,171,88,93";
+const R2_CHOSEN_PETIT_CSV: &str = "36,14,51,79,63,14,96,24,60,131,66";
+
+fn r2_chosen_csv(drone: &ParamsDrone) -> &'static str {
+    if drone.nom == "grand-drone" {
+        R2_CHOSEN_GRAND_CSV
+    } else {
+        R2_CHOSEN_PETIT_CSV
+    }
+}
 
 fn ext_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -75,11 +90,11 @@ fn drone_tag(drone: &ParamsDrone) -> &'static str {
 }
 
 fn tune_tsv_path(drone: &ParamsDrone) -> PathBuf {
-    ext_dir().join(format!("tune_r2_{}.tsv", drone_tag(drone)))
+    ext_dir().join(format!("tune_r3_{}.tsv", drone_tag(drone)))
 }
 
 fn final_slice_path(drone: &ParamsDrone, kind: &str) -> PathBuf {
-    results_dir().join(format!("final_r2_{}_{kind}.tsv", drone_tag(drone)))
+    results_dir().join(format!("final_r3_{}_{kind}.tsv", drone_tag(drone)))
 }
 
 fn save_diags_tsv(
@@ -96,7 +111,7 @@ fn save_diags_tsv(
     writeln!(f, "# {header}")?;
     writeln!(
         f,
-        "idx\tgroup\tfell\tstill_shaking\tcrashed\trms_pre\trms_end\tend_tilt_deg\tend_z_m\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tdelay_old_ms"
+        "idx\tgroup\tfell\tstill_shaking\tcrashed\trms_pre\trms_end\tend_tilt_deg\tend_z_m\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tdelay_old_ms\tsim_timeouts\tsim_aborted"
     )?;
     for (i, d) in diags.iter().enumerate() {
         let g = groups[(i / per_group).min(groups.len() - 1)];
@@ -104,7 +119,7 @@ fn save_diags_tsv(
         let r = d.res;
         writeln!(
             f,
-            "{i}\t{}\t{}\t{}\t{}\t{:.5}\t{:.5}\t{:.3}\t{:.3}\t{:.5}\t{:.4}\t{:.4}\t{:.5}\t{:.4}\t{:.4}",
+            "{i}\t{}\t{}\t{}\t{}\t{:.5}\t{:.5}\t{:.3}\t{:.3}\t{:.5}\t{:.4}\t{:.4}\t{:.5}\t{:.4}\t{:.4}\t{}\t{}",
             g.name(),
             u8::from(k.fell),
             u8::from(k.still_shaking),
@@ -119,6 +134,8 @@ fn save_diags_tsv(
             r.wobble_rad_s,
             r.motor_act_du_ms,
             r.delay_old_ms,
+            d.sim_timeouts,
+            u8::from(d.sim_aborted),
         )?;
     }
     f.flush()
@@ -164,6 +181,14 @@ fn load_diags_tsv(path: &Path) -> io::Result<Vec<FlightDiag>> {
                 end_z_m: p(8)?,
                 ..KnockDetail::default()
             },
+            sim_timeouts: if c.len() >= 16 {
+                c[15]
+                    .parse()
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{e}")))?
+            } else {
+                0
+            },
+            sim_aborted: c.len() >= 17 && c[16] == "1",
         });
     }
     Ok(out)
@@ -259,7 +284,10 @@ fn eval_bf_fleet(
         let t_f = Instant::now();
         session.prepare_flight(i == 0)?;
         let mut ctrl = session.controller();
-        let d = run_controller_flight_diag(spec, cfg.hz, &mut ctrl);
+        let mut d = run_controller_flight_diag(spec, cfg.hz, &mut ctrl);
+        // A simulator timeout/abort is counted and shown, never taken as a crash of
+        // Betaflight: set_sim_diag clears the crash/fell flags an abort itself caused.
+        set_sim_diag(&mut d, ctrl.diag.timeouts, ctrl.diag.aborted);
         total_to += ctrl.diag.timeouts;
         any_abort |= ctrl.diag.aborted;
         if (i + 1) % 12 == 0 || t_f.elapsed() > Duration::from_secs(12) {
@@ -328,7 +356,27 @@ fn query_runtime_params(bin: &Path, extra_cli: &str) -> io::Result<BfParams> {
 }
 
 fn fmt_ci(ci: &PairedCi) -> String {
-    format!("{:+.2}% [{:+.2}%, {:+.2}%]", ci.rel_pct, ci.ci_lo, ci.ci_hi)
+    // Round-3 rule: "better"/"worse" only when the 95% interval excludes zero,
+    // otherwise "no clear difference". Negative = candidate score lower = better.
+    let verdict = if ci.ci_hi < 0.0 {
+        "better"
+    } else if ci.ci_lo > 0.0 {
+        "worse"
+    } else {
+        "no clear difference"
+    };
+    format!(
+        "{:+.2}% [{:+.2}%, {:+.2}%] {verdict}",
+        ci.rel_pct, ci.ci_lo, ci.ci_hi
+    )
+}
+
+/// Simulator-side counts: total timeouts, flights with >=1 timeout, aborted flights.
+fn count_sim(diags: &[FlightDiag]) -> (u64, usize, usize) {
+    let total_to: u64 = diags.iter().map(|d| d.sim_timeouts).sum();
+    let flights_to = diags.iter().filter(|d| d.sim_timeouts > 0).count();
+    let aborted = diags.iter().filter(|d| d.sim_aborted).count();
+    (total_to, flights_to, aborted)
 }
 
 fn parse_arg(args: &[String], flag: &str) -> Option<String> {
@@ -407,7 +455,7 @@ fn run_tune(
     let base_diags = eval_kernel_fleet(&train_specs, KernelKind::Present, DEFAULT_HZ, 0, false);
     let base_res = to_group_results(&Group::TRAIN_REAL, 1, &base_diags);
     println!(
-        "=== ROUND 2 TUNE {} stage={stage} (TRAIN_BASE=0x{TRAIN_BASE:08X}, 4 groups x 1, tsv={}) ===\nPresent baseline: gust={:.2}° del={:.1}ms ov={:.2}% wob={:.3} dU/ms={:.2}",
+        "=== ROUND 3 TUNE {} stage={stage} (TRAIN_BASE=0x{TRAIN_BASE:08X}, 4 groups x 1, tsv={}) ===\nPresent baseline: gust={:.2}° del={:.1}ms ov={:.2}% wob={:.3} dU/ms={:.2}",
         drone.nom,
         tsv.display(),
         base_res.mean_gust_err(),
@@ -643,6 +691,10 @@ fn run_tune(
                     cli_from_spec("filter_notch_lpf", drone),
                 ),
             ];
+            // Round-3 rule: the best round-2 settings are an extra candidate, so
+            // Betaflight cannot get worse than round 2 from bad luck.
+            let r2_csv = r2_chosen_csv(drone);
+            cands.push((r2_csv.to_string(), cli_from_spec(r2_csv, drone)));
             for r in &top {
                 let p = BfParams::from_unit(&r.u);
                 cands.push((p.to_csv(), p.to_cli()));
@@ -720,7 +772,7 @@ fn run_final_slice(
     let cli = cli_from_spec(spec_str, drone);
     let path = final_slice_path(drone, kind);
     println!(
-        "=== ROUND 2 FINAL SLICE {} {kind} (FINAL_BASE=0x{FINAL_BASE:08X}, {} flights, spec={spec_str}) ===",
+        "=== ROUND 3 FINAL SLICE {} {kind} (FINAL_BASE=0x{FINAL_BASE:08X}, {} flights, spec={spec_str}) ===",
         drone.nom,
         specs.len()
     );
@@ -754,15 +806,15 @@ fn run_final_slice(
 
 fn run_final_report() -> io::Result<()> {
     fs::create_dir_all(results_dir())?;
-    let sum_path = results_dir().join("final_summary.tsv");
+    let sum_path = results_dir().join("final_summary_r3.tsv");
     let mut sum_f = fs::File::create(&sum_path)?;
     writeln!(
         sum_f,
-        "drone\tcontroller\tS_real\tS_vs_P\tS_vs_Pnr\tS_no_shake\tSns_vs_P\tSns_vs_Pnr\tloss_frozen\tloss_fell\tfell\tshake\tcrashed\tdU_ms\tgust_deg\tdelay_ms\tdelay_old_ms\tov_pct\twob_rad_s\tweak_deg\tlow_bat_deg\tknock_deg\tlate_deg"
+        "drone\tcontroller\tS_real\tS_vs_P\tS_vs_Pnr\tS_no_shake\tSns_vs_P\tSns_vs_Pnr\tloss_frozen\tloss_fell\tfell\tshake\tcrashed\tdU_ms\tgust_deg\tdelay_ms\tdelay_old_ms\tov_pct\twob_rad_s\tweak_deg\tlow_bat_deg\tknock_deg\tlate_deg\tsim_timeouts\tsim_flights_with_timeouts\tsim_aborted"
     )?;
 
     println!(
-        "# ROUND 2 FINAL REPORT (FINAL_BASE = 0x{FINAL_BASE:08X}, {FINAL_PER_GROUP}x7 = {} flights/drone, 1000 Hz)\n",
+        "# ROUND 3 FINAL REPORT (FINAL_BASE = 0x{FINAL_BASE:08X}, {FINAL_PER_GROUP}x7 = {} flights/drone, 1000 Hz)\n",
         FINAL_PER_GROUP * FINAL_GROUPS.len()
     );
 
@@ -774,10 +826,11 @@ fn run_final_report() -> io::Result<()> {
             FINAL_PER_GROUP as u64,
             DEFAULT_HZ,
         );
+        // Round-3 rule: compared controllers are Betaflight default, Betaflight chosen,
+        // our kernel, and our kernel without motor speed. The issue-278 tuned gains
+        // (PresentTuned) are not a candidate here.
         let p_diags = eval_kernel_fleet(&specs, KernelKind::Present, DEFAULT_HZ, 0, false);
         let pnr_diags = eval_kernel_fleet(&specs, KernelKind::Present, DEFAULT_HZ, 0, true);
-        let p1_diags = eval_kernel_fleet(&specs, KernelKind::Present, DEFAULT_HZ, 1, false);
-        let pt_diags = eval_kernel_fleet(&specs, KernelKind::PresentTuned, DEFAULT_HZ, 0, false);
         save_diags_tsv(
             &final_slice_path(drone, "present"),
             &format!("drone={} kind=present base=0x{FINAL_BASE:08X}", drone.nom),
@@ -795,32 +848,10 @@ fn run_final_report() -> io::Result<()> {
             FINAL_PER_GROUP,
             &pnr_diags,
         )?;
-        save_diags_tsv(
-            &final_slice_path(drone, "present_1ms"),
-            &format!(
-                "drone={} kind=present_1ms base=0x{FINAL_BASE:08X}",
-                drone.nom
-            ),
-            &FINAL_GROUPS,
-            FINAL_PER_GROUP,
-            &p1_diags,
-        )?;
-        save_diags_tsv(
-            &final_slice_path(drone, "present_tuned"),
-            &format!(
-                "drone={} kind=present_tuned base=0x{FINAL_BASE:08X}",
-                drone.nom
-            ),
-            &FINAL_GROUPS,
-            FINAL_PER_GROUP,
-            &pt_diags,
-        )?;
 
         let mut rows: Vec<(&str, Vec<FlightDiag>)> = vec![
             ("Present", p_diags.clone()),
             ("Present (no RPM)", pnr_diags.clone()),
-            ("Present +1ms", p1_diags),
-            ("PresentTuned (not active)", pt_diags),
             (
                 "BF 2026.12.2 default",
                 load_diags_tsv(&final_slice_path(drone, "bf-default"))?,
@@ -839,6 +870,8 @@ fn run_final_report() -> io::Result<()> {
         for (name, diags) in &rows {
             let res = to_group_results(&FINAL_GROUPS, FINAL_PER_GROUP, diags);
             let (fell, shake, cr) = count_fell_shake(diags);
+            let (sim_to, sim_flights_to, sim_ab) = count_sim(diags);
+            let to_pct = 100.0 * sim_flights_to as f64 / diags.len().max(1) as f64;
             let s_p = composite_score_point_real(&res, &p_res);
             let s_ns = s_no_shake_point(&res, &p_res);
             let ci_p = composite_bootstrap_real(&res, &p_res, FINAL_BASE ^ 0x1111);
@@ -849,7 +882,7 @@ fn run_final_report() -> io::Result<()> {
             let loss_frozen = s_p + 10.0 * cr as f64;
             let loss_fell = s_p + 10.0 * fell as f64;
             println!(
-                "  {:25} S={s_p:.3} ({}) | S_ns={s_ns:.3} ({}) | vsPnr={} | lossF={loss_frozen:.1}/lossFell={loss_fell:.1} | fell={fell} shake={shake} cr={cr} | dU={:5.2} g={:.2} d={:.1} d_old={:.1} ov={:.2}% w={:.3} weak={:.2} low={:.2} knock={:.2} late={:.2}",
+                "  {:25} S={s_p:.3} ({}) | S_ns={s_ns:.3} ({}) | vsPnr={} | lossF={loss_frozen:.1}/lossFell={loss_fell:.1} | fell={fell} shake={shake} cr={cr} | dU={:5.2} g={:.2} d={:.1} d_old={:.1} ov={:.2}% w={:.3} weak={:.2} low={:.2} knock={:.2} late={:.2} | sim_to={sim_to} flights_to={sim_flights_to} ({to_pct:.2}%) sim_ab={sim_ab}",
                 name,
                 fmt_ci(&ci_p),
                 fmt_ci(&ci_ns_p),
@@ -865,9 +898,14 @@ fn run_final_report() -> io::Result<()> {
                 res.mean_angle_err(Group::Knock),
                 res.mean_angle_err(Group::LateRead),
             );
+            if to_pct > 1.0 && sim_flights_to > 0 {
+                println!(
+                    "  WARNING {name}: more than 1% of flights timed out — stop and report (round-3 rule)"
+                );
+            }
             writeln!(
                 sum_f,
-                "{}\t{name}\t{s_p:.4}\t{}\t{}\t{s_ns:.4}\t{}\t{}\t{loss_frozen:.2}\t{loss_fell:.2}\t{fell}\t{shake}\t{cr}\t{:.2}\t{:.3}\t{:.2}\t{:.2}\t{:.2}\t{:.4}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
+                "{}\t{name}\t{s_p:.4}\t{}\t{}\t{s_ns:.4}\t{}\t{}\t{loss_frozen:.2}\t{loss_fell:.2}\t{fell}\t{shake}\t{cr}\t{:.2}\t{:.3}\t{:.2}\t{:.2}\t{:.2}\t{:.4}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{sim_to}\t{sim_flights_to}\t{sim_ab}",
                 drone.nom,
                 fmt_ci(&ci_p),
                 fmt_ci(&ci_pnr),
@@ -892,7 +930,7 @@ fn run_final_report() -> io::Result<()> {
             "BF 2026.12.2 default"
         };
         let bf_cmp_res = to_group_results(&FINAL_GROUPS, FINAL_PER_GROUP, &rows.last().unwrap().1);
-        let bf_def_res = to_group_results(&FINAL_GROUPS, FINAL_PER_GROUP, &rows[4].1);
+        let bf_def_res = to_group_results(&FINAL_GROUPS, FINAL_PER_GROUP, &rows[2].1);
         println!("  Per-group angle error (deg) — vs Present & vs Present (no RPM) [95% CI]:");
         for g in FINAL_GROUPS {
             let me = |r: &DroneGroupResults| {
@@ -940,6 +978,23 @@ fn run_final_report() -> io::Result<()> {
                     fmt_ci(&ci_def_nr)
                 );
             }
+        }
+        // Falls per group (round-3 rule), for every compared controller.
+        println!("  Falls per group (fell/{FINAL_PER_GROUP}):");
+        for (gi, g) in FINAL_GROUPS.iter().enumerate() {
+            let fell_of = |diags: &[FlightDiag]| {
+                diags
+                    .iter()
+                    .skip(gi * FINAL_PER_GROUP)
+                    .take(FINAL_PER_GROUP)
+                    .filter(|d| d.knock.fell)
+                    .count()
+            };
+            print!("    {:12}", g.name());
+            for (name, diags) in &rows {
+                print!(" {name}={}", fell_of(diags));
+            }
+            println!();
         }
         println!();
     }
