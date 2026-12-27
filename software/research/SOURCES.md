@@ -637,6 +637,151 @@ rolling from recovery. No hardware validation.
 | petit | P3-F103-healthy | 1.713→1.713 (+0.0%) | — | 0.01348→0.01348 (+0.0%) | — | 0→0 | 0→0 | 0/120 / 1.6 rad/s | — / 0/120 |
 | petit | P3-SENS-drag=0.006 | — | — | 0.01430→0.01135 (−20.7%) | 7.37→4.31 (−41.6% [−41.8, −41.4]) | 120→0 | 120→0 | 0/120 / 8.5 rad/s | 64.8 ms (120/120) / 0 |
 
+### Safe Integral Authority (issue 313)
+
+Simulation only. Both drones use assumed plants. No hardware evidence.
+
+#### First study, refused
+
+The original 0.008 roll/pitch effort cap saturates for 90–95% of weak-motor ticks.
+Raising ki from 0.04 to 0.28 hid the 70 ms corner check (both opposing rates must reach
+0.35 rad/s). A 0.15 cap let bias accumulate at 0.80 throttle, leaving only 0.0694
+motor effort in descent at 0.26, below the required 0.15. Gating on confirmed takeoff
+helped only 4.9/2.6% because weak motors often miss the 0.10 rad/s yaw check.
+
+[First patch](rejected-integral-313.patch), bases 1390000–1440000. At throttle ≥0.22
+and roll/pitch rates below 2.5 rad/s for 1.5 s, ki rose to 0.5. Weak error fell
+30.2–40.1% in [504 plus 144 flights](integral-final-summary.tsv). The timer also ran
+on the ground. On petit, 5 s missing-prop stops fell from 15/10 to 0/0 (float/integer).
+The 3 rad/s freeze was unreachable and the throttle ramp missed the abrupt clamp.
+The mirror missed integer losses. Two cascade tests and contest parity failed.
+At 2 kHz grand integer stops at 2 s fell from 4/5 to 1/5, and random losses from 34/40 to 14/40.
+Yaw limits of 1 or 2.5 rad/s did not help. See [comparison](integral-compare.tsv),
+[sensitivity](integral-sensitivity.tsv) and [mirror dangers](integral-dangers.tsv).
+
+#### Why the stop is fragile
+
+Grand, 2 kHz, 1440000–1440039, lost propeller after 1–4 s. Safety branch traces
+in both kernels, counts with mean delay from loss in ms.
+
+| Kernel | Blocked corner | Crash flip | Crash spin + impact | Miss |
+|---|---:|---:|---:|---:|
+| Integer today | 5 (85.5) | 14 (594.9) | 15 (1038.8) | 6 |
+| Integer first patch | 5 (85.5) | 3 (604.5) | 6 (1046.6) | 26 |
+| Float today | 5 (85.5) | 0 | 35 (1068.9) | 0 |
+| Float first patch | 5 (85.5) | 0 | 35 (1073.7) | 0 |
+
+Before confirmation, the corner detector acts. Afterward the flip needs 100 ms
+at estimated tilt ≥1.25 rad with an axis driven ≥0.20, opposing rate ≥2.5
+and gain ≥1 rad/s. Seed 1440001, first 100 ms peak integral effort 0.00111
+to 0.01181. The extra restoring torque changes the trajectory. Peak estimated
+tilt falls from 1.302 to 1.271 rad and flip time reaches only 77.5 ms.
+The old cut was at 599.5 ms. On the patch yaw has fallen to 5.78 rad/s at impact.
+
+Spin requires yaw ≥6 rad/s and combined roll/pitch drive ≥0.35 for 100 ms,
+then vertical acceleration ≥156.9 m/s². Both timers lose double time on gaps.
+Integer hold also needs the condition true on that very tick. Every integer
+miss still had 182.5–200 ms banked before impact and drive 0.50. Yaw was
+5.48–5.91 today, 5.22–5.97 on the patch. Hits started at 6.11 and 6.012.
+Float checks the remaining timer even on a gap. All 35 confirmed baseline
+impacts cut at yaw 4.26–5.01, with 190–195 ms before decay. Removing RPM input
+still gave 35 impact cuts. Filters (120 vs 68 Hz), observer and quantization
+also change trajectories. The 34/40 is threshold and sampling luck.
+
+#### Second study
+
+Tuning base 1390000, 24 per cell. V1 reduced weak error 54–70% but took 25707
+cycles and jumped 0.1943 on a throttle drop. V2 reduced it 41–48%. Both
+matched the historical 40-flight stop times. No safety change.
+
+V2 requires throttle ≥0.22, all three accumulated errors ≥0.025 rad in magnitude,
+zero yaw request, measured yaw rate ≥0.08 and all rates below 1.5 rad/s.
+A roll or pitch integral ≥0.008 rad at 0.08–0.22 throttle inhibits boost until
+below 0.08. High rates or low throttle end boost. Default integral gains only.
+Use ki 0.50, cap min(0.034, 0.008 + 0.375 × (throttle − 0.22)), slew 0.001
+effort per axis while boosted or returning. Keep mixer anti-windup. Below 0.08
+clear yaw and spend the remaining jump budget on roll and pitch. While armed,
+residual effort can last up to nine ticks even at zero throttle. Disarm and
+safety stops remain immediate. These are assumptions, not proof of lift-off.
+
+#### Round two acceptance rule recorded before flight
+
+Use both drones and compiled kernels, paired once against origin/main. Bases 1500000 and 1510000 cover the seven #291 groups at 1 and 2 kHz (24 and 12 each), 1520000 the six attacks (12 each at 2 kHz), 1530000 losses at 1 and 2 s (5 each at 2 kHz, +100 for petit), 1540000–1540199 every fault and healthy case at both rates, 1550000 weak-motor knocks (24 per rate).
+Require all existing tests and safety checks unchanged, fmt, clippy -D warnings, drone test/firmware/crossfire GOOD, spec check, both stability margins, six motor replays ≤25200 cycles and all five dangers (ground, bounce, knock, loss, smooth limits).
+No new crash or fall by seed in seven groups or new attack crash. Weak-motor mean angle error down ≥30% in every cell. Each group’s angle error, Step delay and overshoot, and DescentReal wobble at most +5%. Motor activity at most +10% per group and overall.
+For random loss at 1–4 s and wrong or missing propellers on 1.5/3/5 s ramps, allow ≤2 fewer stops per 200 and ≤20 ms later mean among stops per case. No healthy stops. No integral jump >0.01 per motor per active tick, including weak-motor knocks. Any failure rejects both kernels.
+
+#### Round two result, refused
+
+Simulation only. One paired run, bases above retired. [Baseline](integral-313-old.tsv)
+and [V2](integral-313-new.tsv) use the actual kernels. In the [group](integral-313-groups.tsv)
+and [fault](integral-313-faults.tsv) tables g/p mean grand/petit, v/f mean float/integer.
+The [refused patch](accepted-integral-313.patch) includes the contest copy and tests.
+Both kernels and the copy remain at 0a5f72f.
+
+- **Failed Step delay on grand.** Integer 1/2 kHz rose from 81.50/70.96 to
+  85.65/76.46 ms (+5.09/+7.75%). Float 2 kHz rose from 57.39 to 66.41 ms
+  (+15.72%). Three of twelve flights (indices 1, 9, 11) added 29, 41.25,
+  37.125 ms respectively. Check the stick transitions before another study.
+- **Failed integer margins on both builds.** All eight delay/gain trials failed.
+  The quiet fixture uses 1e-5 rad/s gyro noise. A separate seed 2 diagnostic
+  peaked at 0.0269 counts before cutoff, below half a count. The frozen gyro
+  guard tripped at 49/49.5 ms. Integer margins remain unknown. Float passed.
+- All eight weak-motor means improved 39.9–47.6%. No added crashes or falls
+  by seed. Two weak-motor and three damaged-prop crashes remained. Worst group
+  changes were +0.596% angle and +0.149% motor activity. Overshoot, wobble
+  and overall motor activity never increased.
+- All 22,400 paired fault and healthy outcomes matched to the tick, including
+  0/6400 healthy stops. This preserves serious misses, including every wrong
+  propeller on a 5 s ramp. No mean when neither build stopped. The 2 kHz
+  1/2 s losses also matched. Grand stopped 5/5 except integer 2 s (4/5),
+  petit 5/5 at 1 s and 0/5 at 2 s. In raw prop rows crashed means missed
+  cut, fell means cut and delay 9999 means no cut. Margin crashed means failure.
+- Ground, bounce, normal knock, relative loss and limit checks passed. The
+  192 weak-motor knocks (+6, −6, 0 rad/s at 2.5 s) had no stops. Maximum
+  per-motor integral changes before mixer limiting, including yaw and
+  saturated ticks, were 0.003495 on both builds across all flight logs
+  and ≤0.002677 on weak knocks. Synthetic tests also cover abrupt throttle loss.
+- Existing tests passed unchanged. Six linked motor replays (89,996 ticks)
+  peaked at 25,143 cycles on baseline and 24,938 on V2. Final Crossfire GOOD
+  on restored code. No hardware validation.
+
+#### Round three: same patch, corrected measures. Rule recorded before flight
+
+The kernels under test are exactly `accepted-integral-313.patch`. Only the measures change:
+
+- **Step delay was wrong.** It looked for half of the largest change of rotation speed, in any direction. When the stick
+  reverses while the drone already turns the right way, a tiny change moves it from 41 to 203 ms with almost the same
+  angle curve (1510000, flights 9 and 11). Control: a kernel with `angle_kp` 3.6 instead of 4.5 got 1 to 3 % *better* with it.
+  New measure: time to cover half of the way to the commanded angle (yaw: commanded rate). The same control is 20 to 24 % worse.
+- **Integer margins:** gyro noise of two sensor counts, so the frozen gyro guard does not stop the test. The present kernel passes.
+
+Both were chosen on tuning flights (base 1390000) only. One paired run on new seeds: 1600000 and 1610000 (seven groups, 24 at
+1 kHz and 12 at 2 kHz), 1620000 (attacks), 1630000 (losses at 1 and 2 s), 1640000 to 1640199 (every fault and healthy case),
+1650000 (weak-motor knocks). `integral_judge.py` holds the rule: every limit of round two, with the new delay (at most +5 % per
+cell) and no single flight more than 15 ms later. The old delay is printed, not judged. Existing tests, cycles, dangers and
+jumps as in round two. One failure refuses both kernels.
+
+**Round three result: accepted, the patch is in both kernels.** Every point passed on the single run
+([verdict](integral-313-r3-judge.txt), [old](integral-313-r3-old.tsv), [new](integral-313-r3-new.tsv)). Simulation only.
+
+- Weak-motor error: grand 6.4 to 3.5°, petit 5.3 to 2.8° (43.4 to 51.6 % less in the eight cells).
+- Low battery 5 to 27 % less, gusts 3 to 16 % less, damaged propeller 28 to 39 % less. Worst cell: +1.8 % (double thrust, grand).
+- Stick answer 0.5 to 2.4 % faster, never more than 0.8 ms later in one flight.
+- Lost, wrong or missing propeller and healthy flights: the same number of stops at the same mean time in all 56 cells.
+- Still weak, as before this change: no stop for a wrong propeller on slow takeoffs, and only 32 of 200 stops when petit loses a propeller.
+
+From `software/` with the environment below, run
+`nice python3 -B research/integral_trace.py old --cause`, then
+`nice target/integral-old-cause/release/integral loss`. Substitute `first` or
+`new` to trace either patch. Columns are flip/spin µs before update, absolute
+yaw µrad/s, summed roll/pitch drive in millionths, vertical acceleration
+counts and tilt µrad. Without `--cause`, use `target/integral-old/release/integral`
+with `faults 40`, `weak` or `counts`. Final commands were `round2 PATH`,
+`review 1540000 200` and `probe 1550000`. Stderr records new jump peaks.
+
+---
+
 ### Reproduce
 ```sh
 export RUSTUP_HOME=/home/mtnqln/projects/drone/drone-quad/build/rust/rustup CARGO_HOME=$PWD/software/build/cargo CARGO_TARGET_DIR=$PWD/software/target

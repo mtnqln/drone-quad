@@ -1,0 +1,440 @@
+diff --git a/software/contest/src/present.rs b/software/contest/src/present.rs
+index 5ba0449..423d124 100644
+--- a/software/contest/src/present.rs
++++ b/software/contest/src/present.rs
+@@ -46,6 +46,8 @@ impl CascadeGains {
+ pub struct TunedCascadeLaw {
+     gains: CascadeGains,
+     integral: [f32; 3],
++    inhibited: bool,
++    trim: bool,
+     previous: Option<[f32; 3]>,
+ }
+ 
+@@ -54,6 +56,8 @@ impl TunedCascadeLaw {
+         Self {
+             gains,
+             integral: [0.; 3],
++            inhibited: false,
++            trim: false,
+             previous: None,
+         }
+     }
+@@ -72,12 +76,42 @@ impl Default for TunedCascadeLaw {
+ impl ControlLaw for TunedCascadeLaw {
+     fn reset(&mut self) {
+         self.integral = [0.; 3];
++        self.inhibited = false;
++        self.trim = false;
+         self.previous = None;
+     }
+ 
+     #[inline(always)]
+     fn step(&mut self, inp: &LawInput) -> Option<[f32; 4]> {
+         let g = self.gains;
++        let (throttle, target, gyro) = (inp.throttle, inp.target, inp.filt_gyro);
++        // A load already present at low thrust may be a trapped corner.
++        let [x, y, z] = self.integral;
++        if throttle < 0.08 {
++            self.inhibited = false;
++        } else if throttle < 0.22 && x.abs().max(y.abs()) >= 0.008 {
++            self.inhibited = true;
++        }
++        // Require persistent demand on all axes and measurable uncommanded yaw.
++        // Leave the safety monitor independent. A knock ends the boost.
++        let calm = throttle >= 0.22
++            && !self.inhibited
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && gyro.iter().all(|v| v.abs() < 1.5);
++        self.trim = calm
++            && (self.trim
++                || (target[2] == 0.
++                    && gyro[2].abs() >= 0.08
++                    && z.abs() >= 0.025
++                    && x.abs().min(y.abs()) >= 0.025));
++        // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
++        // Limit the change to 0.001 effort per axis even when closing the gate.
++        let cap = if self.trim {
++            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++        } else {
++            0.2
++        };
+         let mut next_i = [0.; 3];
+         let mut effort = [0.; 3];
+         for axis in 0..3 {
+@@ -93,7 +127,22 @@ impl ControlLaw for TunedCascadeLaw {
+             };
+             let error = rate - inp.filt_gyro[axis];
+             next_i[axis] = if inp.throttle >= 0.08 {
+-                (self.integral[axis] + error * inp.dt).clamp(-0.2, 0.2)
++                let delta = error * inp.dt;
++                let old = self.integral[axis];
++                if axis == 2 || (!self.trim && x.abs().max(y.abs()) <= 0.2) {
++                    (old + delta).clamp(-0.2, 0.2)
++                } else {
++                    let step = if self.trim { delta * 12.5 } else { delta };
++                    (old + step)
++                        .clamp(-cap, cap)
++                        .clamp(old - 0.025, old + 0.025)
++                }
++            } else if axis < 2 && g.ki == 0.04 && g.yaw_ki == 0.05 {
++                // While armed, spend the jump budget left by the yaw reset.
++                // Disarm and every safety stop still reset everything immediately.
++                let limit = (0.12 - 0.625 * z.abs()).max(0.);
++                let old = self.integral[axis];
++                old - old.clamp(-limit, limit)
+             } else {
+                 0.
+             };
+@@ -105,9 +154,7 @@ impl ControlLaw for TunedCascadeLaw {
+         }
+         let (result, saturated) = mix_limited(inp.throttle, effort)?;
+         self.previous = Some(inp.filt_gyro);
+-        if inp.throttle < 0.08 {
+-            self.integral = [0.; 3];
+-        } else if !saturated {
++        if !saturated {
+             self.integral = next_i;
+         } else {
+             for (kept, next) in self.integral.iter_mut().zip(next_i) {
+diff --git a/software/fixed/src/control.rs b/software/fixed/src/control.rs
+index 3a2c398..de7c944 100644
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -49,6 +49,8 @@ impl Filter {
+ #[derive(Default)]
+ pub(crate) struct Controller {
+     integral: [i32; 3],
++    inhibited: bool,
++    trim: bool,
+     previous: Option<[i32; 3]>,
+ }
+ 
+@@ -72,6 +74,10 @@ fn integrate(e: i32, dt: u32) -> i32 {
+ }
+ 
+ fn derivative(diff: i32, dt: u32) -> i32 {
++    // |diff| <= 254e6, so the common 500 us tick needs no division.
++    if dt == 500 {
++        return (diff * 6).clamp(-65000, 65000);
++    }
+     // At 5000 us even 108334 already saturates.
+     (diff.clamp(-108334, 108334) * 3000 / dt.max(1) as i32).clamp(-65000, 65000)
+ }
+@@ -97,15 +103,52 @@ impl Controller {
+     pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
+         // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
+         // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
++        // A load already present at low thrust may be a trapped corner.
++        let [x, y, z] = self.integral;
++        if throttle < 80_000 {
++            self.inhibited = false;
++        } else if throttle < 220_000 && x.abs().max(y.abs()) >= 8_000 {
++            self.inhibited = true;
++        }
++        // Same gate and slew as vol. Integral units are 25 times effort
++        // on roll and pitch. The largest boosted increment fits i32.
++        let calm = throttle >= 220_000 && !self.inhibited;
++        self.trim = calm
++            && (self.trim
++                || (z.abs() >= 25_000
++                    && rates[2] == 0
++                    && gyro[2].abs() >= 80_000
++                    && x.abs().min(y.abs()) >= 25_000))
++            && gyro.iter().all(|v| v.abs() < 1_500_000);
++        let error = core::array::from_fn(|i| rates[i] - gyro[i]);
+         let mut next = [0; 3];
+-        let mut error = [0; 3];
+-        let effort = core::array::from_fn(|i| {
+-            let rate = rates[i];
+-            let e = rate - gyro[i];
+-            error[i] = e;
+-            if throttle >= 80_000 {
+-                next[i] = (self.integral[i] + integrate(e, dt)).clamp(-200_000, 200_000);
++        if throttle >= 80_000 {
++            next = error.map(|e| integrate(e, dt));
++            next[2] = (z + next[2]).clamp(-200_000, 200_000);
++            if self.trim || x.abs().max(y.abs()) > 200_000 {
++                let cap = if self.trim {
++                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
++                } else {
++                    200_000
++                };
++                for (i, old) in [x, y].into_iter().enumerate() {
++                    let step = if self.trim { next[i] * 25 / 2 } else { next[i] };
++                    next[i] = (old + step)
++                        .clamp(-cap, cap)
++                        .clamp(old - 25000, old + 25000);
++                }
++            } else {
++                next[0] = (x + next[0]).clamp(-200_000, 200_000);
++                next[1] = (y + next[1]).clamp(-200_000, 200_000);
+             }
++        } else {
++            // Reserve room for yaw to reset. No growth at low throttle.
++            let limit = (120_000 - z.abs() * 5 / 8).max(0);
++            next[0] = x - x.clamp(-limit, limit);
++            next[1] = y - y.clamp(-limit, limit);
++        }
++        let effort = core::array::from_fn(|i| {
++            let e = error[i];
+             if i == 2 {
+                 e / 4 + next[i] / 20
+             } else {
+@@ -116,11 +159,15 @@ impl Controller {
+         });
+         self.previous = Some(gyro);
+         let (axes, motors, limited) = mix(throttle, effort);
+-        for (old, new) in self.integral.iter_mut().zip(next) {
+-            if !limited || new.abs() < old.abs() {
+-                *old = new;
+-            } else if old.signum() != new.signum() {
+-                *old = 0;
++        if !limited {
++            self.integral = next;
++        } else {
++            for (old, new) in self.integral.iter_mut().zip(next) {
++                if new.abs() < old.abs() {
++                    *old = new;
++                } else if old.signum() != new.signum() {
++                    *old = 0;
++                }
+             }
+         }
+         Drive {
+@@ -240,3 +287,48 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod trim_tests {
++    use super::*;
++    #[test]
++    fn corner_load_knock_and_low_throttle() {
++        for dt in [500, 1000] {
++            let mut c = Controller::default();
++            let load = [-270_000, 270_000, 0];
++            for _ in 0..2_000_000 / dt {
++                c.step(load, [0, 0, -150_000], 450_000, dt);
++            }
++            let old = c.integral;
++            assert!(old[0] < -500_000 && old[1] > 500_000);
++            c.step(load, [4_000_000, -4_000_000, 0], 450_000, dt);
++            assert!(!c.trim);
++            for (prev, now) in old[..2].iter().zip(c.integral) {
++                assert!((*prev - now).abs() <= 25_000);
++            }
++            for _ in 0..10 {
++                let old = c.integral;
++                c.step([0; 3], [0; 3], 79_000, dt);
++                let delta =
++                    |i: usize, divisor: i32| (c.integral[i] / divisor - old[i] / divisor).abs();
++                assert!(delta(0, 25) + delta(1, 25) + delta(2, 20) <= 10_000);
++            }
++            assert_eq!(c.integral, [0; 3]);
++        }
++    }
++
++    #[test]
++    fn throttle_sweep_preserves_motor_continuity() {
++        let mut c = Controller::default();
++        let mut step = |t| c.step([900_000, -675_000, 0], [0; 3], t, 1000).motors;
++        for _ in 0..1499 {
++            step(850_000);
++        }
++        let mut old = step(850_000);
++        for i in 1..=770 {
++            let next = step(850_000 - i * 1000);
++            assert!(next.into_iter().zip(old).all(|(m, p)| m.abs_diff(p) <= 10));
++            old = next;
++        }
++    }
++}
+diff --git a/software/vol/src/cascade.rs b/software/vol/src/cascade.rs
+index ae8fa09..dedb2ab 100644
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -117,6 +117,8 @@ impl Default for Gains {
+ pub struct Cascade {
+     gains: Gains,
+     integral: [f32; 3],
++    inhibited: bool,
++    trim: bool,
+     previous: Option<[f32; 3]>,
+ }
+ 
+@@ -125,6 +127,8 @@ impl Default for Cascade {
+         Self {
+             gains: Gains::DEFAULT,
+             integral: [0.; 3],
++            inhibited: false,
++            trim: false,
+             previous: None,
+         }
+     }
+@@ -135,6 +139,8 @@ impl Cascade {
+         gains.valid().then_some(Self {
+             gains,
+             integral: [0.; 3],
++            inhibited: false,
++            trim: false,
+             previous: None,
+         })
+     }
+@@ -145,6 +151,8 @@ impl Cascade {
+ 
+     pub fn reset(&mut self) {
+         self.integral = [0.; 3];
++        self.inhibited = false;
++        self.trim = false;
+         self.previous = None;
+     }
+ 
+@@ -182,6 +190,33 @@ impl Cascade {
+         hz: f32,
+     ) -> Option<[f32; 4]> {
+         let g = self.gains;
++        // A load already present at low thrust may be a trapped corner.
++        let [x, y, z] = self.integral;
++        if throttle < 0.08 {
++            self.inhibited = false;
++        } else if throttle < 0.22 && x.abs().max(y.abs()) >= 0.008 {
++            self.inhibited = true;
++        }
++        // Require persistent demand on all axes and measurable uncommanded yaw.
++        // Leave the safety monitor independent. A knock ends the boost.
++        let calm = throttle >= 0.22
++            && !self.inhibited
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && gyro.iter().all(|v| v.abs() < 1.5);
++        self.trim = calm
++            && (self.trim
++                || (target[2] == 0.
++                    && gyro[2].abs() >= 0.08
++                    && z.abs() >= 0.025
++                    && x.abs().min(y.abs()) >= 0.025));
++        // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
++        // Limit the change to 0.001 effort per axis even when closing the gate.
++        let cap = if self.trim {
++            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++        } else {
++            0.2
++        };
+         let mut next_i = [0.; 3];
+         let mut effort = [0.; 3];
+         for axis in 0..3 {
+@@ -197,7 +232,22 @@ impl Cascade {
+             };
+             let error = rate - gyro[axis];
+             next_i[axis] = if throttle >= 0.08 {
+-                (self.integral[axis] + error * dt).clamp(-0.2, 0.2)
++                let delta = error * dt;
++                let old = self.integral[axis];
++                if axis == 2 || (!self.trim && x.abs().max(y.abs()) <= 0.2) {
++                    (old + delta).clamp(-0.2, 0.2)
++                } else {
++                    let step = if self.trim { delta * 12.5 } else { delta };
++                    (old + step)
++                        .clamp(-cap, cap)
++                        .clamp(old - 0.025, old + 0.025)
++                }
++            } else if axis < 2 && g.ki == 0.04 && g.yaw_ki == 0.05 {
++                // While armed, spend the jump budget left by the yaw reset.
++                // Disarm and every safety stop still reset everything immediately.
++                let limit = (0.12 - 0.625 * z.abs()).max(0.);
++                let old = self.integral[axis];
++                old - old.clamp(-limit, limit)
+             } else {
+                 0.
+             };
+@@ -210,9 +260,7 @@ impl Cascade {
+         }
+         let (result, saturated) = mix_limited(throttle, effort)?;
+         self.previous = Some(gyro);
+-        if throttle < 0.08 {
+-            self.integral = [0.; 3];
+-        } else if !saturated {
++        if !saturated {
+             self.integral = next_i;
+         } else {
+             for (kept, next) in self.integral.iter_mut().zip(next_i) {
+diff --git a/software/vol/tests/integral.rs b/software/vol/tests/integral.rs
+new file mode 100644
+index 0000000..a3bbb05
+--- /dev/null
++++ b/software/vol/tests/integral.rs
+@@ -0,0 +1,71 @@
++use controle::cascade::Cascade;
++
++fn load(pid: &mut Cascade, yaw: f32, t: f32) -> f32 {
++    let m = pid
++        .step([-0.06, 0.06, 0.], [0.; 2], [0., 0., yaw], t, 0.001)
++        .unwrap();
++    (m[2] + m[3] - m[0] - m[1]) * 0.25 + 0.12 * 0.27
++}
++
++#[test]
++fn no_extra_on_ground_or_after_imbalanced_spool_up() {
++    let mut pid = Cascade::default();
++    for _ in 0..2000 {
++        assert!(load(&mut pid, 0., 0.45).abs() <= 0.00801);
++    }
++    pid.reset();
++    for i in 0..5000 {
++        let t = 0.1 + 0.35 * i as f32 / 5000.;
++        assert!(load(&mut pid, -0.15, t).abs() <= 0.00801);
++    }
++}
++
++#[test]
++fn trim_survives_a_knock_then_clears_smoothly_at_low_throttle() {
++    let mut pid = Cascade::default();
++    for _ in 0..2000 {
++        load(&mut pid, -0.15, 0.45);
++    }
++    let before = load(&mut pid, -0.15, 0.45);
++    assert!(before < -0.02, "no extra {before}");
++    // A yaw impulse closes the gate without adding a roll derivative.
++    let after = load(&mut pid, 3.5, 0.45);
++    assert!((after - before).abs() < 0.002);
++    let mut prior = [0.; 4];
++    for i in 0..30 {
++        let t = if i == 0 { 0.45 } else { 0.079 };
++        let m = pid.step([0.; 3], [0.; 2], [0.; 3], t, 0.001).unwrap();
++        let delta = m.map(|v| v - t);
++        if i > 0 {
++            for j in 0..4 {
++                assert!(
++                    (delta[j] - prior[j]).abs() <= 0.010001,
++                    "{prior:?} -> {delta:?}"
++                );
++            }
++        }
++        prior = delta;
++    }
++    assert_eq!(prior, [0.; 4]);
++}
++
++#[test]
++fn throttle_sweep_preserves_motor_continuity() {
++    let mut pid = Cascade::default();
++    let mut step = |t| {
++        pid.step([0.2, -0.15, 0.], [0.; 2], [0.; 3], t, 0.001)
++            .unwrap()
++    };
++    for _ in 0..1499 {
++        step(0.85);
++    }
++    let mut old = step(0.85);
++    for i in 1..=770 {
++        let next = step(0.85 - i as f32 * 0.001);
++        assert!(next
++            .into_iter()
++            .zip(old)
++            .all(|(m, p)| (m - p).abs() <= 0.005));
++        old = next;
++    }
++}
