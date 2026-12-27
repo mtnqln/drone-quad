@@ -13,6 +13,19 @@ class RoundTwo(unittest.TestCase):
         self.assertFalse(judge.passes(100, 90.01, 'primary'))
         self.assertFalse(judge.passes(100, 90, 'load'))
 
+    def test_retired_final(self):
+        import run
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        with TemporaryDirectory(dir=run.HERE) as tmp:
+            root = Path(tmp)
+            with patch.object(run, 'HERE', root), patch.object(run.study, 'OUT', root), \
+                    patch.object(run.study, 'flights') as fly:
+                (root / f'F-{run.FINAL}').mkdir()
+                with self.assertRaises(FileExistsError):
+                    run.final()
+                fly.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

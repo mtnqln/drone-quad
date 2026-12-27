@@ -1176,3 +1176,79 @@ the 1.75 s bin, then falls to 2.27° as E grows to 2.82°.
   limit was hit in gust, descent or weak motor. This does not exclude
   lag from finite gain. Step and knock have large transient control
   errors and serve as checks on response and recovery.
+
+#### Round 2 candidates and final rule recorded before flight
+
+Use [run.py](steady323/round2/run.py) from software under nice with the
+project Rust environment. The `cause`, `tune` and `check` modes use isolated
+copies. The [directory](steady323/round2) includes patches against da0658e
+(apply with git apply at repository root in a disposable copy), unit tests,
+contest mirrors and compressed judge reports. All thresholds are simulation
+hypotheses. No safety branch, test or sensor input was changed.
+
+| Candidate | Physical assumption | grand change | petit change | peak cycles |
+|---|---|---:|---:|---:|
+| Baseline | #313 | — | — | 24,938 |
+| [D](steady323/round2/D.patch) | Trust initial attitude and gyro calibration more during short gusts | −1.85% | −5.04% | 24,949 |
+| [E](steady323/round2/E.patch) | One persistent tilt load can exist without yaw | −21.74% | −18.89% | 25,205 |
+| [F](steady323/round2/F.patch) | Require evidence of reduced support for that extra trim at low thrust | −21.74% | −18.76% | 25,888 |
+
+The change is in the mean of gust and real descent in the 32-index tuning
+set. Attack and weak-knock bases are 2001000 and 2002000. D changes only
+the initial tilt and bias standard deviations from 0.04 rad and 0.015 rad/s
+to 0.01 and 0.006. The fixed covariance entries use the squares of the
+scaled deviations (×32 tilt, ×128 bias). Even though D reduced response
+to a synthetic crosswind, a gyro bias can still integrate throughout a
+short flight. The flights start level with only 20 ms of low throttle.
+
+E adds a route into the existing trim state. Require at least 0.04 rad
+accumulated on either tilt axis, both tilt errors ≤0.08 rad, measured
+rates below 0.30 rad/s, zero yaw command and throttle ≥0.09. At default
+integral gains use the same headroom ramp starting at 0.08 for this route,
+same 0.034 ceiling, slew, reset and mixer limits. The ordinary #313 route
+still operates, including its trim memory. In particular at high throttle
+the trim state can remain active after leaving the new entry condition.
+
+F adds a condition to E. Require normal calm eligibility (including
+throttle ≥0.22 and no inhibition) or evidence of unloading. Accumulate
+time at 0.08 ≤ throttle < 0.22 with body z specific force in [1, 6.5)
+m/s², otherwise subtract twice the elapsed time. Count at most 5 ms
+per update. Latch at 60 ms until a rate reaches 1.5 rad/s, throttle
+falls below 0.08 or reset. This also applies in the split integer loop,
+using its current plan and sensor sample. Held samples contribute time.
+A latch can survive braking and renewed ground contact. Neither path
+proves free flight.
+
+On a separate 12-index check (base 2010000 plus offsets
+0, 1000, 2000, 3000), E missed or delayed 185 absolute stops.
+F reduced this to two, both rotated boards on the grand 1.5 s ramp.
+The second sample gave F −21.60% and −9.42%. The unchanged ground integral
+and battery/failsafe tests already reject F. Choose F for the single final
+comparison to quantify this tradeoff. It cannot ship even if the new
+flights pass. No further tuning. Negative controls on the 32 tuning
+indices were refused by both judges. Reducing angle gain to 3.6 made
+halfway time 20.3–23.3% longer. Tenfold roll/pitch integral effort caused
+excess overshoot in fixed and stops after weak-motor knocks in both kernels.
+
+**Locked comparison.** Run `nice python3 -B research/steady323/round2/run.py final`
+once. Baseline da0658e against F. Same 46 cases, matching seed mixer, ramps,
+touchdown assertion, stop times and 8 margin fixtures as round 1. Exactly
+200 indices (0–199) per case × drone × kernel × 1000/2000 Hz, 73,600
+flights per version. Base 2050000 for the seven groups, 2051000 for
+the six attacks, 2052000 for weak knocks, direct seeds 2053000–2053199
+for the 32 fault, healthy and landing cases. Retire all four sets.
+
+- Run integral_judge.py unchanged with corrected halfway times, margins,
+  crashes, falls, stops, activity, single-step and wobble checks. Report
+  its historical 30% weak-motor requirement separately. Weak motor is
+  secondary for #323 and cannot count toward the primary improvement.
+- Require ≥10% lower mean of the eight gust/descent group × kernel × rate
+  means on **each** drone. No group in any cell may rise >2% in mean angle
+  error. Step mean halfway time ≤+1%, overshoot ≤+1 percentage point.
+- Preserve every baseline fault stop per seed in both absolute and
+  trigger-relative time. No healthy, ordinary or weak knock, or hard
+  landing stops. Keep all round 1 latch and jump checks.
+- Require all unchanged tests, both controls rejected, six linked motor
+  replays ≤25,200 cycles, and project checks green. Any failure leaves
+  both kernels and contest unchanged. Archive results for audit without
+  flying again.

@@ -1,0 +1,69 @@
+--- a/software/vol/src/observer.rs
++++ b/software/vol/src/observer.rs
+@@ -23,8 +23,8 @@
+ // by tests/gust_flights.rs. The real gusts, drag and bias were never measured.
+ /// Standard deviations at the start: air speed (m/s), tilt (rad) and bias (rad/s).
+ const SPEED_0: f32 = 10.;
+-const TILT_0: f32 = 0.04;
+-const BIAS_0: f32 = 0.015;
++const TILT_0: f32 = 0.01;
++const BIAS_0: f32 = 0.006;
+ /// Slow drift of the tilt (rad/sqrt(s)) and of the bias (rad/s/sqrt(s)).
+ const TILT_DRIFT: f32 = 0.002;
+ const BIAS_DRIFT: f32 = 0.0005;
+@@ -288,3 +288,14 @@
+         self.push = [0.; 2];
+     }
+ }
++
++#[test]
++fn short_crosswind() {
++    let mut obs = Observer::new([0.; 3], 0.2).unwrap();
++    for i in 0..1000 {
++        let y = if i >= 500 { 1. } else { 0. };
++        obs.update([0.; 3], Some([0., y, G]), 0.002, false).unwrap();
++    }
++    let roll = obs.angles()[0];
++    assert!(roll > 0. && roll < 0.006, "{roll}");
++}
+--- a/software/fixed/src/observer.rs
++++ b/software/fixed/src/observer.rs
+@@ -181,8 +181,8 @@
+ const START: [Q; 8] = [
+     q(100_000_000),
+     ZERO,
+-    q(1_638_400),
+-    q(3_686_400),
++    q(102_400),
++    q(589_824),
+     ZERO,
+     ZERO,
+     ZERO,
+@@ -531,3 +531,14 @@
+         }
+     }
+ }
++
++#[test]
++fn short_crosswind() {
++    let mut obs = Observer::new(200);
++    for i in 0..1000 {
++        let y = if i >= 500 { 200 } else { 0 };
++        obs.update([0; 3], Some([0, y, 1962]), 2000, false).unwrap();
++    }
++    let roll = obs.angles()[0];
++    assert!(roll > 0 && roll < 6000, "{roll}");
++}
+--- a/software/contest/src/shell.rs
++++ b/software/contest/src/shell.rs
+@@ -381,8 +381,8 @@
+
+ const G: f32 = 9.81;
+ const SPEED_0: f32 = 10.;
+-const TILT_0: f32 = 0.04;
+-const BIAS_0: f32 = 0.015;
++const TILT_0: f32 = 0.01;
++const BIAS_0: f32 = 0.006;
+ const TILT_DRIFT: f32 = 0.002;
+ const BIAS_DRIFT: f32 = 0.0005;
+ const CALM: f32 = 0.1;
