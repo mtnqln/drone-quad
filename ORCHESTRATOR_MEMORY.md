@@ -45,7 +45,7 @@ When the user says "launch 3-4 agents". The briefs `build/orchestration/nNUMBER.
 Later: #250 settings on the Crossfire, after the first real test. #265 AI on board, after a prototype that flies. All waves: [roadmap](https://github.com/mtnqln/drone-quad/issues/82).
 
 ## Waiting for the user
-- The user wants to reuse parts they own (25 December).:
+- The user wants to reuse parts they own (25 December), nothing measured:
   - Ares Crossfire 280 racing quad: its 4 motors, sold as 2204 2300 KV, and its flight board. The board (STM32F103) now has its own program in `software/boards/ares-crossfire/`, never run on the real board. Its holes are about 30 mm apart on the ruler: it fits the body (30.5 mm).
   - RadioLink AT9: the software reads S-BUS since #203. The receiver model, the line inversion and the radio loss are not verified (`software/drivers/RADIO.md`, section 6). FlySky stays on the list until then.
   - Pro-Tronik AP681 charger, 80 W: replaces the ToolkitRC C3. Nothing is ordered before the motor test.
@@ -53,7 +53,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Crossfire motor on the printed test part: the 4 screws hold (27 December), the 16x19 mm holes fit. The body of the small drone may be printed once the motor turns freely with the screws tight. Still to get: length of a good screw, depth of the motor holes. Copper is visible behind them: no longer screw before that. Then update `chassis/motors/ares-crossfire-280-2204-2300kv.yaml` and run the bench.
 - Blade 350 QX2: its motors may serve the large drone (#297). Test before buying motors.
 - Crossfire: measure the thrust of a motor, then confirm the descent throttle 0.12, and accept that a knock over the gyro range is ignored for 50 ms (#257).
-- Smaller ones: strength is only calculated, so print and test one arm of the large drone first (#155); link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
+- Smaller ones: the optional plate 3 may be printed; strength is only calculated, so print and test one arm of the large drone first (#155); link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
 - New gains (#278): keep the rule? Advice given: no extra crash at all, and compare only with a classic controller that passes our safety tests.
 - Lost propeller (#264): stop at once, or descend slowed for a few seconds, then stop? Advice given: the second one, studied first.
 
@@ -70,6 +70,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Start agents only when the user asks, to save quotas. Everything is in English, except the main `README.md` and the messages to the user, which are in French.
 
 ## Lessons learned
+- Look at the page in a browser too: a helper once raised a time limit without saying it, and all tests passed.
 - A rebased branch that is already on GitHub cannot be pushed without force: use a new branch name.
 - Before saying "better than the rival", check that the rival was tuned with the same care.
 - Several agents run the same tools: stop a process by PID or by worktree path, never by program name. An agent killed the bench of another one.
