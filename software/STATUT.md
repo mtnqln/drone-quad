@@ -1,5 +1,7 @@
 # Software status
 
+**Steady load (issue 323)** — [Simulation study and refused patches](research/SOURCES.md#steady-load-issue-323). Extra trim reduced mean gust, descent and weak-motor error 18.86% on grand and 9.66% on petit. Petit missed the 15% target. A weak-motor knock and three stress cases gained stops. All dedicated fault times matched, including many missed stops. Both kernels and contest stay unchanged. Next, investigate the knock and distinguish a descent from a trapped corner before changing trim.
+
 **Deliberate faults (issue 304)** — 160 small faults, one at a time, in copies of the two kernels. The tests caught 104. With 55 new tests, 158 are caught and 2 are proved without effect. [Method and limits](research/MUTANTS.md).
 
 **Side acceleration ([issue 320](https://github.com/mtnqln/drone-quad/issues/320))** — Both kernels reproduce the open-loop cut. In [closed-loop simulation](research/SIDE_PUSH.md) neither cut in 2,464 free flights. The longest blockage signal lasted 16 of 580 ms. All 367 cuts in 1,024 restraint trials occurred during wall contact or a soft hold. The descent approximation bound is now documented and tested at 0.041 m/s². Flight code is unchanged. Actual drag and sensor offsets remain unknown. Next, measure both and repeat the worst cases.
