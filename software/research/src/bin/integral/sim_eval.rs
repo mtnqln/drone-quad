@@ -30,6 +30,8 @@ pub struct FlightResult {
     pub stopped_or_cut: bool,
     pub impacted: bool,
     pub delay_ms: f64,
+    /// Time to cover half of the way to the commanded angle (yaw: half of the commanded rate).
+    pub halfway_ms: f64,
     pub overshoot_pct: f64,
     pub wobble_rad_s: f64,
     pub motor_act_du_ms: f64,
@@ -169,6 +171,9 @@ struct StepTracker {
     edge: StepEdge,
     base_omega: Option<f64>,
     samples: Vec<(u64, f64)>,
+    /// Value when the stick moved, and time when half of the way was covered.
+    from: Option<f64>,
+    halfway: Option<u64>,
     peak_signed: f64,
     saw_angle: bool,
 }
@@ -179,6 +184,8 @@ impl StepTracker {
             edge,
             base_omega: None,
             samples: Vec::new(),
+            from: None,
+            halfway: None,
             peak_signed: f64::NEG_INFINITY,
             saw_angle: false,
         }
@@ -192,6 +199,12 @@ impl StepTracker {
         if t_us <= self.edge.start_us + 400_000 {
             let base = *self.base_omega.get_or_insert(omega[axis]);
             let delta = (omega[axis] - base).abs();
+            let now = if axis < 2 { angles[axis] } else { omega[axis] };
+            let from = *self.from.get_or_insert(now);
+            let way = self.edge.target - from;
+            if self.halfway.is_none() && (now - from) * way.signum() >= 0.5 * way.abs() {
+                self.halfway = Some(t_us - self.edge.start_us);
+            }
             self.samples.push((t_us - self.edge.start_us, delta));
         }
         if t_us <= self.edge.end_us && axis < 2 {
@@ -379,6 +392,23 @@ impl MetricsAcc {
         } else {
             0.0
         };
+        let halfway_ms = if self.group == Some(Group::Step) {
+            let mut sum = 0.0;
+            let mut cnt = 0.0;
+            for s in &self.steps {
+                if s.edge.end_us > s.edge.start_us {
+                    sum += s.halfway.map_or(400.0, |t| t as f64 * 1e-3);
+                    cnt += 1.0;
+                }
+            }
+            if cnt > 0.0 {
+                sum / cnt
+            } else {
+                200.0
+            }
+        } else {
+            0.0
+        };
 
         let overshoot_pct = if self.group == Some(Group::Step) {
             let mut sum = 0.0;
@@ -419,6 +449,7 @@ impl MetricsAcc {
             stopped_or_cut: self.stopped_or_cut,
             impacted: self.impacted,
             delay_ms,
+            halfway_ms,
             overshoot_pct,
             wobble_rad_s,
             motor_act_du_ms,

@@ -2252,7 +2252,7 @@ fn write_final_flight(
 ) -> io::Result<()> {
     writeln!(
         f,
-        "{tag}\t{hz}\t{drone}\t{kernel}\t{group}\t{idx}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}",
+        "{tag}\t{hz}\t{drone}\t{kernel}\t{group}\t{idx}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{:.6}",
         u8::from(r.crashed),
         u8::from(r.fell),
         u8::from(r.shake),
@@ -2262,7 +2262,8 @@ fn write_final_flight(
         r.wobble_rad_s,
         r.motor_act_du_ms,
         r.max_dm,
-        u8::from(r.stopped_or_cut)
+        u8::from(r.stopped_or_cut),
+        r.halfway_ms
     )
 }
 
@@ -2270,7 +2271,7 @@ fn cmd_final(out_path: &str, bases: [u64; 4]) -> io::Result<()> {
     let mut f = File::create(Path::new(out_path))?;
     writeln!(
         f,
-        "set\thz\tdrone\tkernel\tgroup\tidx\tcrashed\tfell\tshake\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tmax_dm\tstopped"
+        "set\thz\tdrone\tkernel\tgroup\tidx\tcrashed\tfell\tshake\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tmax_dm\tstopped\thalfway_ms"
     )?;
     // 1. 1000 Hz, 7 groups of issue 291, n = 24/group/drone
     for drone in [&GRAND_DRONE, &PETIT_DRONE] {
@@ -2372,7 +2373,7 @@ fn cmd_final(out_path: &str, bases: [u64; 4]) -> io::Result<()> {
             let rf = run_fault_with(&t, 2000, &mut cf).unwrap();
             writeln!(
                 f,
-                "prop_2k\t2000\t{}\tvol\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-",
+                "prop_2k\t2000\t{}\tvol\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-\t0",
                 drone.nom,
                 at_us / 1_000_000,
                 i,
@@ -2383,7 +2384,7 @@ fn cmd_final(out_path: &str, bases: [u64; 4]) -> io::Result<()> {
             )?;
             writeln!(
                 f,
-                "prop_2k\t2000\t{}\tfixed\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-",
+                "prop_2k\t2000\t{}\tfixed\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-\t0",
                 drone.nom,
                 at_us / 1_000_000,
                 i,
@@ -2412,7 +2413,8 @@ fn cmd_final(out_path: &str, bases: [u64; 4]) -> io::Result<()> {
                 );
                 e.capteurs.amplitude_gyro = 0.0;
                 e.capteurs.amplitude_accel = 0.0;
-                e.capteurs.bruit_gyro = 1e-5;
+                // Two sensor counts: below half a count the frozen gyro guard stops the motors.
+                e.capteurs.bruit_gyro = 2.0 / 1024.0;
                 e.capteurs.bruit_accel = 0.0;
                 e.retard = (del / period_us) as usize;
                 e.physique.inertie = e.physique.inertie.map(|i| i / gain);
@@ -2422,7 +2424,7 @@ fn cmd_final(out_path: &str, bases: [u64; 4]) -> io::Result<()> {
                 let ok = bf.impact.is_none() && bf.agitation < 0.05;
                 writeln!(
                     f,
-                    "margin\t{hz}\t{}\tfixed\t{tag}\t0\t{}\t0\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-",
+                    "margin\t{hz}\t{}\tfixed\t{tag}\t0\t{}\t0\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-\t0",
                     drone.nom,
                     u8::from(!ok),
                     bf.erreur_angle_max.to_degrees(),
@@ -2459,6 +2461,8 @@ fn main() -> io::Result<()> {
             ],
         )?,
         Some("round2") => cmd_final(&args[2], [1_500_000, 1_510_000, 1_520_000, 1_530_000])?,
+        Some("round3") => cmd_final(&args[2], [1_600_000, 1_610_000, 1_620_000, 1_630_000])?,
+        Some("dry") => cmd_final(&args[2], [1_390_000; 4])?,
         Some("weak") => review::weak(),
         Some("loss") => review::loss(),
         Some("counts") => review::counts(),

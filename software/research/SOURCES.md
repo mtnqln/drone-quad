@@ -746,6 +746,22 @@ Both kernels and the copy remain at 0a5f72f.
   peaked at 25,143 cycles on baseline and 24,938 on V2. Final Crossfire GOOD
   on restored code. No hardware validation.
 
+#### Round three: same patch, corrected measures. Rule recorded before flight
+
+The kernels under test are exactly `rejected-integral-313-round2.patch`. Only the measures change:
+
+- **Step delay was wrong.** It looked for half of the largest change of rotation speed, in any direction. When the stick
+  reverses while the drone already turns the right way, a tiny change moves it from 41 to 203 ms with almost the same
+  angle curve (1510000, flights 9 and 11). Control: a kernel with `angle_kp` 3.6 instead of 4.5 got 1 to 3 % *better* with it.
+  New measure: time to cover half of the way to the commanded angle (yaw: commanded rate). The same control is 20 to 24 % worse.
+- **Integer margins:** gyro noise of two sensor counts, so the frozen gyro guard does not stop the test. The present kernel passes.
+
+Both were chosen on tuning flights (base 1390000) only. One paired run on new seeds: 1600000 and 1610000 (seven groups, 24 at
+1 kHz and 12 at 2 kHz), 1620000 (attacks), 1630000 (losses at 1 and 2 s), 1640000 to 1640199 (every fault and healthy case),
+1650000 (weak-motor knocks). `integral_judge.py` holds the rule: every limit of round two, with the new delay (at most +5 % per
+cell) and no single flight more than 15 ms later. The old delay is printed, not judged. Existing tests, cycles, dangers and
+jumps as in round two. One failure refuses both kernels.
+
 From `software/` with the environment below, run
 `nice python3 -B research/integral_trace.py old --cause`, then
 `nice target/integral-old-cause/release/integral loss`. Substitute `first` or
