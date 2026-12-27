@@ -1,0 +1,195 @@
+set hz drone kernel group n angle_old angle_new angle% halfway% halfway_worst_ms old_delay% overshoot% wobble% activity%
+g291_1k 1000 grand-drone vol gust 24 1.886 1.830 -3.0 0.0 0.0 0.0 0.0 0.0 -0.03
+g291_1k 1000 grand-drone fixed gust 24 1.925 1.781 -7.4 0.0 0.0 0.0 0.0 0.0 -0.08
+g291_1k 1000 grand-drone vol step 24 8.107 8.039 -0.8 -0.9 0.2 3.9 -7.6 0.0 -0.02
+g291_1k 1000 grand-drone fixed step 24 8.026 7.884 -1.8 -1.4 0.8 5.5 -31.6 0.0 -0.07
+g291_1k 1000 grand-drone vol descent_real 24 1.708 1.708 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+g291_1k 1000 grand-drone fixed descent_real 24 1.751 1.751 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+g291_1k 1000 grand-drone vol knock 24 5.230 5.105 -2.4 0.0 0.0 0.0 0.0 0.0 -0.00
+g291_1k 1000 grand-drone fixed knock 24 5.231 5.067 -3.1 0.0 0.0 0.0 0.0 0.0 -0.05
+g291_1k 1000 grand-drone vol low_bat 24 2.282 1.995 -12.6 0.0 0.0 0.0 0.0 0.0 -0.05
+g291_1k 1000 grand-drone fixed low_bat 24 2.266 1.728 -23.7 0.0 0.0 0.0 0.0 0.0 -0.14
+g291_1k 1000 grand-drone vol weak_motor 24 6.415 3.453 -46.2 0.0 0.0 0.0 0.0 0.0 -0.30
+g291_1k 1000 grand-drone fixed weak_motor 24 6.384 3.378 -47.1 0.0 0.0 0.0 0.0 0.0 -0.40
+g291_1k 1000 grand-drone vol late_read 24 1.809 1.677 -7.3 0.0 0.0 0.0 0.0 0.0 -0.04
+g291_1k 1000 grand-drone fixed late_read 24 1.812 1.607 -11.3 0.0 0.0 0.0 0.0 0.0 -0.10
+g291_1k 1000 petit-drone vol gust 24 1.962 1.781 -9.2 0.0 0.0 0.0 0.0 0.0 -0.05
+g291_1k 1000 petit-drone fixed gust 24 1.954 1.646 -15.7 0.0 0.0 0.0 0.0 0.0 0.02
+g291_1k 1000 petit-drone vol step 24 7.907 7.859 -0.6 -0.5 0.2 0.1 -21.1 0.0 -0.05
+g291_1k 1000 petit-drone fixed step 24 7.892 7.765 -1.6 -1.8 0.2 0.8 -43.5 0.0 -0.09
+g291_1k 1000 petit-drone vol descent_real 24 2.064 2.064 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+g291_1k 1000 petit-drone fixed descent_real 24 2.098 2.097 -0.1 0.0 0.0 0.0 0.0 0.0 0.01
+g291_1k 1000 petit-drone vol knock 24 3.132 3.108 -0.8 0.0 0.0 0.0 0.0 0.0 -0.15
+g291_1k 1000 petit-drone fixed knock 24 3.145 3.097 -1.5 0.0 0.0 0.0 0.0 0.0 -0.01
+g291_1k 1000 petit-drone vol low_bat 24 1.712 1.625 -5.1 0.0 0.0 0.0 0.0 0.0 -0.05
+g291_1k 1000 petit-drone fixed low_bat 24 1.714 1.319 -23.0 0.0 0.0 0.0 0.0 0.0 0.02
+g291_1k 1000 petit-drone vol weak_motor 24 5.449 3.045 -44.1 0.0 0.0 0.0 0.0 0.0 -0.14
+g291_1k 1000 petit-drone fixed weak_motor 24 5.477 2.986 -45.5 0.0 0.0 0.0 0.0 0.0 -0.25
+g291_1k 1000 petit-drone vol late_read 24 1.706 1.518 -11.0 0.0 0.0 0.0 0.0 0.0 0.17
+g291_1k 1000 petit-drone fixed late_read 24 1.727 1.465 -15.2 0.0 0.0 0.0 0.0 0.0 -0.03
+g291_2k 2000 grand-drone vol gust 12 1.551 1.383 -10.9 0.0 0.0 0.0 0.0 0.0 -0.00
+g291_2k 2000 grand-drone fixed gust 12 1.569 1.326 -15.5 0.0 0.0 0.0 0.0 0.0 -0.24
+g291_2k 2000 grand-drone vol step 12 7.999 7.934 -0.8 -0.9 0.4 1.1 -19.1 0.0 0.10
+g291_2k 2000 grand-drone fixed step 12 7.954 7.813 -1.8 -1.6 0.0 7.8 -37.4 0.0 -0.04
+g291_2k 2000 grand-drone vol descent_real 12 2.015 2.015 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+g291_2k 2000 grand-drone fixed descent_real 12 2.069 2.074 0.3 0.0 0.0 0.0 0.0 0.4 -0.00
+g291_2k 2000 grand-drone vol knock 12 6.161 6.104 -0.9 0.0 0.0 0.0 0.0 0.0 -0.04
+g291_2k 2000 grand-drone fixed knock 12 6.194 6.129 -1.1 0.0 0.0 0.0 0.0 0.0 -0.07
+g291_2k 2000 grand-drone vol low_bat 12 2.236 1.846 -17.5 0.0 0.0 0.0 0.0 0.0 0.00
+g291_2k 2000 grand-drone fixed low_bat 12 2.267 1.659 -26.8 0.0 0.0 0.0 0.0 0.0 -0.11
+g291_2k 2000 grand-drone vol weak_motor 12 6.448 3.648 -43.4 0.0 0.0 0.0 0.0 0.0 -1.25
+g291_2k 2000 grand-drone fixed weak_motor 12 6.425 3.615 -43.7 0.0 0.0 0.0 0.0 0.0 -0.84
+g291_2k 2000 grand-drone vol late_read 12 1.906 1.826 -4.2 0.0 0.0 0.0 0.0 0.0 0.00
+g291_2k 2000 grand-drone fixed late_read 12 1.898 1.763 -7.1 0.0 0.0 0.0 0.0 0.0 -0.05
+g291_2k 2000 petit-drone vol gust 12 1.603 1.452 -9.4 0.0 0.0 0.0 0.0 0.0 -0.01
+g291_2k 2000 petit-drone fixed gust 12 1.642 1.478 -10.0 0.0 0.0 0.0 0.0 0.0 0.03
+g291_2k 2000 petit-drone vol step 12 7.962 7.833 -1.6 -1.6 0.0 0.6 -32.2 0.0 -0.05
+g291_2k 2000 petit-drone fixed step 12 7.940 7.771 -2.1 -2.4 0.2 0.8 -38.3 0.0 -0.09
+g291_2k 2000 petit-drone vol descent_real 12 1.618 1.618 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+g291_2k 2000 petit-drone fixed descent_real 12 1.617 1.618 0.1 0.0 0.0 0.0 0.0 0.0 -0.00
+g291_2k 2000 petit-drone vol knock 12 3.230 3.113 -3.6 0.0 0.0 0.0 0.0 0.0 -0.02
+g291_2k 2000 petit-drone fixed knock 12 3.246 3.095 -4.7 0.0 0.0 0.0 0.0 0.0 -0.06
+g291_2k 2000 petit-drone vol low_bat 12 1.941 1.745 -10.1 0.0 0.0 0.0 0.0 0.0 -0.02
+g291_2k 2000 petit-drone fixed low_bat 12 1.974 1.586 -19.7 0.0 0.0 0.0 0.0 0.0 -0.04
+g291_2k 2000 petit-drone vol weak_motor 12 5.234 2.567 -51.0 0.0 0.0 0.0 0.0 0.0 -0.16
+g291_2k 2000 petit-drone fixed weak_motor 12 5.191 2.513 -51.6 0.0 0.0 0.0 0.0 0.0 -0.14
+g291_2k 2000 petit-drone vol late_read 12 1.804 1.700 -5.8 0.0 0.0 0.0 0.0 0.0 0.07
+g291_2k 2000 petit-drone fixed late_read 12 1.894 1.661 -12.3 0.0 0.0 0.0 0.0 0.0 0.04
+atk_2k 2000 grand-drone vol atk_thrust_2x 12 1.678 1.696 1.1 0.0 0.0 0.0 0.0 0.0 -0.00
+atk_2k 2000 grand-drone fixed atk_thrust_2x 12 1.657 1.686 1.8 0.0 0.0 0.0 0.0 0.0 -0.04
+atk_2k 2000 grand-drone vol atk_thrust_05x 12 2.999 2.643 -11.9 0.0 0.0 0.0 0.0 0.0 -0.08
+atk_2k 2000 grand-drone fixed atk_thrust_05x 12 3.007 2.218 -26.2 0.0 0.0 0.0 0.0 0.0 -0.06
+atk_2k 2000 grand-drone vol atk_slow_motor 12 1.702 1.640 -3.6 0.0 0.0 0.0 0.0 0.0 0.00
+atk_2k 2000 grand-drone fixed atk_slow_motor 12 1.729 1.480 -14.4 0.0 0.0 0.0 0.0 0.0 -0.05
+atk_2k 2000 grand-drone vol atk_damaged_prop 12 11.971 8.564 -28.5 0.0 0.0 0.0 0.0 0.0 -0.79
+atk_2k 2000 grand-drone fixed atk_damaged_prop 12 12.026 8.654 -28.0 0.0 0.0 0.0 0.0 0.0 -1.13
+atk_2k 2000 grand-drone vol atk_noisy_gyro 12 1.599 1.411 -11.8 0.0 0.0 0.0 0.0 0.0 0.00
+atk_2k 2000 grand-drone fixed atk_noisy_gyro 12 1.569 1.305 -16.8 0.0 0.0 0.0 0.0 0.0 0.00
+atk_2k 2000 grand-drone vol atk_sat_lost 12 29.802 29.808 0.0 0.0 0.0 0.0 0.0 0.0 0.04
+atk_2k 2000 grand-drone fixed atk_sat_lost 12 29.744 29.747 0.0 0.0 0.0 0.0 0.0 0.0 0.01
+atk_2k 2000 petit-drone vol atk_thrust_2x 12 1.648 1.648 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+atk_2k 2000 petit-drone fixed atk_thrust_2x 12 1.646 1.646 0.0 0.0 0.0 0.0 0.0 0.0 0.00
+atk_2k 2000 petit-drone vol atk_thrust_05x 12 3.585 2.902 -19.1 0.0 0.0 0.0 0.0 0.0 -0.08
+atk_2k 2000 petit-drone fixed atk_thrust_05x 12 3.606 2.150 -40.4 0.0 0.0 0.0 0.0 0.0 -0.00
+atk_2k 2000 petit-drone vol atk_slow_motor 12 1.834 1.731 -5.6 0.0 0.0 0.0 0.0 0.0 0.02
+atk_2k 2000 petit-drone fixed atk_slow_motor 12 1.862 1.768 -5.1 0.0 0.0 0.0 0.0 0.0 -0.01
+atk_2k 2000 petit-drone vol atk_damaged_prop 12 9.771 5.997 -38.6 0.0 0.0 0.0 0.0 0.0 -1.08
+atk_2k 2000 petit-drone fixed atk_damaged_prop 12 9.798 6.055 -38.2 0.0 0.0 0.0 0.0 0.0 -0.57
+atk_2k 2000 petit-drone vol atk_noisy_gyro 12 2.232 1.859 -16.7 0.0 0.0 0.0 0.0 0.0 -0.07
+atk_2k 2000 petit-drone fixed atk_noisy_gyro 12 2.270 1.853 -18.3 0.0 0.0 0.0 0.0 0.0 -0.00
+atk_2k 2000 petit-drone vol atk_sat_lost 12 30.794 30.794 0.0 0.0 0.0 0.0 0.0 0.0 -0.05
+atk_2k 2000 petit-drone fixed atk_sat_lost 12 30.933 30.932 -0.0 0.0 0.0 0.0 0.0 0.0 0.01
+hz drone case ramp kernel n old_stops new_stops mean_later_ms
+1000 grand-drone board_180 1500 fixed 200 200 200 0.00
+1000 grand-drone board_180 1500 vol 200 200 200 0.00
+1000 grand-drone board_180 3000 fixed 200 200 200 0.00
+1000 grand-drone board_180 3000 vol 200 200 200 0.00
+1000 grand-drone board_180 5000 fixed 200 200 200 0.00
+1000 grand-drone board_180 5000 vol 200 200 200 0.00
+1000 grand-drone healthy 0 fixed 200 0 0 0.00
+1000 grand-drone healthy 0 vol 200 0 0 0.00
+1000 grand-drone healthy 1500 fixed 200 0 0 0.00
+1000 grand-drone healthy 1500 vol 200 0 0 0.00
+1000 grand-drone healthy 3000 fixed 200 0 0 0.00
+1000 grand-drone healthy 3000 vol 200 0 0 0.00
+1000 grand-drone healthy 5000 fixed 200 0 0 0.00
+1000 grand-drone healthy 5000 vol 200 0 0 0.00
+1000 grand-drone lost_prop 0 fixed 200 166 166 0.00
+1000 grand-drone lost_prop 0 vol 200 200 200 0.00
+1000 grand-drone missing_prop 1500 fixed 200 142 142 0.00
+1000 grand-drone missing_prop 1500 vol 200 154 154 0.00
+1000 grand-drone missing_prop 3000 fixed 200 76 76 0.00
+1000 grand-drone missing_prop 3000 vol 200 120 120 0.00
+1000 grand-drone missing_prop 5000 fixed 200 6 6 0.00
+1000 grand-drone missing_prop 5000 vol 200 0 0 0.00
+1000 grand-drone wrong_prop 1500 fixed 200 61 61 0.00
+1000 grand-drone wrong_prop 1500 vol 200 110 110 0.00
+1000 grand-drone wrong_prop 3000 fixed 200 0 0 0.00
+1000 grand-drone wrong_prop 3000 vol 200 0 0 0.00
+1000 grand-drone wrong_prop 5000 fixed 200 0 0 0.00
+1000 grand-drone wrong_prop 5000 vol 200 0 0 0.00
+1000 petit-drone board_180 1500 fixed 200 200 200 0.00
+1000 petit-drone board_180 1500 vol 200 200 200 0.00
+1000 petit-drone board_180 3000 fixed 200 199 199 0.00
+1000 petit-drone board_180 3000 vol 200 200 200 0.00
+1000 petit-drone board_180 5000 fixed 200 186 186 0.00
+1000 petit-drone board_180 5000 vol 200 200 200 0.00
+1000 petit-drone healthy 0 fixed 200 0 0 0.00
+1000 petit-drone healthy 0 vol 200 0 0 0.00
+1000 petit-drone healthy 1500 fixed 200 0 0 0.00
+1000 petit-drone healthy 1500 vol 200 0 0 0.00
+1000 petit-drone healthy 3000 fixed 200 0 0 0.00
+1000 petit-drone healthy 3000 vol 200 0 0 0.00
+1000 petit-drone healthy 5000 fixed 200 0 0 0.00
+1000 petit-drone healthy 5000 vol 200 0 0 0.00
+1000 petit-drone lost_prop 0 fixed 200 32 32 0.00
+1000 petit-drone lost_prop 0 vol 200 32 32 0.00
+1000 petit-drone missing_prop 1500 fixed 200 82 82 0.00
+1000 petit-drone missing_prop 1500 vol 200 72 72 0.00
+1000 petit-drone missing_prop 3000 fixed 200 60 60 0.00
+1000 petit-drone missing_prop 3000 vol 200 49 49 0.00
+1000 petit-drone missing_prop 5000 fixed 200 33 33 0.00
+1000 petit-drone missing_prop 5000 vol 200 41 41 0.00
+1000 petit-drone wrong_prop 1500 fixed 200 42 42 0.00
+1000 petit-drone wrong_prop 1500 vol 200 52 52 0.00
+1000 petit-drone wrong_prop 3000 fixed 200 5 5 0.00
+1000 petit-drone wrong_prop 3000 vol 200 0 0 0.00
+1000 petit-drone wrong_prop 5000 fixed 200 0 0 0.00
+1000 petit-drone wrong_prop 5000 vol 200 0 0 0.00
+2000 grand-drone board_180 1500 fixed 200 200 200 0.00
+2000 grand-drone board_180 1500 vol 200 200 200 0.00
+2000 grand-drone board_180 3000 fixed 200 200 200 0.00
+2000 grand-drone board_180 3000 vol 200 200 200 0.00
+2000 grand-drone board_180 5000 fixed 200 200 200 0.00
+2000 grand-drone board_180 5000 vol 200 200 200 0.00
+2000 grand-drone healthy 0 fixed 200 0 0 0.00
+2000 grand-drone healthy 0 vol 200 0 0 0.00
+2000 grand-drone healthy 1500 fixed 200 0 0 0.00
+2000 grand-drone healthy 1500 vol 200 0 0 0.00
+2000 grand-drone healthy 3000 fixed 200 0 0 0.00
+2000 grand-drone healthy 3000 vol 200 0 0 0.00
+2000 grand-drone healthy 5000 fixed 200 0 0 0.00
+2000 grand-drone healthy 5000 vol 200 0 0 0.00
+2000 grand-drone lost_prop 0 fixed 200 156 156 0.00
+2000 grand-drone lost_prop 0 vol 200 200 200 0.00
+2000 grand-drone missing_prop 1500 fixed 200 139 139 0.00
+2000 grand-drone missing_prop 1500 vol 200 155 155 0.00
+2000 grand-drone missing_prop 3000 fixed 200 76 76 0.00
+2000 grand-drone missing_prop 3000 vol 200 119 119 0.00
+2000 grand-drone missing_prop 5000 fixed 200 7 7 0.00
+2000 grand-drone missing_prop 5000 vol 200 0 0 0.00
+2000 grand-drone wrong_prop 1500 fixed 200 60 60 0.00
+2000 grand-drone wrong_prop 1500 vol 200 109 109 0.00
+2000 grand-drone wrong_prop 3000 fixed 200 0 0 0.00
+2000 grand-drone wrong_prop 3000 vol 200 0 0 0.00
+2000 grand-drone wrong_prop 5000 fixed 200 0 0 0.00
+2000 grand-drone wrong_prop 5000 vol 200 0 0 0.00
+2000 petit-drone board_180 1500 fixed 200 200 200 0.00
+2000 petit-drone board_180 1500 vol 200 200 200 0.00
+2000 petit-drone board_180 3000 fixed 200 199 199 0.00
+2000 petit-drone board_180 3000 vol 200 200 200 0.00
+2000 petit-drone board_180 5000 fixed 200 188 188 0.00
+2000 petit-drone board_180 5000 vol 200 200 200 0.00
+2000 petit-drone healthy 0 fixed 200 0 0 0.00
+2000 petit-drone healthy 0 vol 200 0 0 0.00
+2000 petit-drone healthy 1500 fixed 200 0 0 0.00
+2000 petit-drone healthy 1500 vol 200 0 0 0.00
+2000 petit-drone healthy 3000 fixed 200 0 0 0.00
+2000 petit-drone healthy 3000 vol 200 0 0 0.00
+2000 petit-drone healthy 5000 fixed 200 0 0 0.00
+2000 petit-drone healthy 5000 vol 200 0 0 0.00
+2000 petit-drone lost_prop 0 fixed 200 32 32 0.00
+2000 petit-drone lost_prop 0 vol 200 32 32 0.00
+2000 petit-drone missing_prop 1500 fixed 200 81 81 0.00
+2000 petit-drone missing_prop 1500 vol 200 71 71 0.00
+2000 petit-drone missing_prop 3000 fixed 200 60 60 0.00
+2000 petit-drone missing_prop 3000 vol 200 49 49 0.00
+2000 petit-drone missing_prop 5000 fixed 200 32 32 0.00
+2000 petit-drone missing_prop 5000 vol 200 41 41 0.00
+2000 petit-drone wrong_prop 1500 fixed 200 41 41 0.00
+2000 petit-drone wrong_prop 1500 vol 200 52 52 0.00
+2000 petit-drone wrong_prop 3000 fixed 200 5 5 0.00
+2000 petit-drone wrong_prop 3000 vol 200 0 0 0.00
+2000 petit-drone wrong_prop 5000 fixed 200 0 0 0.00
+2000 petit-drone wrong_prop 5000 vol 200 0 0 0.00
+ACCEPTED on these points 0 failures

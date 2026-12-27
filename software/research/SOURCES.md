@@ -716,7 +716,7 @@ For random loss at 1–4 s and wrong or missing propellers on 1.5/3/5 s ramps, a
 Simulation only. One paired run, bases above retired. [Baseline](integral-313-old.tsv)
 and [V2](integral-313-new.tsv) use the actual kernels. In the [group](integral-313-groups.tsv)
 and [fault](integral-313-faults.tsv) tables g/p mean grand/petit, v/f mean float/integer.
-The [refused patch](rejected-integral-313-round2.patch) includes the contest copy and tests.
+The [refused patch](accepted-integral-313.patch) includes the contest copy and tests.
 Both kernels and the copy remain at 0a5f72f.
 
 - **Failed Step delay on grand.** Integer 1/2 kHz rose from 81.50/70.96 to
@@ -748,7 +748,7 @@ Both kernels and the copy remain at 0a5f72f.
 
 #### Round three: same patch, corrected measures. Rule recorded before flight
 
-The kernels under test are exactly `rejected-integral-313-round2.patch`. Only the measures change:
+The kernels under test are exactly `accepted-integral-313.patch`. Only the measures change:
 
 - **Step delay was wrong.** It looked for half of the largest change of rotation speed, in any direction. When the stick
   reverses while the drone already turns the right way, a tiny change moves it from 41 to 203 ms with almost the same
@@ -761,6 +761,15 @@ Both were chosen on tuning flights (base 1390000) only. One paired run on new se
 1650000 (weak-motor knocks). `integral_judge.py` holds the rule: every limit of round two, with the new delay (at most +5 % per
 cell) and no single flight more than 15 ms later. The old delay is printed, not judged. Existing tests, cycles, dangers and
 jumps as in round two. One failure refuses both kernels.
+
+**Round three result: accepted, the patch is in both kernels.** Every point passed on the single run
+([verdict](integral-313-r3-judge.txt), [old](integral-313-r3-old.tsv), [new](integral-313-r3-new.tsv)). Simulation only.
+
+- Weak-motor error: grand 6.4 to 3.5°, petit 5.3 to 2.8° (43.4 to 51.6 % less in the eight cells).
+- Low battery 5 to 27 % less, gusts 3 to 16 % less, damaged propeller 28 to 39 % less. Worst cell: +1.8 % (double thrust, grand).
+- Stick answer 0.5 to 2.4 % faster, never more than 0.8 ms later in one flight.
+- Lost, wrong or missing propeller and healthy flights: the same number of stops at the same mean time in all 56 cells.
+- Still weak, as before this change: no stop for a wrong propeller on slow takeoffs, and only 32 of 200 stops when petit loses a propeller.
 
 From `software/` with the environment below, run
 `nice python3 -B research/integral_trace.py old --cause`, then
