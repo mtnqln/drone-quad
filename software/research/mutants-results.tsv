@@ -1,0 +1,160 @@
+fixed/src/control.rs	79	clamp removed (.clamp(-65000, 65000))	caught	control::tests::fast_math_matches_wide_division
+fixed/src/control.rs	93	constant 64 -> 77	caught	control::tests::fast_math_matches_wide_division
+fixed/src/control.rs	98	constant 2 -> 3	caught	crash_after_healthy_flight
+fixed/src/control.rs	98	clamp removed (.clamp(-4_000_000, 4_000_000))	MISSED	
+fixed/src/control.rs	109	reset skipped (self.inhibited = false;)	MISSED	
+fixed/src/control.rs	135	condition if -> false	MISSED	
+fixed/src/control.rs	138	sign + -> -	caught	control::trim_tests::corner_load_knock_and_low_throttle
+fixed/src/control.rs	146	min/max max -> min	caught	control::trim_tests::corner_load_knock_and_low_throttle
+fixed/src/control.rs	147	clamp removed (.clamp(-limit, limit))	caught	control::trim_tests::corner_load_knock_and_low_throttle
+fixed/src/control.rs	148	clamp removed (.clamp(-limit, limit))	caught	control::trim_tests::corner_load_knock_and_low_throttle
+fixed/src/control.rs	184	constant 150_000 -> 180000	MISSED	
+fixed/src/control.rs	190	clamp removed (.clamp(width, 1_000_000 - width))	caught	control::trim_tests::throttle_sweep_preserves_motor_continuity
+fixed/src/control.rs	193	min/max max -> min	caught	faults_latch_and_restart
+fixed/src/lib.rs	57	constant 10240 -> 12288	caught	raw_counts_round_once_and_reject_unrepresentable_rates
+fixed/src/lib.rs	129	constant 31400 -> 37680	caught	split_cannot_fly_past_a_rail_fault_or_a_lost_job
+fixed/src/lib.rs	136	comparison < -> <=	MISSED	
+fixed/src/lib.rs	172	condition if -> true	caught	can_arm_accel_z_boundary_at_minus_2_ms2
+fixed/src/lib.rs	339	constant 2500 -> 3000	caught	f19_stale_imu_age_boundary
+fixed/src/lib.rs	361	reset skipped (self.radio = None;)	MISSED	
+fixed/src/lib.rs	380	condition if -> false	MISSED	
+fixed/src/lib.rs	438	condition if -> true	caught	f8_rearm_from_gravity_needs_one_g_and_a_still_gyro
+fixed/src/lib.rs	448	reset skipped (self.elapsed = 0;)	caught	f8_rearm_from_gravity_needs_one_g_and_a_still_gyro
+fixed/src/lib.rs	475	reset skipped (self.pid = Controller::default();)	MISSED	
+fixed/src/observer.rs	41	constant 16 -> 19	caught	observer::tests::division_at_every_edge
+fixed/src/observer.rs	45	min/max max -> min	caught	timeout
+fixed/src/observer.rs	51	constant 1 -> 2	caught	observer::tests::division_at_every_edge
+fixed/src/observer.rs	59	condition if -> true	caught	observer::tests::division_at_every_edge
+fixed/src/observer.rs	94	constant 23 -> 28	caught	faults_latch_and_restart
+fixed/src/observer.rs	133	constant 23302 -> 27962	MISSED	
+fixed/src/observer.rs	136	sign unary - removed	MISSED	
+fixed/src/observer.rs	278	constant 5000 -> 6000	MISSED	
+fixed/src/observer.rs	305	min/max max -> min	caught	f7_confirmed_flip_branch
+fixed/src/observer.rs	321	clamp removed (.clamp(-25599, 25599))	MISSED	
+fixed/src/observer.rs	345	sign + -> -	caught	crash_after_healthy_flight
+fixed/src/observer.rs	345	sign - -> +	caught	crash_after_healthy_flight
+fixed/src/observer.rs	369	constant 5000 -> 6000	MISSED	
+fixed/src/power.rs	61	reset skipped (self.bad_us = 0;)	MISSED	
+fixed/src/power.rs	62	comparison > -> >=	MISSED	
+fixed/src/power.rs	64	min/max min -> max	caught	power::tests::warning_then_slow_limit_and_frozen_adc
+fixed/src/power.rs	68	reset skipped (self.same_us = 0;)	caught	radio_and_power
+fixed/src/power.rs	103	sign + -> -	caught	power::tests::warning_then_slow_limit_and_frozen_adc
+fixed/src/power.rs	116	condition if -> false	caught	power::tests::warning_then_slow_limit_and_frozen_adc
+fixed/src/power.rs	158	comparison >= -> >	caught	power::tests::live_thrust_axis_can_raise_throttle_until_impact
+fixed/src/power.rs	187	clamp removed (.clamp(-90_000, 60_000))	MISSED	
+fixed/src/power.rs	192	constant 20_000_000_i64 -> 24000000i64	caught	power::tests::live_thrust_axis_can_raise_throttle_until_impact
+fixed/src/power.rs	204	comparison >= -> >	MISSED	
+fixed/src/power.rs	204	constant 9_810_000 -> 11772000	caught	power::tests::support_at_any_tilt_or_hard_timeout
+fixed/src/safety.rs	174	constant 6_000_000 -> 7200000	caught	crash_after_healthy_flight
+fixed/src/safety.rs	182	condition if -> false	caught	f7_spin_rate_boundary
+fixed/src/safety.rs	187	reset skipped (self.spin = 0;)	MISSED	
+fixed/src/safety.rs	207	constant 40000 -> 48000	MISSED	
+fixed/src/safety.rs	212	constant 70000 -> 84000	MISSED	
+fixed/src/safety.rs	219	constant 4_000_000 -> 4800000	MISSED	
+fixed/src/safety.rs	260	condition if -> true	caught	f7_spiral_branch
+fixed/src/safety.rs	260	comparison >= -> >	MISSED	
+fixed/src/safety.rs	276	constant 3 -> 4	MISSED	
+fixed/src/safety.rs	288	constant 350000 -> 420000	MISSED	
+fixed/src/split.rs	142	comparison <= -> <	caught	healthy_follows_the_sensors_and_the_slow_part_but_not_the_pilot
+fixed/src/split.rs	166	condition if -> false	caught	f19_stale_imu_age_split_path
+fixed/src/split.rs	175	constant 300000 -> 360000	caught	held_acceleration_expires_and_correction_is_bounded_for_one_tick
+fixed/src/split.rs	202	comparison > -> >=	caught	f19_stale_imu_age_split_path
+fixed/src/split.rs	224	condition if -> true	caught	f19_stale_imu_age_split_path
+vol/src/attitude.rs	8	condition if -> false	caught	compare_all_quadrants_with_host_math
+vol/src/attitude.rs	8	min/max max -> min	caught	compare_all_quadrants_with_host_math
+vol/src/attitude.rs	10	comparison > -> >=	MISSED	
+vol/src/attitude.rs	32	condition if -> false	caught	compare_all_quadrants_with_host_math
+vol/src/attitude.rs	77	constant 2097152 -> 2516582	caught	attitude::turn_remainder_matches_float_modulo
+vol/src/attitude.rs	147	constant 1.5 -> 1.8	caught	gravity_window_and_complementary_weight
+vol/src/attitude.rs	151	sign unary - removed	caught	compare_all_quadrants_with_host_math
+vol/src/attitude.rs	174	condition if -> false	caught	integration_wrap_and_invalid_inputs
+vol/src/battery.rs	75	comparison < -> <=	caught	invalid_limits_are_rejected
+vol/src/battery.rs	78	constant 0.2 -> 0.24	MISSED	
+vol/src/battery.rs	79	constant 1.0 -> 1.2	caught	invalid_limits_are_rejected
+vol/src/battery.rs	252	condition if -> false	caught	limited_battery_clears_on_disarm_even_when_adc_is_missing_or_absurd
+vol/src/battery.rs	296	sign - -> +	caught	f24_battery_missing_in_flight_while_limited_keeps_level_and_cap
+vol/src/battery.rs	330	comparison < -> <=	MISSED	
+vol/src/battery.rs	341	min/max max -> min	caught	warning_always_comes_first_then_slow_throttle_limit_with_pilot_control
+vol/src/cascade.rs	53	sign - -> +	caught	f6_confirmed_spin_needs_impact
+vol/src/cascade.rs	59	condition if -> true	caught	f6_spin_rate_boundary
+vol/src/cascade.rs	66	min/max fmin -> fmax	caught	f24_battery_missing_in_flight_while_limited_keeps_level_and_cap
+vol/src/cascade.rs	68	constant 1.0 -> 1.2	MISSED	
+vol/src/cascade.rs	102	constant 20.0 -> 24.0	caught	gains_validation_and_custom_reset_preserve_gains
+vol/src/cascade.rs	106	constant 0.02 -> 0.024	caught	gains_validation_and_custom_reset_preserve_gains
+vol/src/cascade.rs	155	reset skipped (self.trim = false;)	MISSED	
+vol/src/cascade.rs	245	condition if -> false	caught	trim_survives_a_knock_then_clears_smoothly_at_low_throttle
+vol/src/cascade.rs	263	condition if -> false	caught	integral_does_not_grow_at_motor_limits
+vol/src/cascade.rs	263	condition if -> true	caught	integral_does_not_grow_at_motor_limits
+vol/src/descent.rs	24	condition if -> false	MISSED	
+vol/src/descent.rs	27	condition if -> true	MISSED	
+vol/src/descent.rs	40	constant 9.81 -> 11.772	MISSED	
+vol/src/descent.rs	58	constant 0.5 -> 0.6	MISSED	
+vol/src/descent.rs	59	comparison > -> >=	MISSED	
+vol/src/descent.rs	60	min/max max -> min	MISSED	
+vol/src/descent.rs	73	sign - -> +	caught	motors_stop_on_the_ground_at_any_tilt
+vol/src/descent.rs	81	condition if -> false	MISSED	
+vol/src/frames.rs	11	condition if -> false	caught	ibus_known_frame_and_bit_errors
+vol/src/frames.rs	15	sign + -> -	caught	distinct_channels_in_wire_order
+vol/src/frames.rs	22	constant 12 -> 14	caught	dshot_wire_length_and_single_bit_errors
+vol/src/frames.rs	23	constant 15 -> 18	caught	dshot_wire_length_and_single_bit_errors
+vol/src/frames.rs	23	constant 16 -> 19	caught	exhaust_dshot_words
+vol/src/guard.rs	7	constant 0.05 -> 0.06	caught	assist_needs_a_raised_throttle
+vol/src/guard.rs	130	condition if -> true	caught	combined_faults_lock_and_need_healthy_reset
+vol/src/guard.rs	131	sign unary - removed	MISSED	
+vol/src/guard.rs	153	condition if -> false	caught	row_5_first_tick_refuses_arming_on_lost_invalid_radio_or_bad_imu
+vol/src/guard.rs	168	condition if -> true	caught	f17_arming_refusal_accel_z_boundary_at_minus_2
+vol/src/gyro.rs	30	comparison < -> <=	caught	gyro_filter_rejects_bad_samples_without_changing_history
+vol/src/gyro.rs	36	constant 1 -> 2	caught	row_1_fixed_notch_attenuates_68_hz_over_15_db_and_preserves_2_hz
+vol/src/gyro.rs	36	sign + -> -	caught	f24_all_sensors_silent_at_once_stop_with_zero_motors_and_no_nan
+vol/src/gyro.rs	36	sign - -> +	caught	row_1_fixed_notch_attenuates_68_hz_over_15_db_and_preserves_2_hz
+vol/src/gyro.rs	53	constant 1 -> 2	MISSED	
+vol/src/gyro.rs	60	condition if -> false	caught	gyro_filter_rejects_bad_samples_without_changing_history
+vol/src/lib.rs	89	condition if -> false	caught	freshness_and_clock
+vol/src/lib.rs	96	condition if -> true	caught	freshness_and_clock
+vol/src/lib.rs	100	constant 1000 -> 1200	caught	invalid_bands_and_change_of_drone
+vol/src/lib.rs	149	comparison < -> <=	caught	invalid_bands_and_change_of_drone
+vol/src/lib.rs	156	constant 60 -> 72	caught	rpm_filter_and_attitude
+vol/src/notch.rs	33	comparison < -> <=	MISSED	
+vol/src/notch.rs	75	sign + -> -	caught	notch::tests::abrupt_changes_do_not_amplify_total_energy
+vol/src/notch.rs	75	constant 1.0 -> 1.2	caught	notch::tests::rejects_fundamental_across_range_but_preserves_slow_motion
+vol/src/notch.rs	76	constant 1.0 -> 1.2	MISSED	
+vol/src/notch.rs	78	condition if -> true	caught	notch::tests::rejects_fundamental_across_range_but_preserves_slow_motion
+vol/src/notch.rs	79	condition if -> false	MISSED	
+vol/src/observer.rs	32	constant 0.1 -> 0.12	MISSED	
+vol/src/observer.rs	161	sign - -> +	caught	shock_barely_moves_the_estimate
+vol/src/observer.rs	189	sign - -> +	caught	f24_battery_missing_in_flight_while_limited_keeps_level_and_cap
+vol/src/observer.rs	217	sign + -> -	caught	learned_bias_is_bounded
+vol/src/observer.rs	242	sign - -> +	caught	one_hour_keeps_the_filter_sane
+vol/src/observer.rs	244	sign - -> +	caught	one_hour_keeps_the_filter_sane
+vol/src/observer.rs	258	clamp removed (.clamp(DRAG_RANGE[0] * self.first, DRAG_RANGE[1] * self.first))	MISSED	
+vol/src/rate.rs	26	constant 0.0005 -> 0.0006	caught	rate::tests::tracks_independent_rates_on_synthetic_plant
+vol/src/rate.rs	27	constant 32.0 -> 38.4	caught	rate::tests::invalid_sample_never_partially_updates_state
+vol/src/rate.rs	37	sign unary - removed	caught	rate::tests::saturation_does_not_accumulate_error_or_block_other_axes
+vol/src/rate.rs	37	constant 1.0 -> 1.2	caught	rate::tests::saturation_does_not_accumulate_error_or_block_other_axes
+vol/src/rate.rs	39	condition if -> false	caught	rate::tests::saturation_does_not_accumulate_error_or_block_other_axes
+vol/src/safety.rs	32	constant 2.0 -> 2.4	caught	f17_arming_refusal_accel_z_boundary_at_minus_2
+vol/src/safety.rs	41	constant 0.16 -> 0.192	MISSED	
+vol/src/safety.rs	208	comparison >= -> >	caught	f17_arming_refusal_accel_z_boundary_at_minus_2
+vol/src/safety.rs	230	condition if -> false	caught	upside_down_refuses_arming_and_cuts_if_flipped_while_armed
+vol/src/safety.rs	288	reset skipped (self.blocked_us = 0;)	MISSED	
+vol/src/safety.rs	338	min/max min -> max	MISSED	
+vol/src/safety.rs	346	condition if -> false	caught	f6_spin_rate_boundary
+vol/src/safety.rs	356	reset skipped (self.spin_us = 0;)	MISSED	
+vol/src/safety.rs	388	condition if -> false	caught	f6_dead_corner_blocked_branch
+vol/src/safety.rs	405	constant 4.0 -> 4.8	MISSED	
+vol/src/safety.rs	420	condition if -> true	MISSED	
+vol/src/safety.rs	441	condition if -> true	caught	f16_roll_runaway_hold_time
+vol/src/safety.rs	461	sign unary - removed	MISSED	
+vol/src/safety.rs	471	comparison >= -> >	MISSED	
+vol/src/safety.rs	541	comparison >= -> >	MISSED	
+vol/src/safety.rs	547	comparison >= -> >	MISSED	
+vol/src/vol.rs	15	comparison <= -> <	caught	start_needs_a_small_tilt
+vol/src/vol.rs	95	comparison < -> <=	MISSED	
+vol/src/vol.rs	183	min/max max -> min	caught	missed_ticks
+vol/src/vol.rs	186	condition if -> true	caught	missed_ticks
+vol/src/vol.rs	212	constant 101.0 -> 121.2	MISSED	
+vol/src/vol.rs	235	comparison < -> <=	caught	f17_arming_refusal_accel_z_boundary_at_minus_2
+vol/src/vol.rs	243	comparison < -> <=	caught	bad_imu_on_the_ground_does_not_lock
+vol/src/vol.rs	293	constant 2 -> 3	MISSED	
+vol/src/vol.rs	343	condition if -> false	caught	f8_rearm_from_gravity_needs_one_g_and_a_still_gyro
+vol/src/vol.rs	354	constant 1 -> 2	caught	f6_diagonal_blocked_branch
