@@ -64,6 +64,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Everything stays inside the project folder, no global installation.
 - The software aims to replace Betaflight: safe, fast, simple to use (decision 0006). All 10 ideas of `software/BETAFLIGHT.md` are accepted (#90); 7 are done, 3 wait for hardware: motor curve, CRSF, second board.
 - All embedded code is low-level Rust, as fast as possible, and every gain is measured. Gemini: Helium by default, Neon for harder tasks (its reports are flattering: recompute). The orchestrator merges, after CI and an `accept` review, and closes issues. Other agents push only their own branch and never merge. `AGENTS.md`, `outils/` and `.github/` need the user first.
+- Asynchronous work (27 December, #326): any agent on any computer takes an issue with `outils/tache.py`, lease of 12 h. The orchestrator merges when checks and review are green.
 - Pull requests and issues never carry a tool signature such as "Generated with Claude Code" (order of 27 December). Each agent opens and follows its own pull request, then reports to the orchestrator.
 - The orchestrator can be replaced at any time by codex, Gemini or Claude. State and decisions stay in the repository. Claude works until about 95 % of its week, then saves and stops.
 - The AI sends requests through the port. It never drives the motors.
