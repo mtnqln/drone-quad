@@ -7,7 +7,7 @@ The user can give this role to codex, Gemini or Claude at any time: "you are the
 
 **When you arrive:**
 1. Read `AGENTS.md`, this file, `ORCHESTRATOR_MEMORY.md`, then the end of `build/orchestration/STATE.md` (local log, the newest).
-2. Check what is true now: `gh pr list`, `gh issue list`, `git worktree list`, `python3 outils/canal.py etat`, and the running processes. Do not start again a task that still runs.
+2. Check what is true now: `python3 outils/tache.py list` (leases and pull requests, also from other computers), `gh pr list`, `gh issue list`, `git worktree list`, `python3 outils/canal.py etat`, and the running processes. Do not start again a task that still runs.
 3. Read `canal.py lire` first. If another orchestrator is active, ask the user and wait. Otherwise say it on the channel: `python3 outils/canal.py --agent NAME dire "I am the orchestrator now"`.
 4. Tell the user in 5 lines: what is merged, what runs, what waits for them. Then continue.
 
@@ -37,19 +37,15 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **Mistral 5 Flash** (`vibe`) | tiny tasks | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
 
 ## Keep the issues up to date
-The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list, see [`AGENTS.md`](AGENTS.md). The author of a task claims its issue, unless its tool has no network. After each merge, unblock the issues that were waiting for it.
+The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list. Cut every future task into issues that an unknown agent can do alone: goal, folders, steps, end condition, what blocks it. Each agent takes its own lease with `outils/tache.py`, see [`AGENTS.md`](AGENTS.md). After each merge, unblock the issues that were waiting for it.
 
-```bash
-gh issue list --label ready
-gh issue comment N --body "Taken by codex, branch software/topic."
-gh issue edit N --remove-label ready --add-label "in progress"
-```
+**Each time you come back:** `python3 outils/tache.py list`. Review and merge the `READY` pull requests, send back the rejected ones, and look at expired leases.
 
 ## One issue, one agent, one pull request
 The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). Each issue gives the goal, the only folders to write in, the steps, the end condition and what blocks it. The label says who can take it: `agent: helper` (DeepSeek, Mistral), `agent: medium` (Gemini), `agent: strong` (codex, Claude).
 
 1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
-2. **Claim** each one, lock its folders, create its worktree and its branch.
+2. **Launch** one agent per issue, with its own name, worktree and branch. It takes the lease with `tache.py`. On this computer, also lock its folders.
 3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
    > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step. Push once, open your own draft pull request with `Closes #N`, wait for the checks and correct what fails. No tool signature in it. Never merge. Too big or blocked? Stop and say how to split it. Final answer to the orchestrator: pull request number, what is done, checks run with results, doubts, 15 lines at most.
 4. **Review and test** the pull request of the agent. Something wrong? Send it back to its author with exact points. Then merge after CI. DeepSeek and Mistral do not push: you, or the strong agent that uses them, open their pull request.
