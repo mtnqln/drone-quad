@@ -96,7 +96,7 @@ fn save_diags_tsv(
     writeln!(f, "# {header}")?;
     writeln!(
         f,
-        "idx\tgroup\tfell\tstill_shaking\tcrashed\trms_pre\trms_end\tend_tilt_deg\tend_z_m\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms"
+        "idx\tgroup\tfell\tstill_shaking\tcrashed\trms_pre\trms_end\tend_tilt_deg\tend_z_m\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tdelay_old_ms"
     )?;
     for (i, d) in diags.iter().enumerate() {
         let g = groups[(i / per_group).min(groups.len() - 1)];
@@ -104,7 +104,7 @@ fn save_diags_tsv(
         let r = d.res;
         writeln!(
             f,
-            "{i}\t{}\t{}\t{}\t{}\t{:.5}\t{:.5}\t{:.3}\t{:.3}\t{:.5}\t{:.4}\t{:.4}\t{:.5}\t{:.4}",
+            "{i}\t{}\t{}\t{}\t{}\t{:.5}\t{:.5}\t{:.3}\t{:.3}\t{:.5}\t{:.4}\t{:.4}\t{:.5}\t{:.4}\t{:.4}",
             g.name(),
             u8::from(k.fell),
             u8::from(k.still_shaking),
@@ -118,6 +118,7 @@ fn save_diags_tsv(
             r.overshoot_pct,
             r.wobble_rad_s,
             r.motor_act_du_ms,
+            r.delay_old_ms,
         )?;
     }
     f.flush()
@@ -148,6 +149,7 @@ fn load_diags_tsv(path: &Path) -> io::Result<Vec<FlightDiag>> {
                 gust_err_deg: p(9)?,
                 angle_err_deg: p(9)?,
                 delay_ms: p(10)?,
+                delay_old_ms: if c.len() >= 15 { p(14)? } else { 0.0 },
                 overshoot_pct: p(11)?,
                 wobble_rad_s: p(12)?,
                 motor_act_du_ms: p(13)?,
@@ -756,7 +758,7 @@ fn run_final_report() -> io::Result<()> {
     let mut sum_f = fs::File::create(&sum_path)?;
     writeln!(
         sum_f,
-        "drone\tcontroller\tS_real\tS_vs_P\tS_vs_Pnr\tS_no_shake\tSns_vs_P\tSns_vs_Pnr\tloss_frozen\tloss_fell\tfell\tshake\tcrashed\tdU_ms\tgust_deg\tdelay_ms\tov_pct\twob_rad_s"
+        "drone\tcontroller\tS_real\tS_vs_P\tS_vs_Pnr\tS_no_shake\tSns_vs_P\tSns_vs_Pnr\tloss_frozen\tloss_fell\tfell\tshake\tcrashed\tdU_ms\tgust_deg\tdelay_ms\tdelay_old_ms\tov_pct\twob_rad_s\tweak_deg\tlow_bat_deg\tknock_deg\tlate_deg"
     )?;
 
     println!(
@@ -847,7 +849,7 @@ fn run_final_report() -> io::Result<()> {
             let loss_frozen = s_p + 10.0 * cr as f64;
             let loss_fell = s_p + 10.0 * fell as f64;
             println!(
-                "  {:25} S={s_p:.3} ({}) | S_ns={s_ns:.3} ({}) | vsPnr={} | lossF={loss_frozen:.1}/lossFell={loss_fell:.1} | fell={fell} shake={shake} cr={cr} | dU={:5.2} g={:.2} d={:.1} ov={:.2}% w={:.3}",
+                "  {:25} S={s_p:.3} ({}) | S_ns={s_ns:.3} ({}) | vsPnr={} | lossF={loss_frozen:.1}/lossFell={loss_fell:.1} | fell={fell} shake={shake} cr={cr} | dU={:5.2} g={:.2} d={:.1} d_old={:.1} ov={:.2}% w={:.3} weak={:.2} low={:.2} knock={:.2} late={:.2}",
                 name,
                 fmt_ci(&ci_p),
                 fmt_ci(&ci_ns_p),
@@ -855,12 +857,17 @@ fn run_final_report() -> io::Result<()> {
                 res.mean_motor_act(),
                 res.mean_gust_err(),
                 res.mean_delay_ms(),
+                res.mean_delay_old_ms(),
                 res.mean_overshoot_pct(),
                 res.mean_wobble_real(),
+                res.mean_angle_err(Group::WeakMotor),
+                res.mean_angle_err(Group::LowBat),
+                res.mean_angle_err(Group::Knock),
+                res.mean_angle_err(Group::LateRead),
             );
             writeln!(
                 sum_f,
-                "{}\t{name}\t{s_p:.4}\t{}\t{}\t{s_ns:.4}\t{}\t{}\t{loss_frozen:.2}\t{loss_fell:.2}\t{fell}\t{shake}\t{cr}\t{:.2}\t{:.3}\t{:.2}\t{:.2}\t{:.4}",
+                "{}\t{name}\t{s_p:.4}\t{}\t{}\t{s_ns:.4}\t{}\t{}\t{loss_frozen:.2}\t{loss_fell:.2}\t{fell}\t{shake}\t{cr}\t{:.2}\t{:.3}\t{:.2}\t{:.2}\t{:.2}\t{:.4}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
                 drone.nom,
                 fmt_ci(&ci_p),
                 fmt_ci(&ci_pnr),
@@ -869,8 +876,13 @@ fn run_final_report() -> io::Result<()> {
                 res.mean_motor_act(),
                 res.mean_gust_err(),
                 res.mean_delay_ms(),
+                res.mean_delay_old_ms(),
                 res.mean_overshoot_pct(),
                 res.mean_wobble_real(),
+                res.mean_angle_err(Group::WeakMotor),
+                res.mean_angle_err(Group::LowBat),
+                res.mean_angle_err(Group::Knock),
+                res.mean_angle_err(Group::LateRead),
             )?;
         }
 
