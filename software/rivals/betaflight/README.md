@@ -14,6 +14,33 @@ All is simulation. This rule was copied here before any round-3 flight and must 
 - **Change of method, written before any final result was read (27 December, 15:20):** in one long session the simulator got slower and slower, from 8 s to more than 90 s for one flight, without a timeout. The final is flown again from the start, same seeds and settings, with a fresh simulator for each group of 24 flights. The stopped flights are not used. Control: the same flights in one session in reverse order.
 - **Stop rule:** a simulator timeout or abort is counted and shown, never taken as a crash of Betaflight. If more than 1 % of flights time out, stop and report.
 
+## Round 3 result (issue 316)
+
+**In our simulator, with Betaflight `2026.12.2` and these settings, a well tuned Betaflight has a clearly better score than our kernel on both drones.** Simulation only, 1 kHz, 168 new flights per drone and controller, no simulator timeout. Lower is better.
+
+| | Large, ours | Large, Betaflight tuned | Small, ours | Small, Betaflight tuned |
+|---|---:|---:|---:|---:|
+| Score | 1.000 | **0.891** (-17.8 to -2.8 %) | 1.000 | **0.877** (-19.2 to -4.3 %) |
+| Score, ours without motor speed | 1.033 | (-20.7 to -5.9 %) | 1.024 | (-22.2 to -5.6 %) |
+| Gust error | 1.51° | **1.28°** | 1.70° | **1.36°** |
+| Descent error | 1.75° | **1.16°** | 1.98° | **1.20°** |
+| Weak motor error | 3.01° | **1.25°** | 2.90° | **1.54°** |
+| Low battery error | 2.04° | **1.28°** | 1.86° | 1.48°, not clear |
+| Late reading error | 1.82° | 1.71°, not clear | 1.85° | 1.91°, not clear |
+| Error after a stick step | **8.02°** | 8.61° | **7.83°** | 8.89° |
+| Time to half of the commanded angle | 147 ms | 151 ms | 129 ms | 145 ms |
+
+- Bold: the paired 95 % interval against our kernel does not contain zero. No interval was computed for the time to half.
+- Betaflight with its default settings: 2.851 and 3.169, much worse, because of its overshoot (32 and 23 %) in these flights.
+- Chosen settings: large `40,15,82,113,55,220,74,43,113,94,93`, new; small `36,14,51,79,63,14,96,24,60,131,66`, the choice of round 2. 99 configurations were tried per drone.
+- **Where we lose:** the angle error under a steady load (gust, descent, weak motor, low battery). **Where we are better:** following the stick.
+
+**Knocks: do not count them as a win.** Tuned Betaflight fell in 1 of 24 (large) and 3 of 24 (small) flights after a knock, our kernel in none. Three repeats gave the same falls at the same flights. They only happen in the first six flights after the simulator starts, never in the control that flew the knocks later in one session. The cause is not known. Without these falls the knock error is 5.1° against 4.7° (large) and 3.6° against 3.0° (small).
+
+**Control.** The same flights in one session, in reverse order for the tuned settings, give the same means within 0.02° and 0.1 ms, knocks excepted. So the slow simulator did not change the other results. For the default settings, the stopped one-session final differs by at most 0.08°.
+
+Reproduce: `campaign tune`, then `final.sh`, then `campaign final-report`. Tables: `results/final_r3_*.tsv`, `results/final_summary_r3.tsv`.
+
 ## Round 2 (issue 291) — history
 
 > **The delays and scores in this round-2 section use the old step delay, which is wrong (issue 316).** Do not use them to say who answers the stick faster. The angle errors per group stay valid. The kernel measured here is older than issue 313. Round 3 above reruns it with the corrected measure.
