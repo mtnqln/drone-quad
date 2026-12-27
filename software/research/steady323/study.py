@@ -112,12 +112,12 @@ std::thread_local! {
     return work / 'target/release/steady'
 
 
-def cause():
+def cause(base=1900000, dest=HERE):
     exe = build('cause')
     def task(i):
         path = OUT / f'cause-{i}'
         with path.open('w') as f:
-            subprocess.run([exe, 'study', str(i), '1900000', '32'], stdout=f, check=True)
+            subprocess.run([exe, 'study', str(i), str(base), '32'], stdout=f, check=True)
         return path.read_text().splitlines()
 
     groups = defaultdict(list)
@@ -135,7 +135,7 @@ def cause():
                 *(100*v/k for v in cols[6:-1]), cols[-1]/k)
     def write(f, key, values):
         print(*key.split(), *(f'{x:.6f}' for x in values), sep='\t', file=f)
-    with (HERE/'cause.tsv').open('w') as f, (HERE/'worst.tsv').open('w') as w:
+    with (dest/'cause.tsv').open('w') as f, (dest/'worst.tsv').open('w') as w:
         print(*('drone hz kernel group '+fields).split(), sep='\t', file=f)
         print(*('drone hz kernel group idx start_ms '+fields).split(), sep='\t', file=w)
         for key, rows in groups.items():

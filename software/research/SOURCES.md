@@ -1137,3 +1137,42 @@ Next, trace the weak-knock stop at index 53 on tuning analogues and study
 how to distinguish prolonged low thrust in a descent from a trapped corner.
 Retire these final seeds. Real drag, gyro and accelerometer offsets, thrust
 loss and processor times remain unmeasured.
+
+### Steady load, round 2 (issue 323)
+
+Simulation only, baseline da0658e. Before changing the controller or observer,
+repeat the [split](steady323/round2/cause.tsv) with base 2000000, indices
+0–31, seven groups × two drones × two rates × two kernels (1,792 flights).
+Same RMS, dot-product check, controller taps and score window as round 1.
+Here E is estimate minus truth and C is command minus estimate. The table
+averages per-flight vector RMS in degrees over the four cells per drone.
+
+| Group | grand E | C | total | petit E | C | total |
+|---|---:|---:|---:|---:|---:|---:|
+| Gust | 1.213 | 0.858 | 1.580 | 1.407 | 0.907 | 1.792 |
+| Real descent | 1.224 | 1.398 | 1.761 | 1.469 | 1.550 | 2.116 |
+| Weak motor | 1.330 | 2.510 | 2.958 | 1.249 | 3.001 | 3.239 |
+| Low battery | 1.499 | 1.152 | 2.018 | 1.171 | 1.131 | 1.568 |
+| Late read | 1.200 | 0.875 | 1.589 | 1.294 | 1.005 | 1.679 |
+| Step | 1.232 | 7.929 | 7.936 | 1.264 | 7.757 | 7.769 |
+| Knock | 1.237 | 5.058 | 5.217 | 1.322 | 2.642 | 2.971 |
+
+[Worst flights](steady323/round2/worst.tsv) give 250 ms curves in each
+of 56 cells. In grand float 1 kHz gust #20, E grows 0.21 → 3.96° while
+C falls 2.16 → 1.46°. Yaw evidence is missing throughout. In petit fixed
+2 kHz descent #8 the low-throttle latch stays set, C peaks at 3.41° in
+the 1.75 s bin, then falls to 2.27° as E grows to 2.82°.
+
+- Gusts have a larger estimation component. The #313 yaw requirement
+  is missing on 57.8/52.3% of all scored updates (grand/petit, counting
+  calm unboosted updates missing yaw), versus 16.4/16.2% missing at
+  least one tilt load. Normal cap occupancy is 22.1/25.1%. At low
+  battery the yaw evidence is missing on 59.8/48.9%, cap 31.9/30.4%.
+- In descent the latch inhibits boost 99.3/93.0%, normal cap occupancy
+  is 42.9/30.6%, mixer limiting 4.0/14.0%. The cap alone misses much
+  of the error. A ground restraint can also load the integral at low
+  throttle, so a change must survive the slow fault ramps.
+- On a weak motor the boosted cap binds 65.8/66.9%. No boosted slew
+  limit was hit in gust, descent or weak motor. This does not exclude
+  lag from finite gain. Step and knock have large transient control
+  errors and serve as checks on response and recovery.
