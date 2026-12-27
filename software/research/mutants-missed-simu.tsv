@@ -1,0 +1,56 @@
+fixed/src/control.rs	98	clamp removed (.clamp(-4_000_000, 4_000_000))	MISSED	
+fixed/src/control.rs	109	reset skipped (self.inhibited = false;)	MISSED	
+fixed/src/control.rs	135	condition if -> false	MISSED	
+fixed/src/control.rs	184	constant 150_000 -> 180000	MISSED	
+fixed/src/lib.rs	136	comparison < -> <=	caught	rail_timer_stops_at_exactly_50_ms
+fixed/src/lib.rs	361	reset skipped (self.radio = None;)	MISSED	
+fixed/src/lib.rs	380	condition if -> false	caught	restart_requires_off_on_after_high_throttle_frame
+fixed/src/lib.rs	475	reset skipped (self.pid = Controller::default();)	MISSED	
+fixed/src/observer.rs	133	constant 23302 -> 27962	MISSED	
+fixed/src/observer.rs	136	sign unary - removed	MISSED	
+fixed/src/observer.rs	278	constant 5000 -> 6000	MISSED	
+fixed/src/observer.rs	321	clamp removed (.clamp(-25599, 25599))	MISSED	
+fixed/src/observer.rs	369	constant 5000 -> 6000	MISSED	
+fixed/src/power.rs	61	reset skipped (self.bad_us = 0;)	caught	battery_bad_time_resets_on_valid_idle_voltage
+fixed/src/power.rs	62	comparison > -> >=	caught	battery_frozen_threshold_excludes_half_throttle
+fixed/src/power.rs	187	clamp removed (.clamp(-90_000, 60_000))	MISSED	
+fixed/src/power.rs	204	comparison >= -> >	MISSED	
+fixed/src/safety.rs	187	reset skipped (self.spin = 0;)	caught	spin_timer_resets_between_yaw_bursts
+fixed/src/safety.rs	207	constant 40000 -> 48000	caught	dead_corner_requires_target_pitch_at_most_40_mrad
+fixed/src/safety.rs	212	constant 70000 -> 84000	MISSED	
+fixed/src/safety.rs	219	constant 4_000_000 -> 4800000	caught	healthy_confirmation_requires_vertical_above_4_ms2
+fixed/src/safety.rs	260	comparison >= -> >	MISSED	
+fixed/src/safety.rs	276	constant 3 -> 4	MISSED	
+fixed/src/safety.rs	288	constant 350000 -> 420000	MISSED	
+vol/src/attitude.rs	10	comparison > -> >=	MISSED	
+vol/src/battery.rs	78	constant 0.2 -> 0.24	caught	battery_valid_accepts_floor_just_above_point_2
+vol/src/battery.rs	330	comparison < -> <=	MISSED	
+vol/src/cascade.rs	68	constant 1.0 -> 1.2	caught	cascade_saturation_boundary_blocks_integral_growth
+vol/src/cascade.rs	155	reset skipped (self.trim = false;)	caught	cascade_reset_clears_trim
+vol/src/descent.rs	24	condition if -> false	caught	soft_descent_first_lost_tick_uses_base_throttle
+vol/src/descent.rs	27	condition if -> true	caught	simu:bouncing_on_a_slope
+vol/src/descent.rs	40	constant 9.81 -> 11.772	MISSED	
+vol/src/descent.rs	58	constant 0.5 -> 0.6	MISSED	
+vol/src/descent.rs	59	comparison > -> >=	MISSED	
+vol/src/descent.rs	60	min/max max -> min	caught	simu:bouncing_after_sustained_radio_loss
+vol/src/descent.rs	81	condition if -> false	caught	simu:bouncing_after_sustained_radio_loss
+vol/src/guard.rs	131	sign unary - removed	caught	contest:shell_present_bit_exact_with_vol
+vol/src/gyro.rs	53	constant 1 -> 2	MISSED	
+vol/src/notch.rs	33	comparison < -> <=	caught	rpm_notch_rejects_equal_band_edges
+vol/src/notch.rs	76	constant 1.0 -> 1.2	caught	contest:shell_present_bit_exact_with_vol
+vol/src/notch.rs	79	condition if -> false	caught	rpm_notch_cosine_is_negative_past_quarter_turn
+vol/src/observer.rs	32	constant 0.1 -> 0.12	caught	contest:shell_present_bit_exact_with_vol
+vol/src/observer.rs	258	clamp removed (.clamp(DRAG_RANGE[0] * self.first, DRAG_RANGE[1] * self.first))	MISSED	
+vol/src/safety.rs	41	constant 0.16 -> 0.192	MISSED	
+vol/src/safety.rs	288	reset skipped (self.blocked_us = 0;)	MISSED	
+vol/src/safety.rs	338	min/max min -> max	MISSED	
+vol/src/safety.rs	356	reset skipped (self.spin_us = 0;)	MISSED	
+vol/src/safety.rs	405	constant 4.0 -> 4.8	MISSED	
+vol/src/safety.rs	420	condition if -> true	MISSED	
+vol/src/safety.rs	461	sign unary - removed	caught	contest:shell_present_bit_exact_with_vol
+vol/src/safety.rs	471	comparison >= -> >	MISSED	
+vol/src/safety.rs	541	comparison >= -> >	MISSED	
+vol/src/safety.rs	547	comparison >= -> >	MISSED	
+vol/src/vol.rs	95	comparison < -> <=	caught	initialiser_rejects_band_top_at_half_sample_rate
+vol/src/vol.rs	212	constant 101.0 -> 121.2	MISSED	
+vol/src/vol.rs	293	constant 2 -> 3	caught	contest:shell_present_bit_exact_with_vol
