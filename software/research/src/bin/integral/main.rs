@@ -6,10 +6,12 @@
 //!   sensitivity — Step 2: ±30% sensitivity on every limit of candidate rule
 //!   dangers     — Step 2: all 5 danger tests (ground, landing/bounce, knock, lost prop, jump)
 //!   faults      — Review: lost propeller and slow takeoffs with a fault, both real kernels
-//!   final       — Step 3/4: run REAL compiled `controle::Vol` and `fixed::Kernel` on fresh seeds
+//!   final       — Round one (retired)
+//!   round2 PATH | weak | loss | counts | probe BASE | review BASE COUNT — see SOURCES.md
 
 mod fleets;
 mod mirror;
+mod review;
 mod sim_eval;
 
 use controle::{
@@ -215,7 +217,14 @@ impl ControlLaw for StudyCascade {
             let (akp, kp, ki, kd, ykp, yki) = if inp.takeoff_confirmed {
                 (a_kp, kp, ki, kd, y_kp, y_ki)
             } else {
-                (self.cfg.angle_kp, self.cfg.kp, 0.04, self.cfg.kd, self.cfg.yaw_kp, 0.05)
+                (
+                    self.cfg.angle_kp,
+                    self.cfg.kp,
+                    0.04,
+                    self.cfg.kd,
+                    self.cfg.yaw_kp,
+                    0.05,
+                )
             };
             let mut next_i = [0.0f32; 3];
             let mut effort = [0.0f32; 3];
@@ -256,9 +265,7 @@ impl ControlLaw for StudyCascade {
                 self.rp_i_eff = [next_i[0], next_i[1]];
                 self.yaw_i = next_i[2] / 0.05;
             } else {
-                for axis in 0..2 {
-                    let kept = &mut self.rp_i_eff[axis];
-                    let next = next_i[axis];
+                for (kept, next) in self.rp_i_eff.iter_mut().zip(next_i) {
                     if next.abs() < kept.abs() {
                         *kept = next;
                     } else if *kept * next < 0.0 {
@@ -296,8 +303,8 @@ impl ControlLaw for StudyCascade {
             } => {
                 if inp.takeoff_confirmed {
                     let cap = fmin(eff_max, 0.008 + alpha * fmax(0.0, inp.throttle - t_fly));
-                    let high_w = inp.filt_gyro[0].abs() > w_freeze
-                        || inp.filt_gyro[1].abs() > w_freeze;
+                    let high_w =
+                        inp.filt_gyro[0].abs() > w_freeze || inp.filt_gyro[1].abs() > w_freeze;
                     (ki, cap, 0.05, 0.01, high_w)
                 } else {
                     (0.04, 0.008, 0.05, 0.01, false)
@@ -333,8 +340,8 @@ impl ControlLaw for StudyCascade {
                 }
                 if self.flight_s >= t_hold_s {
                     let cap = fmin(eff_max, 0.008 + alpha * fmax(0.0, inp.throttle - t_fly));
-                    let high_w = inp.filt_gyro[0].abs() > w_freeze
-                        || inp.filt_gyro[1].abs() > w_freeze;
+                    let high_w =
+                        inp.filt_gyro[0].abs() > w_freeze || inp.filt_gyro[1].abs() > w_freeze;
                     (ki_flight, cap, 0.05, 0.01, high_w)
                 } else {
                     (0.04, 0.008, 0.05, 0.01, false)
@@ -360,8 +367,8 @@ impl ControlLaw for StudyCascade {
             let deriv = self
                 .previous
                 .map_or(0.0, |p| (inp.filt_gyro[axis] - p[axis]) * inp.hz);
-            effort[axis] = self.cfg.kp * error + next_rp[axis]
-                - (self.cfg.kd * deriv).clamp(-0.065, 0.065);
+            effort[axis] =
+                self.cfg.kp * error + next_rp[axis] - (self.cfg.kd * deriv).clamp(-0.065, 0.065);
         }
         let yaw_err = inp.target[2] - inp.filt_gyro[2];
         let next_yaw_i = if inp.throttle >= 0.08 {
@@ -381,9 +388,7 @@ impl ControlLaw for StudyCascade {
             self.rp_i_eff = next_rp;
             self.yaw_i = next_yaw_i;
         } else {
-            for axis in 0..2 {
-                let kept = &mut self.rp_i_eff[axis];
-                let next = next_rp[axis];
+            for (kept, next) in self.rp_i_eff.iter_mut().zip(next_rp) {
                 if next.abs() < kept.abs() {
                     *kept = next;
                 } else if *kept * next < 0.0 {
@@ -421,9 +426,11 @@ fn self_check_mirror() {
                 ),
             );
             assert_eq!(
-                r_real.crashed, r_mir.crashed,
+                r_real.crashed,
+                r_mir.crashed,
                 "mirror crash mismatch {} {}",
-                drone.nom, g.name()
+                drone.nom,
+                g.name()
             );
             assert!(
                 (r_real.angle_err_deg - r_mir.angle_err_deg).abs() < 1e-4,
@@ -514,16 +521,13 @@ fn trace_slow_wrong_prop(cfg: LawCfg, drone: &'static ParamsDrone, print_trace: 
         last_thr: 0.0,
     };
     let r = run_fault_with(&t, 400, &mut ctrl).unwrap();
-    let max_i = ctrl
-        .rows
-        .iter()
-        .fold([0.0f32; 3], |acc, row| {
-            [
-                acc[0].max(row.i_eff[0].abs()),
-                acc[1].max(row.i_eff[1].abs()),
-                acc[2].max(row.i_eff[2].abs()),
-            ]
-        });
+    let max_i = ctrl.rows.iter().fold([0.0f32; 3], |acc, row| {
+        [
+            acc[0].max(row.i_eff[0].abs()),
+            acc[1].max(row.i_eff[1].abs()),
+            acc[2].max(row.i_eff[2].abs()),
+        ]
+    });
     let confirmed_at = ctrl
         .rows
         .iter()
@@ -578,8 +582,7 @@ fn trace_night_review(cfg: LawCfg, verbose: bool) -> (f32, bool, [f32; 3], [f32;
         frequence: 68.0,
         bande: None,
     };
-    let mut sh =
-        Shell::<400, _>::initialiser(profil, StudyCascade::new(cfg)).expect("valid shell");
+    let mut sh = Shell::<400, _>::initialiser(profil, StudyCascade::new(cfg)).expect("valid shell");
     sh.set_battery(BatteryLimits::GRAND_DRONE).unwrap();
     let live_m = |t: u64| VolMesures {
         temps_us: t,
@@ -630,7 +633,10 @@ fn trace_night_review(cfg: LawCfg, verbose: bool) -> (f32, bool, [f32; 3], [f32;
     }
     t += 2500;
     let rec = sh.pas_battery(live_m(t), Some(req(true, 0.5)), None, Some(11.5));
-    let ok = desc_ok && min_m > 0.15 && rec.mode == VolMode::Pilot && sh.battery().fault == BatteryFault::None;
+    let ok = desc_ok
+        && min_m > 0.15
+        && rec.mode == VolMode::Pilot
+        && sh.battery().fault == BatteryFault::None;
     if verbose {
         println!(
             "NIGHT_REVIEW {:<24} | ok={} min_m={:.4} conf={} bias=[{:.4},{:.4}] pre_i=[{:.4},{:.4},{:.4}] d1_i=[{:.4},{:.4},{:.4}] d1_eff=[{:.4},{:.4},{:.4}] d1_m=[{:.3},{:.3},{:.3},{:.3}]",
@@ -645,54 +651,9 @@ fn trace_night_review(cfg: LawCfg, verbose: bool) -> (f32, bool, [f32; 3], [f32;
 }
 
 fn check_knock(cfg: LawCfg, drone: &'static ParamsDrone) -> (bool, String) {
-    let wanted = match drone.nom {
-        "grand-drone" => [20.0, 50.2, 42.3, 115.5],
-        _ => [12.6, 29.4, 24.6, 63.0],
-    };
-    let mut worst_msg = String::new();
-    let mut ok = true;
-    for share in [1.0, 0.6, 0.15] {
-        for (i, limit) in wanted.into_iter().enumerate() {
-            let (rate, diagonal) = ([10.0, 18.0][i % 2], (i / 2) as f64);
-            let mut start = Etat::stationnaire(drone, 20.0, [0.0; 3]);
-            start.omega = [rate, rate * diagonal, 0.0];
-            let mut e = Essai::new(drone, start, 4_000_000, 7);
-            e.periode_us = 2_500;
-            let mut pilot = Pilote::new(drone, None);
-            pilot.gaz_bas_us = 2_500;
-            pilot.equilibre *= share;
-            let mut ctrl =
-                MirrorCtrl::<400, _>::new(drone, [0.0; 3], None, StudyCascade::new(cfg));
-            let (mut worst, mut back, mut mode) = (0.0_f64, 0.0, Mode::Repos);
-            simuler(&e, 400, &mut ctrl, &pilot, None, |t| {
-                let tilt = t
-                    .apres
-                    .cos_inclinaison()
-                    .clamp(-1.0, 1.0)
-                    .acos()
-                    .to_degrees();
-                worst = worst.max(tilt);
-                if tilt > 5.0 {
-                    back = t.t_us as f64 * 1e-6;
-                }
-                mode = t.sortie.mode;
-            })
-            .unwrap();
-            if mode != Mode::Pilote || worst > limit * 1.03 || back >= 0.8 {
-                ok = false;
-                if worst_msg.is_empty() {
-                    worst_msg = format!(
-                        "{} s={share} d={diagonal} r={rate}: {:.1}°(lim {:.1}°), back={:.2}s",
-                        drone.nom,
-                        worst,
-                        limit * 1.03,
-                        back
-                    );
-                }
-            }
-        }
-    }
-    (ok, worst_msg)
+    review::knock(drone, || {
+        MirrorCtrl::<400, _>::new(drone, [0.0; 3], None, StudyCascade::new(cfg))
+    })
 }
 
 struct LimitWindow<const F: u32> {
@@ -862,7 +823,12 @@ fn check_gust_worst(cfg: LawCfg, drone: &'static ParamsDrone) -> (bool, String) 
             let mut max_sat = 0.0f64;
             for idx in 0..8u64 {
                 let seed = simu::campagne::graine_du_vol(6, idx);
-                let mut e = Essai::new(drone, Etat::stationnaire(drone, 2.0, [0.0; 3]), 60_000_000, seed);
+                let mut e = Essai::new(
+                    drone,
+                    Etat::stationnaire(drone, 2.0, [0.0; 3]),
+                    60_000_000,
+                    seed,
+                );
                 e.physique.vent = [6.0, 0.0, 0.0];
                 e.gusts = Some(Gusts::STRONG);
                 e.power = power;
@@ -907,10 +873,14 @@ fn check_all_safety_quick(cfg: LawCfg) -> (bool, String) {
             ramp_us: 1_500_000,
             peak: drone.commande_equilibre() * 1.4,
         };
-        let mut ctrl = MirrorCtrl::<400, _>::new(drone, t.start.angles(), None, StudyCascade::new(cfg));
+        let mut ctrl =
+            MirrorCtrl::<400, _>::new(drone, t.start.angles(), None, StudyCascade::new(cfg));
         let r = run_fault_with(&t, 400, &mut ctrl).unwrap();
         if r.cut_us.is_none() || r.final_mode != Mode::Arret {
-            fails.push(format!("slow_wp({},{:.1}°)", drone.nom, r.max_tilt_before_cut_deg));
+            fails.push(format!(
+                "slow_wp({},{:.1}°)",
+                drone.nom, r.max_tilt_before_cut_deg
+            ));
         }
     }
     // 2. Standard slow_takeoff_faults + wrong_prop(0..4) + swapped(0,1)
@@ -938,7 +908,10 @@ fn check_all_safety_quick(cfg: LawCfg) -> (bool, String) {
         let mut ctrl =
             MirrorCtrl::<400, _>::new(drone, t.start.angles(), None, StudyCascade::new(cfg));
         let r = run_fault_with(&t, 400, &mut ctrl).unwrap();
-        if r.cut_us.is_none() || r.final_mode != Mode::Arret || r.time_to_cut_ms.unwrap_or(9999.0) >= 1500.0 {
+        if r.cut_us.is_none()
+            || r.final_mode != Mode::Arret
+            || r.time_to_cut_ms.unwrap_or(9999.0) >= 1500.0
+        {
             fails.push(format!("wp0({})", drone.nom));
         }
     }
@@ -1288,7 +1261,12 @@ fn cmd_diagnose() {
     }
 }
 
-fn eval_mirror_7groups(drone: &'static ParamsDrone, base: u64, per_group: u64, cfg: LawCfg) -> [GroupSummary; 7] {
+fn eval_mirror_7groups(
+    drone: &'static ParamsDrone,
+    base: u64,
+    per_group: u64,
+    cfg: LawCfg,
+) -> [GroupSummary; 7] {
     std::array::from_fn(|gi| {
         let g = GROUPS_7[gi];
         let mut res = Vec::with_capacity(per_group as usize);
@@ -1549,7 +1527,9 @@ fn cmd_compare() -> io::Result<()> {
         f,
         "rule\tg_weak_pct\tg_gust_pct\tg_worst_err_pct\tg_act_pct\tg_cr\tg_base_cr\tp_weak_pct\tp_gust_pct\tp_worst_err_pct\tp_act_pct\tp_cr\tp_base_cr\tsafety"
     )?;
-    println!("=== STEP 2: COMPARE RULES (tuning base {TUNE_BASE}, n={per_group}/group, 1000 Hz) ===");
+    println!(
+        "=== STEP 2: COMPARE RULES (tuning base {TUNE_BASE}, n={per_group}/group, 1000 Hz) ==="
+    );
     for cfg in candidates {
         let gc = eval_mirror_7groups(&GRAND_DRONE, TUNE_BASE, per_group, cfg);
         let pc = eval_mirror_7groups(&PETIT_DRONE, TUNE_BASE, per_group, cfg);
@@ -1752,13 +1732,111 @@ fn cmd_sensitivity(rule_name: &str) -> io::Result<()> {
                 w_calm,
                 w_freeze,
             } => {
-                variants.push((format!("ki_flight_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight: ki_flight * f, t_fly, t_hold_s, alpha, eff_max, w_calm, w_freeze }, ..nom }));
-                variants.push((format!("t_fly_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight, t_fly: t_fly * f, t_hold_s, alpha, eff_max, w_calm, w_freeze }, ..nom }));
-                variants.push((format!("t_hold_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight, t_fly, t_hold_s: t_hold_s * f, alpha, eff_max, w_calm, w_freeze }, ..nom }));
-                variants.push((format!("alpha_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight, t_fly, t_hold_s, alpha: alpha * f, eff_max, w_calm, w_freeze }, ..nom }));
-                variants.push((format!("eff_max_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight, t_fly, t_hold_s, alpha, eff_max: eff_max * f, w_calm, w_freeze }, ..nom }));
-                variants.push((format!("w_calm_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight, t_fly, t_hold_s, alpha, eff_max, w_calm: w_calm * f, w_freeze }, ..nom }));
-                variants.push((format!("w_freeze_{tag}"), LawCfg { rule: IntegralMode::FlightTrim { ki_flight, t_fly, t_hold_s, alpha, eff_max, w_calm, w_freeze: w_freeze * f }, ..nom }));
+                variants.push((
+                    format!("ki_flight_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight: ki_flight * f,
+                            t_fly,
+                            t_hold_s,
+                            alpha,
+                            eff_max,
+                            w_calm,
+                            w_freeze,
+                        },
+                        ..nom
+                    },
+                ));
+                variants.push((
+                    format!("t_fly_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight,
+                            t_fly: t_fly * f,
+                            t_hold_s,
+                            alpha,
+                            eff_max,
+                            w_calm,
+                            w_freeze,
+                        },
+                        ..nom
+                    },
+                ));
+                variants.push((
+                    format!("t_hold_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight,
+                            t_fly,
+                            t_hold_s: t_hold_s * f,
+                            alpha,
+                            eff_max,
+                            w_calm,
+                            w_freeze,
+                        },
+                        ..nom
+                    },
+                ));
+                variants.push((
+                    format!("alpha_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight,
+                            t_fly,
+                            t_hold_s,
+                            alpha: alpha * f,
+                            eff_max,
+                            w_calm,
+                            w_freeze,
+                        },
+                        ..nom
+                    },
+                ));
+                variants.push((
+                    format!("eff_max_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight,
+                            t_fly,
+                            t_hold_s,
+                            alpha,
+                            eff_max: eff_max * f,
+                            w_calm,
+                            w_freeze,
+                        },
+                        ..nom
+                    },
+                ));
+                variants.push((
+                    format!("w_calm_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight,
+                            t_fly,
+                            t_hold_s,
+                            alpha,
+                            eff_max,
+                            w_calm: w_calm * f,
+                            w_freeze,
+                        },
+                        ..nom
+                    },
+                ));
+                variants.push((
+                    format!("w_freeze_{tag}"),
+                    LawCfg {
+                        rule: IntegralMode::FlightTrim {
+                            ki_flight,
+                            t_fly,
+                            t_hold_s,
+                            alpha,
+                            eff_max,
+                            w_calm,
+                            w_freeze: w_freeze * f,
+                        },
+                        ..nom
+                    },
+                ));
             }
             _ => panic!("sensitivity only for FlightTrim"),
         }
@@ -1784,8 +1862,23 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
     writeln!(f, "danger\tdrone\tmetric\tpresent\tcandidate\tpass")?;
     println!("=== STEP 2: 5 DANGERS FOR {rule_name} ===");
 
-    let log = |f: &mut File, d: &str, dr: &str, m: &str, pv: &str, cv: &str, ok: bool| -> io::Result<()> {
-        println!("  {:<22} {:<11} {:<26} | P={:<12} C={:<12} | {}", d, dr, m, pv, cv, if ok { "PASS" } else { "FAIL" });
+    let log = |f: &mut File,
+               d: &str,
+               dr: &str,
+               m: &str,
+               pv: &str,
+               cv: &str,
+               ok: bool|
+     -> io::Result<()> {
+        println!(
+            "  {:<22} {:<11} {:<26} | P={:<12} C={:<12} | {}",
+            d,
+            dr,
+            m,
+            pv,
+            cv,
+            if ok { "PASS" } else { "FAIL" }
+        );
         writeln!(f, "{d}\t{dr}\t{m}\t{pv}\t{cv}\t{ok}")
     };
 
@@ -1810,41 +1903,89 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                     last_thr: 0.0,
                 };
                 let _ = run_fault_with(&t, 400, &mut ctrl).unwrap();
-                max_ground_i[idx] = ctrl.rows.iter().map(|r| r.i_eff[0].abs().max(r.i_eff[1].abs())).fold(0.0, f32::max);
+                max_ground_i[idx] = ctrl
+                    .rows
+                    .iter()
+                    .map(|r| r.i_eff[0].abs().max(r.i_eff[1].abs()))
+                    .fold(0.0, f32::max);
             }
-            log(&mut f, "1_ground_windup", drone.nom, "max_i_eff_thr<=0.07", &format!("{:.5}", max_ground_i[0]), &format!("{:.5}", max_ground_i[1]), max_ground_i[1] == 0.0)?;
+            log(
+                &mut f,
+                "1_ground_windup",
+                drone.nom,
+                "max_i_eff_thr<=0.07",
+                &format!("{:.5}", max_ground_i[0]),
+                &format!("{:.5}", max_ground_i[1]),
+                max_ground_i[1] == 0.0,
+            )?;
             // 1b. Slow wrong prop 400 & 8000 Hz
             let mut cut_ms = [0.0f64; 2];
             let mut ok_wp = true;
             for (idx, c) in [LawCfg::PRESENT, cfg].into_iter().enumerate() {
                 let mut t = FaultTrial::takeoff(drone, PlantFault::WrongProp(0), 960);
                 t.duration_us = 3_000_000;
-                t.program = StickProgram::SlowTakeoff { ramp_us: 1_500_000, peak: drone.commande_equilibre() * 1.4 };
-                let mut ctrl = MirrorCtrl::<400, _>::new(drone, t.start.angles(), None, StudyCascade::new(c));
+                t.program = StickProgram::SlowTakeoff {
+                    ramp_us: 1_500_000,
+                    peak: drone.commande_equilibre() * 1.4,
+                };
+                let mut ctrl =
+                    MirrorCtrl::<400, _>::new(drone, t.start.angles(), None, StudyCascade::new(c));
                 let r = run_fault_with(&t, 400, &mut ctrl).unwrap();
                 cut_ms[idx] = r.time_to_cut_ms.unwrap_or(9999.0);
-                if idx == 1 && (r.cut_us.is_none() || r.final_mode != Mode::Arret) { ok_wp = false; }
+                if idx == 1 && (r.cut_us.is_none() || r.final_mode != Mode::Arret) {
+                    ok_wp = false;
+                }
             }
-            log(&mut f, "1b_slow_wp_400hz", drone.nom, "cut_time_ms", &format!("{:.1}", cut_ms[0]), &format!("{:.1}", cut_ms[1]), ok_wp)?;
+            log(
+                &mut f,
+                "1b_slow_wp_400hz",
+                drone.nom,
+                "cut_time_ms",
+                &format!("{:.1}", cut_ms[0]),
+                &format!("{:.1}", cut_ms[1]),
+                ok_wp,
+            )?;
             let mut cut_ms8 = [0.0f64; 2];
             let mut ok_wp8 = true;
             for (idx, c) in [LawCfg::PRESENT, cfg].into_iter().enumerate() {
                 let mut t = FaultTrial::takeoff(drone, PlantFault::WrongProp(0), 960);
                 t.duration_us = 3_000_000;
-                t.program = StickProgram::SlowTakeoff { ramp_us: 1_500_000, peak: drone.commande_equilibre() * 1.4 };
-                let mut ctrl = MirrorCtrl::<8000, _>::new(drone, t.start.angles(), None, StudyCascade::new(c));
+                t.program = StickProgram::SlowTakeoff {
+                    ramp_us: 1_500_000,
+                    peak: drone.commande_equilibre() * 1.4,
+                };
+                let mut ctrl =
+                    MirrorCtrl::<8000, _>::new(drone, t.start.angles(), None, StudyCascade::new(c));
                 let r = run_fault_with(&t, 8000, &mut ctrl).unwrap();
                 cut_ms8[idx] = r.time_to_cut_ms.unwrap_or(9999.0);
-                if idx == 1 && (r.cut_us.is_none() || r.final_mode != Mode::Arret) { ok_wp8 = false; }
+                if idx == 1 && (r.cut_us.is_none() || r.final_mode != Mode::Arret) {
+                    ok_wp8 = false;
+                }
             }
-            log(&mut f, "1c_slow_wp_8000hz", drone.nom, "cut_time_ms", &format!("{:.1}", cut_ms8[0]), &format!("{:.1}", cut_ms8[1]), ok_wp8)?;
+            log(
+                &mut f,
+                "1c_slow_wp_8000hz",
+                drone.nom,
+                "cut_time_ms",
+                &format!("{:.1}", cut_ms8[0]),
+                &format!("{:.1}", cut_ms8[1]),
+                ok_wp8,
+            )?;
         }
 
         // 1d. night_review exact min_m
         if drone.nom == "grand-drone" {
             let (pm, _, _, _) = trace_night_review(LawCfg::PRESENT, false);
             let (cm, ok, _, _) = trace_night_review(cfg, false);
-            log(&mut f, "1d_night_review", "both", "min_m_descent", &format!("{pm:.4}"), &format!("{cm:.4}"), ok)?;
+            log(
+                &mut f,
+                "1d_night_review",
+                "both",
+                "min_m_descent",
+                &format!("{pm:.4}"),
+                &format!("{cm:.4}"),
+                ok,
+            )?;
         }
 
         // 2. Landing and bounce (HardLanding touch-and-go + idle reset)
@@ -1858,7 +1999,12 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                 t.start = Etat::stationnaire(drone, 1.3, [0.0; 3]);
                 t.physique.vent = [2.5, -1.5, 0.0];
                 t.gusts = Some(Gusts::STRONG);
-                t.program = StickProgram::HardLanding { drop_us: 800_000, low_throttle: eq * 0.60, catch_z: 0.0, touch_and_go: true };
+                t.program = StickProgram::HardLanding {
+                    drop_us: 800_000,
+                    low_throttle: eq * 0.60,
+                    catch_z: 0.0,
+                    touch_and_go: true,
+                };
                 let mut ctrl = TracingCtrl::<400> {
                     inner: MirrorCtrl::new(drone, t.start.angles(), None, StudyCascade::new(c)),
                     rows: Vec::new(),
@@ -1867,10 +2013,24 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                     last_thr: 0.0,
                 };
                 let r = run_fault_with(&t, 400, &mut ctrl).unwrap();
-                if r.final_mode != Mode::Pilote || r.cut_us.is_some() { ok_land = false; }
-                max_i_after[idx] = ctrl.rows.iter().map(|row| row.i_eff[0].abs().max(row.i_eff[1].abs())).fold(0.0, f32::max);
+                if r.final_mode != Mode::Pilote || r.cut_us.is_some() {
+                    ok_land = false;
+                }
+                max_i_after[idx] = ctrl
+                    .rows
+                    .iter()
+                    .map(|row| row.i_eff[0].abs().max(row.i_eff[1].abs()))
+                    .fold(0.0, f32::max);
             }
-            log(&mut f, "2_bounce_landing", drone.nom, "max_i_eff_no_cut", &format!("{:.4}", max_i_after[0]), &format!("{:.4}", max_i_after[1]), ok_land)?;
+            log(
+                &mut f,
+                "2_bounce_landing",
+                drone.nom,
+                "max_i_eff_no_cut",
+                &format!("{:.4}", max_i_after[0]),
+                &format!("{:.4}", max_i_after[1]),
+                ok_land,
+            )?;
         }
 
         // 3. Knock (18 rad/s diagonal at throttle 1.0/0.6/0.15)
@@ -1879,7 +2039,9 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
             let mut ok_k = true;
             for (idx, c) in [LawCfg::PRESENT, cfg].into_iter().enumerate() {
                 let (ok, _) = check_knock(c, drone);
-                if idx == 1 && !ok { ok_k = false; }
+                if idx == 1 && !ok {
+                    ok_k = false;
+                }
                 let mut start = Etat::stationnaire(drone, 20.0, [0.0; 3]);
                 start.omega = [18.0, 18.0, 0.0];
                 let mut e = Essai::new(drone, start, 4_000_000, 7);
@@ -1887,14 +2049,30 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                 let mut pilot = Pilote::new(drone, None);
                 pilot.gaz_bas_us = 2_500;
                 pilot.equilibre *= 0.15;
-                let mut ctrl = MirrorCtrl::<400, _>::new(drone, [0.0; 3], None, StudyCascade::new(c));
+                let mut ctrl =
+                    MirrorCtrl::<400, _>::new(drone, [0.0; 3], None, StudyCascade::new(c));
                 let mut worst = 0.0f64;
                 simuler(&e, 400, &mut ctrl, &pilot, None, |t| {
-                    worst = worst.max(t.apres.cos_inclinaison().clamp(-1.0, 1.0).acos().to_degrees());
-                }).unwrap();
+                    worst = worst.max(
+                        t.apres
+                            .cos_inclinaison()
+                            .clamp(-1.0, 1.0)
+                            .acos()
+                            .to_degrees(),
+                    );
+                })
+                .unwrap();
                 max_tilt[idx] = worst;
             }
-            log(&mut f, "3_knock_18diag_low", drone.nom, "max_tilt_deg", &format!("{:.2}", max_tilt[0]), &format!("{:.2}", max_tilt[1]), ok_k)?;
+            log(
+                &mut f,
+                "3_knock_18diag_low",
+                drone.nom,
+                "max_tilt_deg",
+                &format!("{:.2}", max_tilt[0]),
+                &format!("{:.2}", max_tilt[1]),
+                ok_k,
+            )?;
         }
 
         // 4. Lost propeller (at 1.0 s and 2.0 s)
@@ -1907,7 +2085,12 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                     let mut t = FaultTrial::in_flight(drone, loss, 604);
                     t.duration_us = at_us + 2_000_000;
                     t.clip_accel = true;
-                    let mut ctrl = MirrorCtrl::<400, _>::new(drone, t.start.angles(), None, StudyCascade::new(c));
+                    let mut ctrl = MirrorCtrl::<400, _>::new(
+                        drone,
+                        t.start.angles(),
+                        None,
+                        StudyCascade::new(c),
+                    );
                     let r = run_fault_with(&t, 400, &mut ctrl).unwrap();
                     cut_hit[idx] = r.cut_us.is_some() && r.final_mode == Mode::Arret;
                     cut_ms[idx] = r.time_to_cut_ms.unwrap_or(9999.0);
@@ -1918,7 +2101,15 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                 } else {
                     true
                 };
-                log(&mut f, &format!("4_lost_prop_{}s", at_us / 1_000_000), drone.nom, "cut_time_ms", &format!("{:.1}", cut_ms[0]), &format!("{:.1}", cut_ms[1]), ok_lp)?;
+                log(
+                    &mut f,
+                    &format!("4_lost_prop_{}s", at_us / 1_000_000),
+                    drone.nom,
+                    "cut_time_ms",
+                    &format!("{:.1}", cut_ms[0]),
+                    &format!("{:.1}", cut_ms[1]),
+                    ok_lp,
+                )?;
             }
         }
 
@@ -1989,40 +2180,44 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                 let dt = 0.001f32;
                 let mut prev = [0.0f32; 4];
                 for _ in 0..1500 {
-                    prev = law.step(&LawInput {
-                        target: [0.2, -0.15, 0.0],
-                        angles: [0.0; 3],
-                        raw_gyro: [0.0; 3],
-                        filt_gyro: [0.0; 3],
-                        bias: [0.0; 2],
-                        rpm: None,
-                        throttle: 0.85,
-                        dt_us: 1000,
-                        dt,
-                        hz: 1000.0,
-                        imu_fresh: true,
-                        prev_motors: prev,
-                        takeoff_confirmed: true,
-                    }).unwrap();
+                    prev = law
+                        .step(&LawInput {
+                            target: [0.2, -0.15, 0.0],
+                            angles: [0.0; 3],
+                            raw_gyro: [0.0; 3],
+                            filt_gyro: [0.0; 3],
+                            bias: [0.0; 2],
+                            rpm: None,
+                            throttle: 0.85,
+                            dt_us: 1000,
+                            dt,
+                            hz: 1000.0,
+                            imu_fresh: true,
+                            prev_motors: prev,
+                            takeoff_confirmed: true,
+                        })
+                        .unwrap();
                 }
                 let mut worst = 0.0f32;
                 for step in 1..=770 {
                     let thr = 0.85 - 0.001 * step as f32;
-                    let cur = law.step(&LawInput {
-                        target: [0.2, -0.15, 0.0],
-                        angles: [0.0; 3],
-                        raw_gyro: [0.0; 3],
-                        filt_gyro: [0.0; 3],
-                        bias: [0.0; 2],
-                        rpm: None,
-                        throttle: thr,
-                        dt_us: 1000,
-                        dt,
-                        hz: 1000.0,
-                        imu_fresh: true,
-                        prev_motors: prev,
-                        takeoff_confirmed: true,
-                    }).unwrap();
+                    let cur = law
+                        .step(&LawInput {
+                            target: [0.2, -0.15, 0.0],
+                            angles: [0.0; 3],
+                            raw_gyro: [0.0; 3],
+                            filt_gyro: [0.0; 3],
+                            bias: [0.0; 2],
+                            rpm: None,
+                            throttle: thr,
+                            dt_us: 1000,
+                            dt,
+                            hz: 1000.0,
+                            imu_fresh: true,
+                            prev_motors: prev,
+                            takeoff_confirmed: true,
+                        })
+                        .unwrap();
                     for i in 0..4 {
                         worst = worst.max((cur[i] - prev[i]).abs());
                     }
@@ -2031,7 +2226,15 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
                 max_jump_lim[idx] = worst;
             }
             // No discontinuity: max |dm| per 0.001 throttle step must stay <= 0.005 (0.5%)
-            log(&mut f, "5_limit_change_ramp", drone.nom, "max_dm_per_0.001_thr", &format!("{:.5}", max_jump_lim[0]), &format!("{:.5}", max_jump_lim[1]), max_jump_lim[1] <= 0.005)?;
+            log(
+                &mut f,
+                "5_limit_change_ramp",
+                drone.nom,
+                "max_dm_per_0.001_thr",
+                &format!("{:.5}", max_jump_lim[0]),
+                &format!("{:.5}", max_jump_lim[1]),
+                max_jump_lim[1] <= 0.005,
+            )?;
             let _ = max_jump;
         }
     }
@@ -2040,8 +2243,7 @@ fn cmd_dangers(rule_name: &str) -> io::Result<()> {
 
 fn write_final_flight(
     f: &mut File,
-    tag: &str,
-    hz: u32,
+    (tag, hz): (&str, u32),
     drone: &str,
     kernel: &str,
     group: &str,
@@ -2050,7 +2252,7 @@ fn write_final_flight(
 ) -> io::Result<()> {
     writeln!(
         f,
-        "{tag}\t{hz}\t{drone}\t{kernel}\t{group}\t{idx}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}",
+        "{tag}\t{hz}\t{drone}\t{kernel}\t{group}\t{idx}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}",
         u8::from(r.crashed),
         u8::from(r.fell),
         u8::from(r.shake),
@@ -2059,56 +2261,105 @@ fn write_final_flight(
         r.overshoot_pct,
         r.wobble_rad_s,
         r.motor_act_du_ms,
-        r.max_dm
+        r.max_dm,
+        u8::from(r.stopped_or_cut)
     )
 }
 
-fn cmd_final(out_path: &str) -> io::Result<()> {
+fn cmd_final(out_path: &str, bases: [u64; 4]) -> io::Result<()> {
     let mut f = File::create(Path::new(out_path))?;
     writeln!(
         f,
-        "set\thz\tdrone\tkernel\tgroup\tidx\tcrashed\tfell\tshake\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tmax_dm"
+        "set\thz\tdrone\tkernel\tgroup\tidx\tcrashed\tfell\tshake\tangle_err_deg\tdelay_ms\tovershoot_pct\twobble_rad_s\tmotor_act_du_ms\tmax_dm\tstopped"
     )?;
-    // 1. 1000 Hz, 7 groups of issue 291, n = 24/group/drone, base 1400000
+    // 1. 1000 Hz, 7 groups of issue 291, n = 24/group/drone
     for drone in [&GRAND_DRONE, &PETIT_DRONE] {
         for g in GROUPS_7 {
             for i in 0..24u64 {
-                let spec = FlightSpec::sample(drone, FINAL_1K_BASE, g, i, 1000);
+                let spec = FlightSpec::sample(drone, bases[0], g, i, 1000);
                 let rv = run_vol_real::<1000>(&spec);
                 let rf = run_fixed_real(&spec, 1000);
-                write_final_flight(&mut f, "g291_1k", 1000, drone.nom, "vol", g.name(), i, &rv)?;
-                write_final_flight(&mut f, "g291_1k", 1000, drone.nom, "fixed", g.name(), i, &rf)?;
+                write_final_flight(
+                    &mut f,
+                    ("g291_1k", 1000),
+                    drone.nom,
+                    "vol",
+                    g.name(),
+                    i,
+                    &rv,
+                )?;
+                write_final_flight(
+                    &mut f,
+                    ("g291_1k", 1000),
+                    drone.nom,
+                    "fixed",
+                    g.name(),
+                    i,
+                    &rf,
+                )?;
             }
         }
     }
-    // 2. 2000 Hz, 7 groups of issue 291, n = 12/group/drone, base 1410000
+    // 2. 2000 Hz, 7 groups of issue 291, n = 12/group/drone
     for drone in [&GRAND_DRONE, &PETIT_DRONE] {
         for g in GROUPS_7 {
             for i in 0..12u64 {
-                let spec = FlightSpec::sample(drone, FINAL_2K_BASE, g, i, 2000);
+                let spec = FlightSpec::sample(drone, bases[1], g, i, 2000);
                 let rv = run_vol_real::<2000>(&spec);
                 let rf = run_fixed_real(&spec, 2000);
-                write_final_flight(&mut f, "g291_2k", 2000, drone.nom, "vol", g.name(), i, &rv)?;
-                write_final_flight(&mut f, "g291_2k", 2000, drone.nom, "fixed", g.name(), i, &rf)?;
+                write_final_flight(
+                    &mut f,
+                    ("g291_2k", 2000),
+                    drone.nom,
+                    "vol",
+                    g.name(),
+                    i,
+                    &rv,
+                )?;
+                write_final_flight(
+                    &mut f,
+                    ("g291_2k", 2000),
+                    drone.nom,
+                    "fixed",
+                    g.name(),
+                    i,
+                    &rf,
+                )?;
             }
         }
     }
-    // 3. 6 adversarial attacks at 2000 Hz, n = 12/attack/drone, base 1420000
+    // 3. 6 adversarial attacks at 2000 Hz, n = 12/attack/drone
     for drone in [&GRAND_DRONE, &PETIT_DRONE] {
         for atk in Attack::ALL {
             for i in 0..12u64 {
-                let spec = FlightSpec::attack(drone, FINAL_ATK_BASE, atk, i, 2000);
+                let spec = FlightSpec::attack(drone, bases[2], atk, i, 2000);
                 let rv = run_vol_real::<2000>(&spec);
                 let rf = run_fixed_real(&spec, 2000);
-                write_final_flight(&mut f, "atk_2k", 2000, drone.nom, "vol", atk.name(), i, &rv)?;
-                write_final_flight(&mut f, "atk_2k", 2000, drone.nom, "fixed", atk.name(), i, &rf)?;
+                write_final_flight(
+                    &mut f,
+                    ("atk_2k", 2000),
+                    drone.nom,
+                    "vol",
+                    atk.name(),
+                    i,
+                    &rv,
+                )?;
+                write_final_flight(
+                    &mut f,
+                    ("atk_2k", 2000),
+                    drone.nom,
+                    "fixed",
+                    atk.name(),
+                    i,
+                    &rf,
+                )?;
             }
         }
     }
-    // 4. Lost propeller check @ 2000 Hz (vol & fixed), n = 10 random flights/drone, base 1430000
+    // 4. Lost propeller check @ 2000 Hz (vol & fixed), n = 10 random flights/drone
     for drone in [&GRAND_DRONE, &PETIT_DRONE] {
         for i in 0..10u64 {
-            let seed = FINAL_PROP_BASE + i + if drone.nom == "grand-drone" { 0 } else { 100 };
+            let seed = bases[3] + i + if drone.nom == "grand-drone" { 0 } else { 100 };
             let at_us = if i < 5 { 1_000_000 } else { 2_000_000 };
             let motor = (i % 4) as usize;
             let loss = PlantFault::MidAirPropLoss { motor, at_us };
@@ -2121,7 +2372,7 @@ fn cmd_final(out_path: &str) -> io::Result<()> {
             let rf = run_fault_with(&t, 2000, &mut cf).unwrap();
             writeln!(
                 f,
-                "prop_2k\t2000\t{}\tvol\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0",
+                "prop_2k\t2000\t{}\tvol\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-",
                 drone.nom,
                 at_us / 1_000_000,
                 i,
@@ -2132,7 +2383,7 @@ fn cmd_final(out_path: &str) -> io::Result<()> {
             )?;
             writeln!(
                 f,
-                "prop_2k\t2000\t{}\tfixed\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0",
+                "prop_2k\t2000\t{}\tfixed\tloss_{}s\t{}\t{}\t{}\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-",
                 drone.nom,
                 at_us / 1_000_000,
                 i,
@@ -2153,7 +2404,12 @@ fn cmd_final(out_path: &str) -> io::Result<()> {
         for hz in [1000u32, 2000u32] {
             let period_us = 1_000_000 / hz;
             for (tag, del, gain) in [("del", req_del, 1.0), ("gn", 0u32, req_gain)] {
-                let mut e = Essai::new(drone, Etat::stationnaire(drone, 2.0, [0.15, -0.12, 0.0]), 8_000_000, 1);
+                let mut e = Essai::new(
+                    drone,
+                    Etat::stationnaire(drone, 2.0, [0.15, -0.12, 0.0]),
+                    8_000_000,
+                    1,
+                );
                 e.capteurs.amplitude_gyro = 0.0;
                 e.capteurs.amplitude_accel = 0.0;
                 e.capteurs.bruit_gyro = 1e-5;
@@ -2166,7 +2422,7 @@ fn cmd_final(out_path: &str) -> io::Result<()> {
                 let ok = bf.impact.is_none() && bf.agitation < 0.05;
                 writeln!(
                     f,
-                    "margin\t{hz}\t{}\tfixed\t{tag}\t0\t{}\t0\t0\t{:.6}\t{:.6}\t0\t0\t0\t0",
+                    "margin\t{hz}\t{}\tfixed\t{tag}\t0\t{}\t0\t0\t{:.6}\t{:.6}\t0\t0\t0\t0\t-",
                     drone.nom,
                     u8::from(!ok),
                     bf.erreur_angle_max.to_degrees(),
@@ -2180,96 +2436,36 @@ fn cmd_final(out_path: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Review campaign: does the larger integral hide a fault from the safety checks?
-/// Prints one line per case: flights, stops, mean time to stop, worst tilt, mean height.
-fn cmd_faults(n: u64) {
-    #[derive(Clone, Copy)]
-    enum Case {
-        Loss,
-        Slow(PlantFault, u64),
-    }
-    let mut cases = vec![("lost_prop", Case::Loss)];
-    for ramp in [1_500_000u64, 3_000_000, 5_000_000] {
-        cases.push(("wrong_prop", Case::Slow(PlantFault::WrongProp(0), ramp)));
-        cases.push(("missing_prop", Case::Slow(PlantFault::MissingProp(0), ramp)));
-        cases.push(("board_180", Case::Slow(PlantFault::BoardYawDeg(180), ramp)));
-        cases.push(("healthy", Case::Slow(PlantFault::None, ramp)));
-    }
-    println!("drone\tcase\tramp_ms\tkernel\tflights\tstops\tmean_stop_ms\tworst_tilt_deg\tmean_tilt_deg\tmean_alt_m");
-    std::thread::scope(|scope| {
-        let mut jobs = Vec::new();
-        for drone in [&GRAND_DRONE, &PETIT_DRONE] {
-            for (name, case) in cases.iter().copied() {
-                jobs.push(scope.spawn(move || {
-                    let mut out = String::new();
-                    let mut reports = [Vec::new(), Vec::new()];
-                    for i in 0..n {
-                        let seed = 1_440_000 + i;
-                        let mut draw = simu::alea::Alea::new(seed);
-                        let motor = draw.parmi(4);
-                        let (mut t, ramp) = match case {
-                            Case::Loss => {
-                                let at_us = 1_000_000 + 2_500 * draw.parmi(1200) as u64;
-                                let mut t = FaultTrial::in_flight(drone, PlantFault::MidAirPropLoss { motor, at_us }, seed);
-                                t.duration_us = at_us + 1_500_000;
-                                (t, 0)
-                            }
-                            Case::Slow(fault, ramp) => {
-                                let fault = match fault {
-                                    PlantFault::WrongProp(_) => PlantFault::WrongProp(motor),
-                                    PlantFault::MissingProp(_) => PlantFault::MissingProp(motor),
-                                    f => f,
-                                };
-                                let mut t = FaultTrial::takeoff(drone, fault, seed);
-                                t.duration_us = ramp + 1_500_000;
-                                t.program = StickProgram::SlowTakeoff {
-                                    ramp_us: ramp,
-                                    peak: drone.commande_equilibre() * draw.entre(1.1, 1.5),
-                                };
-                                (t, ramp)
-                            }
-                        };
-                        t.clip_accel = true;
-                        let _ = ramp;
-                        let mut cv = simu::controleur::Noyau::<2000>::new(drone, t.start.angles()).unwrap();
-                        reports[0].push(run_fault_with(&t, 2000, &mut cv).unwrap());
-                        let mut cf = sim_eval::FixedCtrl::new(drone, 2000, false);
-                        reports[1].push(run_fault_with(&t, 2000, &mut cf).unwrap());
-                    }
-                    let ramp = if let Case::Slow(_, r) = case { r / 1000 } else { 0 };
-                    for (kernel, rs) in ["vol", "fixed"].iter().zip(&reports) {
-                        let cuts: Vec<f64> = rs.iter().filter(|r| r.cut_us.is_some()).map(|r| r.time_to_cut_ms.unwrap_or(0.0)).collect();
-                        let len = rs.len() as f64;
-                        out += &format!(
-                            "{}\t{name}\t{ramp}\t{kernel}\t{}\t{}\t{:.0}\t{:.1}\t{:.1}\t{:.2}\n",
-                            drone.nom, rs.len(), cuts.len(),
-                            cuts.iter().sum::<f64>() / cuts.len().max(1) as f64,
-                            rs.iter().map(|r| r.max_tilt_before_cut_deg).fold(0.0, f64::max),
-                            rs.iter().map(|r| r.max_tilt_before_cut_deg).sum::<f64>() / len,
-                            rs.iter().map(|r| r.max_altitude_m).sum::<f64>() / len,
-                        );
-                    }
-                    out
-                }));
-            }
-        }
-        for job in jobs {
-            print!("{}", job.join().unwrap());
-        }
-    });
-}
-
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("diagnose") => cmd_diagnose(),
         Some("compare") => cmd_compare()?,
-        Some("sensitivity") => cmd_sensitivity(args.get(2).map(String::as_str).expect("rule name"))?,
+        Some("sensitivity") => {
+            cmd_sensitivity(args.get(2).map(String::as_str).expect("rule name"))?
+        }
         Some("dangers") => cmd_dangers(args.get(2).map(String::as_str).expect("rule name"))?,
-        Some("faults") => cmd_faults(args.get(2).map_or(60, |n| n.parse().expect("count"))),
-        Some("final") => cmd_final(args.get(2).map(String::as_str).expect("output tsv path"))?,
+        Some("faults") => review::faults(
+            1_440_000,
+            args.get(2).map_or(60, |n| n.parse().expect("count")),
+        ),
+        Some("final") => cmd_final(
+            &args[2],
+            [
+                FINAL_1K_BASE,
+                FINAL_2K_BASE,
+                FINAL_ATK_BASE,
+                FINAL_PROP_BASE,
+            ],
+        )?,
+        Some("round2") => cmd_final(&args[2], [1_500_000, 1_510_000, 1_520_000, 1_530_000])?,
+        Some("weak") => review::weak(),
+        Some("loss") => review::loss(),
+        Some("counts") => review::counts(),
+        Some("probe") => review::probe(args[2].parse().unwrap()),
+        Some("review") => review::faults(args[2].parse().unwrap(), args[3].parse().unwrap()),
         _ => {
-            eprintln!("Usage: integral diagnose | compare | sensitivity <rule> | dangers <rule> | final <out.tsv>");
+            eprintln!("Usage: integral diagnose | compare | sensitivity <rule> | dangers <rule> | final <out.tsv> | round2 <out.tsv> | weak | loss | counts | probe BASE | review BASE COUNT");
             std::process::exit(2);
         }
     }

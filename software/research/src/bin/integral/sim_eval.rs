@@ -72,11 +72,7 @@ pub fn summarize(xs: &[FlightResult]) -> GroupSummary {
 }
 
 pub fn make_profil<const F: u32>(p: &ParamsDrone, angles: [f64; 3]) -> Profil {
-    let fraction = if p.nom == "grand-drone" {
-        0.746
-    } else {
-        0.744
-    };
+    let fraction = if p.nom == "grand-drone" { 0.746 } else { 0.744 };
     Profil {
         gaz_descente: (p.commande_equilibre() * fraction) as f32,
         angles: angles.map(|x| x as f32),
@@ -590,11 +586,7 @@ fn run_knock_loop(
     }
 }
 
-pub fn run_ctrl_flight(
-    spec: &FlightSpec,
-    hz: u32,
-    ctrl: impl Controleur,
-) -> FlightResult {
+pub fn run_ctrl_flight(spec: &FlightSpec, hz: u32, ctrl: impl Controleur) -> FlightResult {
     let mut wrapped = LateWrapper::new(ctrl, spec.late);
     let mut acc = MetricsAcc::new(spec, hz);
     if let Some(knock) = spec.knock {
@@ -714,8 +706,12 @@ impl Controleur for FixedCtrl {
         let imu = Sample {
             time_us: m.temps_us,
             imu_us: m.imu_us,
-            gyro: m.gyro.map(|x| (x * 1024.0).round().clamp(-32768.0, 32767.0) as i16),
-            accel: m.accel.map(|x| (x * 200.0).round().clamp(-32768.0, 32767.0) as i16),
+            gyro: m
+                .gyro
+                .map(|x| (x * 1024.0).round().clamp(-32768.0, 32767.0) as i16),
+            accel: m
+                .accel
+                .map(|x| (x * 200.0).round().clamp(-32768.0, 32767.0) as i16),
             gyro_valid: m.gyro.into_iter().all(f64::is_finite),
             accel_valid: m.accel.into_iter().all(f64::is_finite),
             battery_mv: self.battery_mv,

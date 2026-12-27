@@ -939,9 +939,6 @@ pub struct SafetySnap {
 // Principle: cut fast on clear ground/takeoff faults and unambiguous crashes; when unsure
 // in flight, do not cut (a false cut in the air makes the drone fall).
 
-
-/// Why the safety monitor cut the motors.
-
 // All constants below are simulation assumptions, checked across 400 and 8000 Hz campaigns.
 /// Filter time constants (seconds) and their reciprocals to avoid division on the hot path.
 const INV_TAU_ACCEL: f32 = 1.0 / 0.030;
