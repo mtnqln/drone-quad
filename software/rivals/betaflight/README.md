@@ -11,6 +11,7 @@ All is simulation. This rule was copied here before any round-3 flight and must 
 - **Report:** score with 95 % interval, delay new and old (`delay_ms` and `delay_old_ms`), angle error per group with paired 95 % interval, falls per group. "Better" only if the interval does not contain zero; otherwise "no clear difference".
 - The tuned gains of issue 278 are **not** a candidate here.
 - **Files:** trials `build/external/tune_r3_*.tsv`, results `results/final_r3_*.tsv`, summary `results/final_summary_r3.tsv`. Round-2 files in `results/` are never overwritten.
+- **Change of method, written before any final result was read (27 December, 15:20):** in one long session the simulator got slower and slower, from 8 s to more than 90 s for one flight, without a timeout. The final is flown again from the start, same seeds and settings, with a fresh simulator for each group of 24 flights. The stopped flights are not used. Control: the same flights in one session in reverse order.
 - **Stop rule:** a simulator timeout or abort is counted and shown, never taken as a crash of Betaflight. If more than 1 % of flights time out, stop and report.
 
 ## Round 2 (issue 291) — history

@@ -5,7 +5,9 @@
 //!   campaign smoke-cli
 //!   campaign tune --drone grand|petit --stage presets|quasi|refine|choose [--max-wall-min N]
 //!   campaign final-slice --drone grand|petit --kind bf-default|bf-chosen --spec <preset|csv>
+//!   campaign final-group --drone grand|petit --kind K --spec S --group 0..6   (one fresh simulator)
 //!   campaign final-report
+//!   campaign order-check --drone grand|petit --spec <preset|csv>   (control: same flights, reverse order)
 
 use std::fs;
 use std::io::{self, Write};
@@ -755,6 +757,47 @@ fn run_tune(
     Ok(())
 }
 
+/// One group of the final in one fresh simulator session. The simulator gets slower during a
+/// session, so the final is flown group by group. The parts are joined by `final.sh`.
+fn run_final_group(
+    bin: &Path,
+    drone: &'static ParamsDrone,
+    kind: &str,
+    spec_str: &str,
+    group: usize,
+) -> io::Result<()> {
+    let all = FlightSpec::fleet(
+        drone,
+        FINAL_BASE,
+        &FINAL_GROUPS,
+        FINAL_PER_GROUP as u64,
+        DEFAULT_HZ,
+    );
+    let first = group * FINAL_PER_GROUP;
+    let specs = &all[first..first + FINAL_PER_GROUP];
+    let (diags, to, ab) = eval_bf_fleet(
+        bin,
+        &format!("fg-{}-{kind}-{group}", drone_tag(drone)),
+        &cli_from_spec(spec_str, drone),
+        specs,
+        AdapterConfig::default(),
+    )?;
+    let path = ext_dir().join(format!("parts_r3/{}_{kind}_{group}.tsv", drone_tag(drone)));
+    let header = format!(
+        "drone={} kind={kind} spec={spec_str} base=0x{FINAL_BASE:08X} hz={DEFAULT_HZ} per_group={FINAL_PER_GROUP} group={group} to={to} ab={ab}",
+        drone.nom
+    );
+    save_diags_tsv(
+        &path,
+        &header,
+        &FINAL_GROUPS[group..=group],
+        FINAL_PER_GROUP,
+        &diags,
+    )?;
+    println!("Saved {} to={to} ab={ab}", path.display());
+    Ok(())
+}
+
 fn run_final_slice(
     bin: &Path,
     drone: &'static ParamsDrone,
@@ -801,6 +844,36 @@ fn run_final_slice(
         res.mean_overshoot_pct(),
         res.mean_wobble_real(),
     );
+    Ok(())
+}
+
+/// Control run: the same flights in reverse order, in one session.
+/// The simulator gets slower with time; this shows whether that changes the results.
+/// It never writes in `results/` and never replaces the final.
+fn run_order_check(bin: &Path, drone: &'static ParamsDrone, spec_str: &str) -> io::Result<()> {
+    let mut specs = FlightSpec::fleet(
+        drone,
+        FINAL_BASE,
+        &FINAL_GROUPS,
+        FINAL_PER_GROUP as u64,
+        DEFAULT_HZ,
+    );
+    specs.reverse();
+    let (mut diags, to, ab) = eval_bf_fleet(
+        bin,
+        &format!("order-{}", drone_tag(drone)),
+        &cli_from_spec(spec_str, drone),
+        &specs,
+        AdapterConfig::default(),
+    )?;
+    diags.reverse();
+    let path = ext_dir().join(format!("order_check_{}.tsv", drone_tag(drone)));
+    let header = format!(
+        "reverse order, drone={} spec={spec_str} to={to} ab={ab}",
+        drone.nom
+    );
+    save_diags_tsv(&path, &header, &FINAL_GROUPS, FINAL_PER_GROUP, &diags)?;
+    println!("Saved {} to={to} ab={ab}", path.display());
     Ok(())
 }
 
@@ -1029,8 +1102,25 @@ fn main() -> io::Result<()> {
             let spec = parse_arg(&args, "--spec").expect("--spec <preset|csv>");
             run_final_slice(&bin, drone, &kind, &spec)
         }
+        "final-group" => {
+            let drone = drone_from_name(&parse_arg(&args, "--drone").expect("--drone grand|petit"));
+            let kind = parse_arg(&args, "--kind").expect("--kind bf-default|bf-chosen");
+            let spec = parse_arg(&args, "--spec").expect("--spec <preset|csv>");
+            let group = parse_arg(&args, "--group")
+                .and_then(|g| g.parse::<usize>().ok())
+                .filter(|&g| g < FINAL_GROUPS.len())
+                .expect("--group 0..6");
+            run_final_group(&bin, drone, &kind, &spec, group)
+        }
+        "order-check" => {
+            let drone = drone_from_name(&parse_arg(&args, "--drone").expect("--drone grand|petit"));
+            let spec = parse_arg(&args, "--spec").expect("--spec <preset|csv>");
+            run_order_check(&bin, drone, &spec)
+        }
         _ => {
-            eprintln!("Usage: campaign smoke-cli | tune | final-slice | final-report");
+            eprintln!(
+                "Usage: campaign smoke-cli | tune | final-slice | final-report | order-check"
+            );
             Ok(())
         }
     }
