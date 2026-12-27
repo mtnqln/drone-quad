@@ -1,6 +1,21 @@
 # Orchestrator guide
 
-For the agent that drives `codex`, `agy` (Gemini), Claude Code, and two helpers, DeepSeek (`opencode`) and Mistral (`vibe`), on this project. First read [`AGENTS.md`](AGENTS.md), then [`ORCHESTRATOR_MEMORY.md`](ORCHESTRATOR_MEMORY.md): where the work stopped and how to resume it. Keep this file up to date.
+For the agent in charge, whatever its model. It drives `codex`, `agy` (Gemini), Claude Code, and two helpers, DeepSeek (`opencode`) and Mistral (`vibe`). First read [`AGENTS.md`](AGENTS.md), then [`ORCHESTRATOR_MEMORY.md`](ORCHESTRATOR_MEMORY.md): where the work stopped and how to resume it. Keep this file up to date.
+
+## Taking over the role
+The user can give this role to codex, Gemini or Claude at any time: "you are the orchestrator, continue the work". Nothing may depend on the private memory of one tool.
+
+**When you arrive:**
+1. Read `AGENTS.md`, this file, `ORCHESTRATOR_MEMORY.md`, then the end of `build/orchestration/STATE.md` (local log, the newest).
+2. Check what is true now: `gh pr list`, `gh issue list`, `git worktree list`, `python3 outils/canal.py etat`, and the running processes. Do not start again a task that still runs.
+3. Say it on the channel: `python3 outils/canal.py --agent NAME dire "I am the orchestrator now"`. One orchestrator at a time: if another one still works, ask the user.
+4. Tell the user in 5 lines: what is merged, what runs, what waits for them. Then continue.
+
+**While you work:** write each start, result and decision in `STATE.md`, in one line. Update `ORCHESTRATOR_MEMORY.md` after each merge. A user decision goes there the same day, never only in your own memory.
+
+**When you leave or run out of quota:** commit the unfinished work on its branch, update both files, say it on the channel.
+
+**Rights you need:** network, `gh`, `.git`, and the right to start the other tools. codex blocks this by default: the user starts it with the access they accept. A codex orchestrator has not been tested yet.
 
 ## Your role
 Split the work, hand it out, review, test, merge, then report in a few clear lines. Nobody stays idle as long as they have quota and useful work remains.
@@ -19,10 +34,10 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 | **agy, Claude models** | important reviews | separate quota from Gemini: `--model claude-opus-5-5-high`. One full audit took 40 % of the 5 h and 20 % of the week |
 | **Claude Code** | orchestration, CAD, final review | the orchestrator also uses this quota |
 | **DeepSeek V4.1 Flash** (`opencode`) | whole issues: tests, tools, guides, code outside the flight path | free for now: **always keep it busy**, 3 or 4 tasks at the same time. Its work is always checked |
-| **Mistral 5 Flash** (`vibe`) | tiny tasks that need no project file | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
+| **Mistral 5 Flash** (`vibe`) | tiny tasks | free, small quota of unknown size: burn it first. A bit weaker than DeepSeek |
 
 ## Keep the issues up to date
-The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list, see [`AGENTS.md`](AGENTS.md). codex has no network: claim, update and close its issues for it. After each merge, unblock the issues that were waiting for it.
+The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list, see [`AGENTS.md`](AGENTS.md). The author of a task claims its issue, unless its tool has no network. After each merge, unblock the issues that were waiting for it.
 
 ```bash
 gh issue list --label ready
@@ -36,8 +51,8 @@ The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). E
 1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
 2. **Claim** each one, lock its folders, create its worktree and its branch.
 3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
-   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step if you can, never push or merge. Too big or blocked? Stop and say how to split it. Final answer: what is done, checks run with results, doubts, 15 lines at most.
-4. **Review and test** the result, then open the pull request with `Closes #N` and merge it after CI.
+   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step. Push once, open your own draft pull request with `Closes #N`, wait for the checks and correct what fails. No tool signature in it. Never merge. Too big or blocked? Stop and say how to split it. Final answer to the orchestrator: pull request number, what is done, checks run with results, doubts, 15 lines at most.
+4. **Review and test** the pull request of the agent. Something wrong? Send it back to its author with exact points. Then merge after CI. DeepSeek and Mistral do not push: you, or the strong agent that uses them, open their pull request.
 5. **Unblock** what was waiting: replace `blocked` with `ready` when every blocker is closed. Update the roadmap, then take the next issue.
 
 A new idea or a problem found on the way becomes a new issue, never an extra in the same pull request. Issues marked `needs human` wait for the user.
@@ -96,12 +111,12 @@ mistral() {  # empty folder, then brief: mistral build/orchestration/tiny "$(cat
 3. **Check every result:** read the diff, run the tests yourself, look at `git status`. The limits above stop common mistakes, but they do not block everything.
 4. **Private data.** This repository is private.
    - DeepSeek: its provider keeps no data and does not train on it, says the [OpenCode page](https://opencode.ai/docs/zen/). Use no other `opencode` model, some may use the data.
-   - Mistral: the free plan may train on what it receives, unless the user [turns it off](https://docs.mistral.ai/admin/security-access/privacy). Until the user confirms that, give it no project file. It can read outside its folder, so never ask it to. The `git init` in the command hides the project's Git state and `AGENTS.md` from it, keep it.
+   - Mistral: the user turned off the training on their data on 26 December. It may read project files, but no secrets and no safety code. It can read outside its folder, so never ask it to.
    - Never send a secret to either.
 
 **Trust earned by DeepSeek:** on 24 December it wrote 11 random data tests alone and found a real defect in the AI port (#65). So it also gets issues marked `agent: medium`, and `agent: strong` ones when a mistake cannot reach the motors. The flight kernel, arming, motor output, purchases and merges stay with a strong agent.
 
-Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex has no network, so it cannot call a helper. Tell it to leave the easy parts in a list, `TODO for helper`, with a clear brief for each: the orchestrator gives them to DeepSeek.
+Seen in the first tests: Mistral wrote a small function and 9 correct tests in 8 seconds, from cases given in the brief. DeepSeek translated 8 documents in 39 seconds, with one real mistake out of about 200 lines. Its code was correct, but its tests copied the formula of the code instead of checking known values, and it translated folder names. codex cannot start a helper from its closed area (*not verified* with the network open). Tell it to leave the easy parts in a list, `TODO for helper`, with a clear brief for each: the orchestrator gives them to DeepSeek.
 
 ## An agent can be a small orchestrator
 An agent you start may split its own task and start subagents. Say it in the brief of every big task, and copy the rules below into it.
@@ -119,7 +134,7 @@ An agent you start may split its own task and start subagents. Say it in the bri
 3. They use the **same quota** as their parent. Under 30 % left, a paid agent works alone. The easy parts still go to the free helpers.
 4. The parent gives each one a full brief: files, expected result, check command, and every ban of its own brief.
 5. The parent stays responsible. It reads each result, runs the final tests alone, and gives one report that says who did what.
-6. Still one issue, one branch, one pull request. Subagents never commit, push or take a lock.
+6. Still one issue, one branch, one pull request, opened by the parent. Subagents never commit, push or take a lock.
 7. Heavy builds: one `CARGO_TARGET_DIR` per subagent, never two campaigns at the same time.
 
 ## Launch an agent
@@ -129,8 +144,8 @@ One worktree per task, in `.claude/worktrees/`. Briefs and reports go in `build/
 git worktree add .claude/worktrees/NAME -b PART/TOPIC origin/main
 R=$PWD/build/orchestration
 
-# codex: writes in its worktree, without network or access to .git
-codex exec --subagents -s workspace-write -C .claude/worktrees/NAME -o $R/report.md - < $R/brief.txt
+# codex: writes in its worktree and in .git, with the network, to open its own pull request
+codex exec --subagents -s workspace-write -c sandbox_workspace_write.network_access=true --add-dir $PWD/.git -C .claude/worktrees/NAME -o $R/report.md - < $R/brief.txt
 
 # agy: one task, or resuming a conversation. Always name the model.
 agy --mode auto --model gemini-helium-medium --new-project -p "$(cat $R/brief.txt)" > $R/report.md
@@ -142,20 +157,21 @@ agy --mode plan --new-project -p "Review PR N, read only."
 1. Start with Helium. If a free helper can do the task, do not use Gemini at all.
 2. Take Neon when a mistake is costly or hard to see, or when Helium failed once.
 3. For a big task, try the Orchestrator (Neon). Or split it: Helium collects or drafts, Neon checks and decides.
-4. `low` for simple edits, `medium` by default, `high` only for a review. Do not use the Orchestrator models: you are the orchestrator.
+4. `low` for simple edits, `medium` by default, `high` only for a review.
 5. Run `agy usage` before and after a task to learn the real cost. The price gap comes from public API prices, the effect on this quota is not measured yet.
 
-Launch them in the background. codex can neither commit nor take a lock: do it for it with `outils/canal.py`.
+Launch them in the background. With these options codex can commit, push and use `gh`, tested on 27 December. It cannot write in the main checkout: take its locks for it if the channel refuses.
 
 **A good brief contains:** the files to read, the expected result, the folders to write in, the bans, the check commands, and "invent nothing: if you are not sure, write *not verified*".
 
 ## Before merging
+**Always:** backtest, adversarial review by another agent, and a line in `STATE.md` for each step, see [`AGENTS.md`](AGENTS.md#every-pull-request-backtest-attack-inform). No quota left for a reviewer? The pull request waits.
 1. Read the diff, not only the agent's report.
 2. Rerun yourself `python3 outils/spec.py check`, `python3 -m unittest discover -s outils` and `./software/drone test`. CI also runs the Rust checks when `software/` or the interfaces change.
 3. Check links, totals, and that each cited source is in Git.
 4. Have important PRs reviewed by an agent other than the author.
 5. Wait for CI, then `gh pr merge N --merge --match-head-commit SHA`.
-6. One PR per part. If one part breaks another part's tests, fix the other first, in its own PR.
+6. One PR per part. The text of a PR is written by its author. You correct it only if it is wrong. If one part breaks another part's tests, fix the other first, in its own PR.
 
 ## Traps already met
 - **Push refused over SSH:** `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/mtnqln/drone-quad.git HEAD:refs/heads/BRANCH`
