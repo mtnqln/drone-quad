@@ -924,3 +924,50 @@ trace, f32 then integer. Final modes were loss, low, ramps, healthy and
 fleet with the bases above and start index 0. Seeds retired.
 `python3 -B research/prop318.py tune` rebuilds historical variants under
 target/318, then `python3 -B research/prop318.py sensitivity` checks both controls.
+
+### Steady load (issue 323)
+
+Simulation only, baseline `6256341`. Run `nice python3 -B research/steady323/study.py`
+from software with the Rust environment above. The host copies log the real
+controller states without changing any decision. Base 1900000, indices 0–31
+paired across kernels and rates, seven #313 groups, both drones, 1,792 flights.
+The [full split](steady323/cause.tsv) averages per-flight roll/pitch vector RMS
+over the same flying ticks from 500 ms as the judge. E = estimate − truth,
+C = command − estimate. In each flight total² = E² + C² + 2 mean(E·C).
+The harness checks that identity and agreement with the original score before
+averaging. The means themselves need not add.
+
+| Group | grand E ° | C ° | total ° | petit E ° | C ° | total ° |
+|---|---:|---:|---:|---:|---:|---:|
+| Gust | 1.26 | 1.00 | 1.67 | 1.31 | 0.84 | 1.62 |
+| Real descent | 1.25 | 1.51 | 2.14 | 1.19 | 1.50 | 1.97 |
+| Weak motor | 1.20 | 3.62 | 3.98 | 1.48 | 1.97 | 2.42 |
+| Low battery | 1.41 | 1.13 | 1.90 | 1.37 | 1.03 | 1.73 |
+| Late read | 1.24 | 0.87 | 1.57 | 1.46 | 0.98 | 1.74 |
+| Step | 1.37 | 7.87 | 7.88 | 1.21 | 7.79 | 7.84 |
+| Knock | 1.14 | 4.94 | 5.06 | 1.48 | 3.12 | 3.34 |
+
+[Time curves](steady323/worst.tsv) give consecutive 250 ms bins for the largest
+total RMS in each of 56 cells. For instance grand float 1 kHz weak #10 has
+E 0.38 → 4.53°, C 6.65 → 6.05° and total 7.03 → 10.45° from first to last
+bin. Boost is on and capped throughout. The controller cannot remove the
+bias even with time.
+
+Percentages below are means of fractions of scored controller updates, grand
+then petit. Cap means either incoming roll/pitch integral reaches its current
+limit within 1.1 µrad. Effort is the time mean of the larger absolute axis
+contribution before updating. Gate tests overlap.
+
+- Weak motor hits the boosted cap (at most 0.034 effort) 80.8/55.1% of the
+  time, boost active 98.2/88.9%. Mixer saturation is 1.07/0.002%.
+  Boosted slew reaches 0.001 per tick on <0.005% in **every** cell.
+  Size dominates here. Slew occupancy alone cannot rule out finite gain lag.
+- Descent lacks a calm, eligible interval 100/92.8% of the time. The
+  low-throttle inhibition latch is set 99.6/89.0%. Normal cap occupancy
+  is 41.4/31.8%. Increasing just the boosted cap cannot fix that latch.
+- In gusts the calm but unboosted controller lacks the yaw evidence required
+  by #313 on 65.3/54.7% of updates, and lacks one or both roll/pitch loads
+  on 21.6/19.8%. At low battery these figures are 55.7/48.3% and 7.1/7.4%.
+  Estimation is already the larger RMS term in both groups. The observer
+  cannot distinguish all sustained acceleration and bias with these sensors.
+  No true angles are fed back.
