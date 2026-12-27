@@ -312,6 +312,26 @@ pub struct KnockDetail {
 pub struct FlightDiag {
     pub res: FlightResult,
     pub knock: KnockDetail,
+    /// Simulator-side UDP receive timeouts during this flight (not a controller fault).
+    pub sim_timeouts: u64,
+    /// True when the simulator bridge aborted (external program stopped answering).
+    /// Counted and shown as a simulator abort, never as a crash of the controller.
+    pub sim_aborted: bool,
+}
+
+/// Record simulator-side diagnostics on a flight flown by an external program.
+///
+/// A simulator abort is counted and shown through `sim_timeouts`/`sim_aborted` and is
+/// never taken as a crash of the controller under test: the crash/fell flags that the
+/// abort itself caused are cleared. Timeouts without abort leave the flight untouched.
+pub fn set_sim_diag(d: &mut FlightDiag, timeouts: u64, aborted: bool) {
+    d.sim_timeouts = timeouts;
+    d.sim_aborted = aborted;
+    if aborted {
+        d.res.crashed = false;
+        d.knock.fell = false;
+        d.knock.still_shaking = false;
+    }
 }
 
 struct MetricsAcc {
@@ -607,7 +627,12 @@ impl MetricsAcc {
             stopped_or_cut: self.stopped_or_cut,
             impacted: self.impacted,
         };
-        FlightDiag { res, knock }
+        FlightDiag {
+            res,
+            knock,
+            sim_timeouts: 0,
+            sim_aborted: false,
+        }
     }
 }
 
@@ -857,6 +882,8 @@ fn dispatch_kernel<const F: u32>(
                 fell: true,
                 ..KnockDetail::default()
             },
+            sim_timeouts: 0,
+            sim_aborted: false,
         };
     };
     let mut wrapped = DelayWrapper::new(NoRpmWrapper::new(noyau, drop_rpm), extra_delay_ticks);
@@ -900,6 +927,8 @@ pub fn run_kernel_flight_diag(
                 fell: true,
                 ..KnockDetail::default()
             },
+            sim_timeouts: 0,
+            sim_aborted: false,
         },
     }
 }

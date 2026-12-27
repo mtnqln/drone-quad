@@ -27,5 +27,6 @@ pub use protocol::{
 };
 pub use runner::{
     present_tuned_gains, run_controller_flight, run_controller_flight_diag, run_kernel_flight,
-    run_kernel_flight_diag, DelayWrapper, FlightDiag, KernelKind, KnockDetail, NoRpmWrapper,
+    run_kernel_flight_diag, set_sim_diag, DelayWrapper, FlightDiag, KernelKind, KnockDetail,
+    NoRpmWrapper,
 };
