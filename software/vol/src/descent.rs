@@ -35,7 +35,8 @@ impl Descent {
         self.elapsed += dt;
         if self.elapsed >= 50_000 {
             let [x, y, z] = self.sum.map(|v| v / self.elapsed as f32);
-            // Length by two Newton steps from one g: within 0.01 between 6 and 14 m/s².
+            // Two Newton steps from one g overestimate the length by up to
+            // 0.041 m/s² over 6..=14 m/s² (largest error at 6, before rounding).
             let square = x * x + y * y + z * z;
             let near = 0.5 * (9.81 + square / 9.81);
             let force = 0.5 * (near + square / near);
@@ -84,5 +85,24 @@ impl Descent {
             self.throttle
         };
         (!landed && age < LONGEST).then_some(throttle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Descent;
+
+    #[test]
+    fn alternating_vertical_samples_at_lower_end_of_force_range() {
+        let mut descent = Descent::default();
+        let mut throttle = 0.;
+        for tick in 0..120 {
+            let z = if tick % 2 == 0 { 5.5 } else { 6.5 };
+            throttle = descent.step([0., 0., z], 2500, tick * 2500, 0.25).unwrap();
+        }
+        // First braking window, neither throttle nor increment is clipped.
+        let inferred_force = 8.35 - (throttle - 0.25) / 0.018;
+        assert!((inferred_force - 6.04061).abs() < 0.00001);
+        assert!((inferred_force - 6.).abs() < 0.041);
     }
 }
