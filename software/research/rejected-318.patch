@@ -1,0 +1,182 @@
+diff --git a/software/fixed/src/safety.rs b/software/fixed/src/safety.rs
+index 09aada2..ac050d3 100644
+--- a/software/fixed/src/safety.rs
++++ b/software/fixed/src/safety.rs
+@@ -64,6 +64,8 @@ fn spinning(timer: &mut u32, peak: &mut i32, r: i32, dt: u32, limit: u32) -> boo
+ 
+ #[derive(Default)]
+ pub(crate) struct Safety {
++    loss_us: u32,
++    loss_start: [i32; 2],
+     z: Option<i32>,
+     inverted: u32,
+     confirmed: bool,
+@@ -144,6 +146,27 @@ impl Safety {
+             (r[i], gain[i]) = self.axes[i].track(d[i], gyro[i], if i == 2 { 60000 } else { 80000 });
+         }
+         if self.confirmed {
++            // One corner keeps falling despite both axes braking. Simulation only.
++            const LOSS_DRIVE: i32 = 300_000;
++            const LOSS_RATE: i32 = 600_000;
++            const LOSS_GAIN: i32 = 500_000;
++            const LOSS_HOLD: u32 = 55_000;
++            if mag[0] + mag[1] >= LOSS_DRIVE && r[0] >= LOSS_RATE && r[1] >= LOSS_RATE {
++                if self.loss_us == 0 {
++                    self.loss_start = [r[0], r[1]];
++                }
++                self.loss_us += dt;
++                if self.loss_us >= LOSS_HOLD {
++                    self.loss_us = 0;
++                    if r[0] - self.loss_start[0] >= LOSS_GAIN
++                        && r[1] - self.loss_start[1] >= LOSS_GAIN
++                    {
++                        return Some(Crash);
++                    }
++                }
++            } else {
++                self.loss_us = 0;
++            }
+             if hold(
+                 &mut self.spin,
+                 yaw >= 6_000_000 && mag[0] + mag[1] >= 350000,
+@@ -292,3 +315,38 @@ impl Safety {
+         hold(&mut self.blocked, stuck, dt, 580000).then_some(Blocked)
+     }
+ }
++
++#[cfg(test)]
++mod loss_tests {
++    use super::*;
++    #[test]
++    fn both_axes_speed_up_against_drive_after_confirmation() {
++        let mut s = Safety {
++            confirmed: true,
++            ..Safety::default()
++        };
++        let drive = Drive {
++            axes: [250000, 250000, 0],
++            error: [0; 3],
++            motors: [1000, 0, 2000, 1000],
++        };
++        let mut tick = |rate: i32, throttle| {
++            s.check(
++                [0; 3],
++                [0; 3],
++                [-rate, -rate, 0],
++                1962,
++                &drive,
++                [2500, throttle],
++            )
++        };
++        for i in 0..22 {
++            assert_eq!(tick(3000000 - i * 50000, 500000), None);
++        }
++        assert_eq!(tick(1000000, 50000), None);
++        for i in 0..21 {
++            assert_eq!(tick(1000000 + i * 50000, 500000), None);
++        }
++        assert_eq!(tick(2100000, 500000), Some(CutReason::Crash));
++    }
++}
+diff --git a/software/vol/src/safety.rs b/software/vol/src/safety.rs
+index c4a0937..01b5915 100644
+--- a/software/vol/src/safety.rs
++++ b/software/vol/src/safety.rs
+@@ -81,6 +81,8 @@ const FLIGHT_YAW_HOLD_US: u32 = 80_000;
+ 
+ #[repr(C)]
+ pub(crate) struct Safety {
++    loss_us: u32,
++    loss_start: [f32; 2],
+     armed: bool,
+     takeoff_confirmed: bool,
+     accel_ready: bool,
+@@ -108,6 +110,8 @@ pub(crate) struct Safety {
+ impl Default for Safety {
+     fn default() -> Self {
+         Self {
++            loss_us: 0,
++            loss_start: [0.; 2],
+             armed: false,
+             takeoff_confirmed: false,
+             accel_ready: false,
+@@ -212,6 +216,7 @@ impl Safety {
+     #[cold]
+     #[inline(never)]
+     pub(crate) fn idle(&mut self, accel: [f32; 3], imu_valid: bool, dt: f32) {
++        self.loss_us = 0;
+         self.armed = false;
+         self.takeoff_confirmed = false;
+         self.spiral_active = false;
+@@ -280,6 +285,7 @@ impl Safety {
+ 
+         // Below LOW_THROTTLE the pilot is idling on the ground: skip flight/takeoff checks.
+         if throttle <= LOW_THROTTLE {
++            self.loss_us = 0;
+             self.opp_sign = [0; 3];
+             self.corner_us = 0;
+             self.spiral_active = false;
+@@ -334,6 +340,27 @@ impl Safety {
+         // In flight a level spin can land more slowly than a fall. Require
+         // sustained spin with little motor headroom, then a hard impact.
+         if self.takeoff_confirmed {
++            // One corner keeps falling despite both axes braking. Simulation only.
++            const LOSS_DRIVE: f32 = 0.30;
++            const LOSS_RATE: f32 = 0.60;
++            const LOSS_GAIN: f32 = 0.50;
++            const LOSS_HOLD: u32 = 55_000;
++            if dx.abs() + dy.abs() >= LOSS_DRIVE && or0 >= LOSS_RATE && or1 >= LOSS_RATE {
++                if self.loss_us == 0 {
++                    self.loss_start = [or0, or1];
++                }
++                self.loss_us += dt_us;
++                if self.loss_us >= LOSS_HOLD {
++                    self.loss_us = 0;
++                    if or0 - self.loss_start[0] >= LOSS_GAIN
++                        && or1 - self.loss_start[1] >= LOSS_GAIN
++                    {
++                        return self.trip(CutReason::Crash);
++                    }
++                }
++            } else {
++                self.loss_us = 0;
++            }
+             if gyro[2].abs() >= FLIGHT_YAW_RATE && dx.abs() + dy.abs() >= 0.35 {
+                 self.spin_us = (self.spin_us + dt_us).min(2 * SPIN_HOLD_US);
+             } else {
+@@ -587,3 +614,35 @@ impl Safety {
+         Some(reason)
+     }
+ }
++
++#[cfg(test)]
++mod loss_tests {
++    use super::*;
++    #[test]
++    fn both_axes_speed_up_against_drive_after_confirmation() {
++        let mut s = Safety {
++            takeoff_confirmed: true,
++            ..Safety::default()
++        };
++        let mut tick = |rate: f32, throttle| {
++            s.step(
++                [0.; 3],
++                [0.; 3],
++                [-rate, -rate, 0.],
++                [0., 0., 9.81],
++                [0.5, 0., 1., 0.5],
++                throttle,
++                2500,
++                0.0025,
++            )
++        };
++        for i in 0..22 {
++            assert_eq!(tick(3. - i as f32 * 0.05, 0.5), None);
++        }
++        assert_eq!(tick(1., 0.05), None);
++        for i in 0..21 {
++            assert_eq!(tick(1. + i as f32 * 0.05, 0.5), None);
++        }
++        assert_eq!(tick(2.1, 0.5), Some(CutReason::Crash));
++    }
++}

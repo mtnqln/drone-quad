@@ -1,6 +1,9 @@
 //! Round two of #313. Always run the two compiled kernels on matching inputs.
 use super::*;
 
+#[path = "prop318.rs"]
+pub(super) mod prop318;
+
 pub(super) fn weak() {
     for d in [&GRAND_DRONE, &PETIT_DRONE] {
         for hz in [1000, 2000] {

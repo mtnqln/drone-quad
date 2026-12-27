@@ -790,3 +790,137 @@ sh software/research/probe/build.sh "$PWD/software/build/research-m3"
 rustup run 1.98.1 cargo run --release --offline -j 4 --manifest-path software/Cargo.toml -p research -- cycles
 rustup run 1.98.1 cargo run --release --offline -j 4 --manifest-path software/Cargo.toml -p research -- final
 ```
+
+### Lost propeller stop (issue 318)
+
+**Decision recorded before flight.** Simulation only. Compare 5427288 with
+one additional Crash check in both kernels. Only after confirmed takeoff,
+with throttle above 0.05, watch one corner falling against roll and pitch
+correction. Both opposing rates must stay at least 0.60 rad/s with summed
+absolute roll and pitch drive at least 0.30. Existing opposition tracking
+requires 0.08 drive per axis. In each uninterrupted 55 ms window compare
+last to first sample. Cut immediately if both rates gained at least
+0.50 rad/s each. Reset on a gap, idle or completed window. These are
+assumed common body rates, times and normalized commands. No RPM or
+plant state enters the check. No change to takeoff or other protections.
+Tuning used historical 1640000. Separate 0.12 drive floors missed 5 and
+4 of 40 grand integer losses at 1 and 2 kHz. Summed drive with the above
+limits caught all 80 per cell.
+
+Run once, both drones and arithmetic types at 1 and 2 kHz. Pair versions
+and cells by seed. Use #313 review trials with clipped acceleration.
+Each range below is inclusive.
+
+| Case | Seeds |
+|---|---|
+| Loss from 2.5 m, random motor and time 1–4 s | 1700000–1700199 |
+| Same from 1 m for a second energy comparison | 1701000–1701199 |
+| Wrong, missing and healthy on each 1.5, 3 and 5 s ramp | 1702000–1702199 |
+| Healthy in flight | 1703000–1703999 |
+| Seven groups and six attacks | fleet base 1704000, indices 0–199 per case |
+
+Per cell and height require ≥190 stops by the original review deadline
+(strictly before 1.5 s after loss), no later mean among stops and no
+delayed or missing prior stops. Follow to 10 s after loss. Compare mean
+translational plus body rotational kinetic energy at the last tick before
+first contact, at most +5%. Report absent contacts separately, never
+as zero energy. Compare matched landings and report all observed means.
+Incomplete energy evidence cannot qualify a patch. Require no lost ramp
+stops, no healthy stops, no added stop by seed across groups and attacks,
+unchanged passing tests including knocks, hard landings and bounce, and
+at most 25200 cycles in the six Crossfire replays. Reject both kernels
+on any failure. Vary each new limit ±30% separately on historical trials.
+Test the judge with a deliberately short hold and low thresholds, then
+a hold longer than the scoring window.
+
+**Rejected.** Simulation only. The [patch and its two tests](rejected-318.patch)
+stay outside both kernels. The [200 cells](prop318.tsv) cover 46400 paired
+flights. The rule caught every loss, but cut recoverable knocks and raised
+impact energy. A cut at 70 ms leaves almost the full height to fall.
+
+**Why 32/200.** On the historical small drone trials (1640000–1640199),
+all 32 catches lost a propeller by 1.460 s. The other 168 lost it from
+1.5225 s, after the 1.5 s healthy window disabled the corner check.
+The mixer sacrifices yaw to keep roll and pitch. Example 1640000 at
+2 kHz, motor 3 lost at 2.780 s. Rates below are raw gyro rad/s.
+Tilt and height come from simulation truth for scoring only.
+
+| Kernel | After loss | Roll, pitch, yaw | Tilt | Height m | M1–M4 command % |
+|---|---:|---|---:|---:|---|
+| f32 | 50 ms | −2.42, −2.46, 0.59 | 5.9° | 2.50 | 51, 0, 100, 49 |
+| integer | 50 ms | −2.34, −2.33, 0.58 | 5.6° | 2.50 | 41, 7, 100, 37 |
+| f32 | 300 ms | 0.01, −2.66, 7.16 | 49.4° | 2.41 | 50, 0, 100, 51 |
+| integer | 300 ms | 0.09, −3.08, 6.98 | 53.8° | 2.39 | 50, 0, 100, 50 |
+| f32 | 1500 ms | −1.01, −2.19, 25.83 | 6.4° | 1.09 | 60, 6, 100, 46 |
+| integer | 1500 ms | −1.12, −2.69, 25.83 | 7.6° | 0.99 | 70, 21, 100, 51 |
+
+In those 1.5 s the largest estimated roll or pitch was 0.871 / 0.949 rad,
+below the 1.0 tumble and 1.25 flip gates. No inversion, 580 ms stall
+or 156.9 m/s² vertical shock. At yaw above 6 rad/s, reconstructed yaw
+drive reached 0.25 for at most 0 / 3 consecutive ms, far short of 80 ms.
+Spin alone cannot trip Crash. At 3.009 s the f32 gyro exceeded 35 rad/s,
+then contact at 3.4405 s, 4.32 J. The integer adapter clips near 32 rad/s
+and calls finite readings valid. It omits the board’s 50 ms overrange timer.
+Still powered at 10 s, height 1.42 m, yaw about 35 rad/s. That outcome
+has no impact energy within the run. No stop was bypassed.
+
+**Final flights.** Each entry gives 1 / 2 kHz. All 200 stopped per
+candidate cell. No later stop on any previously caught seed.
+
+| From 2.5 m | Old stops | Mean ms old → new | Mean J old → new |
+|---|---|---|---|
+| Grand f32 | 200 / 200 | 912 / 911 → 75 / 74 | 18.06 / 18.10 → 23.40 / 23.42 |
+| Grand integer | 164 / 163 | 663 / 640 → 85 / 85 | 21.56 / 21.82 → 23.49 / 23.52 |
+| Petit f32 | 32 / 32 | 86 / 87 → 73 / 72 | 5.31 / 5.32 → 10.71 / 10.72 |
+| Petit integer | 32 / 32 | 85 / 84 → 71 / 69 | Only 32 paired impacts per rate, unchanged at 10.74 / 10.75 |
+
+On the 168 petit f32 misses per rate, mean contact moved from 3.43 to
+0.79 s, descent from 3.46 to 6.38 m/s. All 168 integer misses per rate
+were airborne at 10 s. Across 1264 paired impacts from 2.5 m,
+mean energy rose 14.81 → 18.78 J (+26.8%). From 1 m all landed. Grand energy fell 9.01–9.42
+to 8.10–8.17 J. Petit rose 2.42–2.64 to 4.08–4.10 J. Without a stop
+the small drone can reach the ground spinning under power in 0.97–1.03 s.
+Pooling both heights, 2864 matched impacts rose 9.82 → 11.70 J (+19.2%).
+
+- Wrong propeller stops per 1600 at 1.5 / 3 / 5 s were 651 / 7 / 0
+  → 651 / 10 / 0. Missing stayed 972 / 707 / 221. No lost stops.
+- Zero stops in 8000 healthy flights and 4800 healthy ramps. Seven groups
+  and six attacks matched by seed, including 16 damaged-propeller stops.
+- Release tests in `hunt`, `knock`, `wild_takeoff`, `descent`, `harder`
+  passed 30 → 28. Grand 400 Hz knock 3 cut after 55 ms. The impulse
+  still looked like increasing opposition across the window. Petit 604
+  cut after 67.5 ms against the required level spin. Hard landings,
+  bounce and stress passed. No existing test changed.
+- [Six Crossfire replays](../boards/ares-crossfire/SPEED.md), 89996 ticks,
+  maximum 24938 → 25023 cycles at Delayed 4111000 µs. Rust 1.98.1, bus
+  STATE + 5, arguments `8003f62 10f0 288 8` and `8003f6e 1100 288 8`,
+  empty report cursors 0x20004d30 and 0x20004d28. PC estimates only.
+
+**Sensitivity.** Each cell gives catches / mean ms among stops / extra
+knock stops. Historical losses 1640000–1640039 and the first 40 nominal
+unclipped wild_takeoff knocks at both rates, 320 of each including both
+drones and kernels. Nominal 320 / 75.0 / 37. Only the four new limits vary.
+
+| Limit | −30% | +30% |
+|---|---|---|
+| Summed drive 0.30 | 320 / 70.6 / 39 | 313 / 158.4 / 36 |
+| Opposing rate 0.60 rad/s | 320 / 75.0 / 38 | 320 / 75.8 / 37 |
+| Gain 0.50 rad/s | 320 / 75.0 / 37 | 320 / 75.0 / 36 |
+| Hold 55 ms | 320 / 61.8 / 78 | 320 / 89.3 / 22 |
+
+The same judge refused 0.10 drive, 0.05 rate, 0.01 gain and 7.5 ms
+for 199 extra knock stops. At 2 s hold it refused 165/320 catches.
+
+**Audit without new flights.** From software/ run `python3 -B research/prop318.py judge`
+on the [archived rows](prop318-flights.txt.gz). Exit 1 means rejection.
+Columns are version, Hz, drone, case, ramp ms, kernel, seed or fleet
+index, stop µs (−1 absent, 1 for a fleet stop). Loss rows append J
+(−1 absent), contact µs (0 absent), extended stop µs, loss timestamp µs,
+zero-based motor, vertical m/s, yaw rad/s and tilt degrees before contact
+or at timeout. Delays start at loss or first raised throttle.
+Both builds matched `integral review 1640000 5` on all 40 loss times each.
+Use `integral prop318 trace petit 2000 1640000 0 1` for the historical
+trace, f32 then integer. Final modes were loss, low, ramps, healthy and
+fleet with the bases above and start index 0. Seeds retired.
+`python3 -B research/prop318.py tune` rebuilds historical variants under
+target/318, then `python3 -B research/prop318.py sensitivity` checks both controls.
