@@ -592,8 +592,8 @@ fn print_group_table(
     ci_seed: u64,
 ) {
     println!("\n### {title} — `{drone_name}`\n");
-    println!("| Controller | S_real | 95% CI vs Present | 95% CI vs Classic | gust (°) | delay (ms) | over (%) | wob_real | wob_D | dU/ms | crashes (G/S/D/K/L/W/R/DR) |");
-    println!("|---|---:|---|---|---:|---:|---:|---:|---:|---:|---|");
+    println!("| Controller | S_real | 95% CI vs Present | 95% CI vs Classic | gust (°) | delay (ms) | delay_old (ms) | over (%) | wob_real | wob_D | weak (°) | low_bat (°) | knock (°) | late (°) | dU/ms | crashes (G/S/D/K/L/W/R/DR) |");
+    println!("|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|");
     for (i, &(label, res)) in rows.iter().enumerate() {
         let s = composite_score_point_real(res, base);
         let ci_p = if i == 0 {
@@ -617,12 +617,17 @@ fn print_group_table(
         };
         let c = res.crashes_by_group();
         println!(
-            "| {label} | {s:.4} | {ci_p} | {ci_c} | {:.3} | {:.2} | {:.2} | {:.4} | {:.4} | {:.2} | {}/{}/{}/{}/{}/{}/{}/{} |",
+            "| {label} | {s:.4} | {ci_p} | {ci_c} | {:.3} | {:.2} | {:.2} | {:.2} | {:.4} | {:.4} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {}/{}/{}/{}/{}/{}/{}/{} |",
             res.mean_gust_err(),
             res.mean_delay_ms(),
+            res.mean_delay_old_ms(),
             res.mean_overshoot_pct(),
             res.mean_wobble_real(),
             res.mean_wobble(),
+            res.mean_angle_err(Group::WeakMotor),
+            res.mean_angle_err(Group::LowBat),
+            res.mean_angle_err(Group::Knock),
+            res.mean_angle_err(Group::LateRead),
             res.mean_motor_act(),
             c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
         );

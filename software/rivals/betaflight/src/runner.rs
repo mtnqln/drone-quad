@@ -218,6 +218,9 @@ struct StepTracker {
     edge: StepEdge,
     base_omega: Option<f64>,
     samples: Vec<(u64, f64)>,
+    /// Value when the stick moved, and time when half of the way was covered.
+    from: Option<f64>,
+    halfway: Option<u64>,
     peak_signed: f64,
     saw_angle: bool,
 }
@@ -228,6 +231,8 @@ impl StepTracker {
             edge,
             base_omega: None,
             samples: Vec::new(),
+            from: None,
+            halfway: None,
             peak_signed: f64::NEG_INFINITY,
             saw_angle: false,
         }
@@ -241,6 +246,12 @@ impl StepTracker {
         if t_us <= self.edge.start_us + 400_000 {
             let base = *self.base_omega.get_or_insert(omega[axis]);
             let delta = (omega[axis] - base).abs();
+            let now = if axis < 2 { angles[axis] } else { omega[axis] };
+            let from = *self.from.get_or_insert(now);
+            let way = self.edge.target - from;
+            if self.halfway.is_none() && (now - from) * way.signum() >= 0.5 * way.abs() {
+                self.halfway = Some(t_us - self.edge.start_us);
+            }
             self.samples.push((t_us - self.edge.start_us, delta));
         }
         if t_us <= self.edge.end_us && axis < 2 {
@@ -254,6 +265,10 @@ impl StepTracker {
     }
 
     fn delay_ms(&self) -> f64 {
+        self.halfway.map_or(400.0, |t| t as f64 * 1e-3)
+    }
+
+    fn delay_old_ms(&self) -> f64 {
         let peak = self.samples.iter().map(|&(_, d)| d).fold(0.0_f64, f64::max);
         if peak <= 0.1 {
             return 200.0;
@@ -502,22 +517,24 @@ impl MetricsAcc {
             90.0
         };
 
-        let delay_ms = if self.group == Some(Group::Step) {
+        let (delay_ms, delay_old_ms) = if self.group == Some(Group::Step) {
             let mut sum = 0.0;
+            let mut sum_old = 0.0;
             let mut cnt = 0.0;
             for s in &self.steps {
                 if s.edge.end_us > s.edge.start_us {
                     sum += s.delay_ms();
+                    sum_old += s.delay_old_ms();
                     cnt += 1.0;
                 }
             }
             if cnt > 0.0 {
-                sum / cnt
+                (sum / cnt, sum_old / cnt)
             } else {
-                200.0
+                (200.0, 200.0)
             }
         } else {
-            0.0
+            (0.0, 0.0)
         };
 
         let overshoot_pct = if self.group == Some(Group::Step) {
@@ -556,6 +573,7 @@ impl MetricsAcc {
             crashed: self.crashed,
             gust_err_deg: err_deg,
             delay_ms,
+            delay_old_ms,
             overshoot_pct,
             wobble_rad_s,
             motor_act_du_ms,
@@ -930,6 +948,12 @@ mod tests {
             "{label}: delay_ms {} vs {}",
             a.delay_ms,
             b.delay_ms
+        );
+        assert!(
+            (a.delay_old_ms - b.delay_old_ms).abs() < 1e-9,
+            "{label}: delay_old_ms {} vs {}",
+            a.delay_old_ms,
+            b.delay_old_ms
         );
         assert!(
             (a.overshoot_pct - b.overshoot_pct).abs() < 1e-9,

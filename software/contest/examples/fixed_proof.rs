@@ -1235,6 +1235,8 @@ fn run_contest_spec_with_law<C: ControlLaw>(
     let mut saw_angle = [false; 4];
     let mut base_omega: [Option<f64>; 4] = [None; 4];
     let mut step_samples: [Vec<(u64, f64)>; 4] = Default::default();
+    let mut step_from: [Option<f64>; 4] = [None; 4];
+    let mut step_halfway: [Option<u64>; 4] = [None; 4];
     let group = spec.group;
 
     let res = simuler(&spec.essai, 2000, &mut ctrl, &spec.pilote, None, |t| {
@@ -1269,6 +1271,16 @@ fn run_contest_spec_with_law<C: ControlLaw>(
                     let b = *base_omega[i].get_or_insert(t.avant.omega[edge.axis]);
                     step_samples[i]
                         .push((t.t_us - edge.start_us, (t.avant.omega[edge.axis] - b).abs()));
+                    let now = if edge.axis < 2 {
+                        angles[edge.axis]
+                    } else {
+                        t.avant.omega[edge.axis]
+                    };
+                    let from = *step_from[i].get_or_insert(now);
+                    let way = edge.target - from;
+                    if step_halfway[i].is_none() && (now - from) * way.signum() >= 0.5 * way.abs() {
+                        step_halfway[i] = Some(t.t_us - edge.start_us);
+                    }
                 }
                 if t.t_us <= edge.end_us && edge.axis < 2 {
                     let signed = edge.target.signum() * angles[edge.axis];
@@ -1293,7 +1305,7 @@ fn run_contest_spec_with_law<C: ControlLaw>(
     } else {
         90.0
     };
-    let (mut d_sum, mut d_cnt, mut o_sum, mut o_cnt) = (0.0, 0.0, 0.0, 0.0);
+    let (mut d_sum, mut d_old_sum, mut d_cnt, mut o_sum, mut o_cnt) = (0.0, 0.0, 0.0, 0.0, 0.0);
     if group == Some(Group::Step) {
         for (i, edge) in spec.step_edges.iter().enumerate() {
             if edge.end_us > edge.start_us {
@@ -1301,7 +1313,7 @@ fn run_contest_spec_with_law<C: ControlLaw>(
                     .iter()
                     .map(|&(_, d)| d)
                     .fold(0.0_f64, f64::max);
-                let delay = if peak <= 0.1 {
+                let delay_old = if peak <= 0.1 {
                     200.0
                 } else {
                     step_samples[i]
@@ -1309,7 +1321,8 @@ fn run_contest_spec_with_law<C: ControlLaw>(
                         .find(|&&(_, d)| d >= 0.5 * peak)
                         .map_or(200.0, |&(t_rel, _)| t_rel as f64 * 1e-3)
                 };
-                d_sum += delay;
+                d_sum += step_halfway[i].map_or(400.0, |t| t as f64 * 1e-3);
+                d_old_sum += delay_old;
                 d_cnt += 1.0;
                 if edge.axis < 2 && edge.target.abs() >= 1e-9 && saw_angle[i] {
                     o_sum +=
@@ -1329,6 +1342,7 @@ fn run_contest_spec_with_law<C: ControlLaw>(
             crashed,
             gust_err_deg: err_deg,
             delay_ms: if d_cnt > 0.0 { d_sum / d_cnt } else { 0.0 },
+            delay_old_ms: if d_cnt > 0.0 { d_old_sum / d_cnt } else { 0.0 },
             overshoot_pct: if o_cnt > 0.0 { o_sum / o_cnt } else { 0.0 },
             wobble_rad_s,
             angle_err_deg: err_deg,

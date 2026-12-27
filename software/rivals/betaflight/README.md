@@ -1,5 +1,7 @@
 # Real Betaflight SITL Rival (Issue 291, Round 2)
 
+> **The delays and scores on this page use the old step delay, which is wrong (issue 316).** Do not use them to say who answers the stick faster. The angle errors per group stay valid. The kernel measured here is older than issue 313. A new final is needed.
+
 **No — we do not beat fair-tuned Betaflight `2026.12.2` SITL in our simulator at `1000 Hz` (matched Angle mode `37°`, `230/260 deg/s`, `AIRMODE` ON, gyro+accel only, no motor speed).** Our active `Present` kernel beats shipped Betaflight *defaults* (`S_real` `1.000` vs `2.929`/`3.330`), and ties `BF chosen` within the 95% CI vs `Present` with RPM (`0.886 [-20.9, +1.9]` grand; `0.905 [-17.8, +4.3]` petit), **but loses to `BF chosen` against fair `Present (no RPM)`** (`1.037 → 0.886`, `-14.6% [-24.3, -1.8]`; `1.045 → 0.905`, `-13.4% [-21.1, -1.6]`). `PresentTuned` *(not active, refused by its safety rule)* leads at `0.787 / 0.669`.
 
 Betaflight runs unchanged over `127.0.0.1` (`2026.12.2`, `f2dcc029b93038e3bb7db1f6add578cea8463cbb`, `EXTRA_FLAGS="-DENABLE_SIMULATOR_GYROPID_SYNC=1"`). The SITL interface files were read for packet layouts, units and ports ([`protocol.rs`](src/protocol.rs) names them). No Betaflight code is copied, and its flight control source was not used.

@@ -62,6 +62,14 @@ impl DroneGroupResults {
         mean_of(self.group(Group::Step), |r| r.delay_ms)
     }
 
+    pub fn mean_delay_old_ms(&self) -> f64 {
+        mean_of(self.group(Group::Step), |r| r.delay_old_ms)
+    }
+
+    pub fn mean_angle_err(&self, g: Group) -> f64 {
+        mean_of(self.group(g), |r| r.angle_err_deg)
+    }
+
     pub fn mean_overshoot_pct(&self) -> f64 {
         mean_of(self.group(Group::Step), |r| r.overshoot_pct)
     }

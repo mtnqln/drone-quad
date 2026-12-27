@@ -61,3 +61,26 @@ Sensitivity where Round 3 gains stay `< 1.000` with `<= Present` crashes (`SENS_
 - **Cortex-M4F 8 kHz (`tick.py`, budget `21,000`):** between `1951 → 1953` (`+2`), full `4223 → 4226` (`+3`), mean `2064.6 → 2066.65` (`+2.05`), worst on time `5300 → 5303`, 20 missed `7566 → 7569`. (No float controller fits 72 MHz Cortex-M3 @ 2 kHz.)
 - **Reproduce:** `cargo run --offline --release -p contest --example {diagnose_descent,diagnose_safety,search_gains,fixed_proof,sensitivity}` · `python3 -B software/contest/probes/cycles.py`
 - **Next step / limits:** keep `angle_kp >= 4.5` or lower `ki` (or stage gains after takeoff confirmation, see #223/#259) to clear `slow_wrong_prop`, `knock.rs`, `motor_limits.rs`, and `gust_flights.rs`. Simulation only: thrust, lag, drag, and wash remain unmeasured (#43); real Betaflight check is #93. No GPL code was read or copied.
+
+## 5. Step Delay Correction (issue 316)
+
+Simulation only. The step delay used by `S_real` is now the time to cover half of the way from the value at the step edge to the commanded angle (yaw: half of the commanded rate). The old rotation-rate peak-delta value is kept as `delay_old_ms` and is not used by the score. A controller made slower on purpose (`angle_kp` `3.6` instead of `4.5`) is now `18.8–24.2 %` worse on step delay, where the old measure gave `-6.9` to `-0.8 %` (`tests/step_delay.rs`, both drones, 1 and 2 kHz, base `1_390_000`). Report tables also print weak motor, low battery, knock and late reading angle errors next to the score; the score weights are unchanged.
+
+Rerun of the issue 278 `Present` vs `PresentTuned` comparison on tuning seeds only (`TUNE_BASE = 1_390_000`, 24/group at 1 and 2 kHz, 12/group at 8 kHz, all 8 groups; `examples/compare_tuned_278.rs`). The old score is the same measure with `delay_ms` replaced by `delay_old_ms`. The order does not change (`PresentTuned` stays better than `Present` in all six cells), but its advantage shrinks because it is slower to reach half of the commanded angle.
+
+| Drone | Hz | Controller | `S_real` new (95 % CI vs P) | `S_real` old | gust (°) | delay new / old (ms) | weak (°) | low_bat (°) | knock (°) | late (°) | crashes |
+|---|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| `grand` | 1000 | `Present` | 1.0000 | 1.0000 | 1.563 | 144.48 / 63.39 | 3.28 | 1.83 | 5.69 | 1.86 | 16 |
+| `grand` | 1000 | `PresentTuned` | 0.7884 (`-21.16 % [-25.07, -16.75]`) | 0.7105 | 1.215 | 174.30 / 56.72 | 2.19 | 1.24 | 5.97 | 1.44 | 16 |
+| `grand` | 2000 | `Present` | 1.0000 | 1.0000 | 1.654 | 143.62 / 61.20 | 3.29 | 1.80 | 5.62 | 1.90 | 16 |
+| `grand` | 2000 | `PresentTuned` | 0.7733 (`-22.67 % [-26.42, -18.37]`) | 0.6949 | 1.205 | 173.28 / 54.65 | 2.20 | 1.24 | 5.90 | 1.44 | 16 |
+| `grand` | 8000 | `Present` | 1.0000 | 1.0000 | 2.152 | 145.58 / 56.35 | 3.12 | 1.99 | 5.30 | 2.07 | 8 |
+| `grand` | 8000 | `PresentTuned` | 0.7215 (`-27.85 % [-31.97, -22.54]`) | 0.6612 | 1.411 | 171.95 / 52.97 | 2.08 | 1.41 | 5.60 | 1.49 | 8 |
+| `petit` | 1000 | `Present` | 1.0000 | 1.0000 | 1.806 | 129.01 / 37.99 | 2.35 | 1.84 | 2.98 | 1.50 | 2 |
+| `petit` | 1000 | `PresentTuned` | 0.8606 (`-13.94 % [-18.32, -9.19]`) | 0.7432 | 1.395 | 182.22 / 35.82 | 1.82 | 1.40 | 3.05 | 1.22 | 2 |
+| `petit` | 2000 | `Present` | 1.0000 | 1.0000 | 1.794 | 129.17 / 37.57 | 2.37 | 1.81 | 2.95 | 1.50 | 2 |
+| `petit` | 2000 | `PresentTuned` | 0.8587 (`-14.13 % [-18.33, -9.26]`) | 0.7402 | 1.388 | 181.95 / 35.11 | 1.83 | 1.41 | 3.04 | 1.20 | 2 |
+| `petit` | 8000 | `Present` | 1.0000 | 1.0000 | 1.775 | 129.32 / 37.13 | 2.46 | 1.76 | 3.05 | 1.44 | 1 |
+| `petit` | 8000 | `PresentTuned` | 0.8413 (`-15.87 % [-21.87, -9.08]`) | 0.7252 | 1.329 | 181.59 / 34.90 | 1.89 | 1.38 | 3.03 | 1.19 | 1 |
+
+Reproduce: `cargo test --offline -p contest --test step_delay` and `cargo run --offline --release -p contest --example compare_tuned_278`. This does not decide the gains; `Gains::DEFAULT` stays active.
