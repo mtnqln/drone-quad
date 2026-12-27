@@ -7,7 +7,7 @@
 //!   dangers     — Step 2: all 5 danger tests (ground, landing/bounce, knock, lost prop, jump)
 //!   faults      — Review: lost propeller and slow takeoffs with a fault, both real kernels
 //!   final       — Round one (retired)
-//!   round2 PATH | weak | loss | counts | probe BASE | review BASE COUNT — see SOURCES.md
+//!   round2 PATH | weak | loss | counts | probe BASE | prop318 MODE DRONE HZ BASE START COUNT | review BASE COUNT — see SOURCES.md
 
 mod fleets;
 mod mirror;
@@ -2467,9 +2467,10 @@ fn main() -> io::Result<()> {
         Some("loss") => review::loss(),
         Some("counts") => review::counts(),
         Some("probe") => review::probe(args[2].parse().unwrap()),
+        Some("prop318") => review::prop318::run(&args[2..]),
         Some("review") => review::faults(args[2].parse().unwrap(), args[3].parse().unwrap()),
         _ => {
-            eprintln!("Usage: integral diagnose | compare | sensitivity <rule> | dangers <rule> | final <out.tsv> | round2 <out.tsv> | weak | loss | counts | probe BASE | review BASE COUNT");
+            eprintln!("Usage: integral diagnose | compare | sensitivity <rule> | dangers <rule> | final <out.tsv> | round2 <out.tsv> | weak | loss | counts | probe BASE | prop318 MODE DRONE HZ BASE START COUNT | review BASE COUNT");
             std::process::exit(2);
         }
     }
