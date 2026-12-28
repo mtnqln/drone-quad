@@ -1354,3 +1354,33 @@ checked by seed, case, ramp, drone, kernel and rate.
 Next, test whether evidence of free flight can also distinguish a
 restrained or misoriented board at high thrust. Check the residual
 trim at the transition to failsafe descent before another campaign.
+
+### Steady load, round 3 (issue 323)
+
+Simulation only, baseline 0fc1485. Before any kernel edits, repeat the
+[split](steady323/round3/cause.tsv) on 2100000, indices 0–31 (1,792 flights).
+Same scored samples and vector RMS identity as round 1. Means in degrees
+over both kernels and rates, E = estimate − truth, C = demand − estimate.
+
+| Group | grand E | C | total | petit E | C | total |
+|---|---:|---:|---:|---:|---:|---:|
+| Gust | 1.261 | 1.028 | 1.628 | 1.317 | 0.921 | 1.612 |
+| Descent | 1.379 | 1.603 | 2.026 | 1.109 | 1.248 | 1.701 |
+| Weak motor | 1.720 | 3.312 | 3.965 | 1.158 | 2.615 | 2.956 |
+| Low battery | 1.268 | 1.142 | 1.833 | 1.627 | 1.290 | 2.061 |
+| Late read | 1.400 | 0.924 | 1.746 | 1.332 | 0.889 | 1.578 |
+| Step | 1.145 | 7.910 | 7.883 | 1.285 | 7.791 | 7.769 |
+| Knock | 1.195 | 4.724 | 4.809 | 1.406 | 2.872 | 3.200 |
+
+[Worst flight curves](steady323/round3/worst.tsv) cover all 56 cells in
+250 ms bins. Grand float 1 kHz gust index 13 starts at E 0.33°, C 2.98°
+and ends at E 2.65°, C 2.50°. The controller sees only part of the error.
+
+- Gust and low battery lack yaw evidence on 58.6/42.7% and 54.2/59.2%
+  of updates (grand/petit, calm but unboosted). Missing tilt load on
+  either axis accounts for 15.5/10.1% and 11.2/12.9%, with overlap.
+- In descent inhibition occupies 95.8/96.7%, the ordinary cap 45.5/24.0%
+  and mixer limiting 4.5/8.7%. The entry gate is the first constraint.
+- Weak motor reaches the boosted cap 80.0/65.0% of the time. No boosted
+  slew hits in any of these four groups. Finite gain lag remains possible.
+  Step and knock are dominated by transient control error.
