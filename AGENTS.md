@@ -39,6 +39,9 @@ You are a strong model (codex, Claude, Gemini)? Do not spend your tokens on easy
 3. Mistral may read project files (training turned off by the user on 26 December), but no secrets and no safety code.
 4. In your final report, say what you gave to the helpers, or why nothing.
 
+### codex agents
+Plan in detail with an astra model, then write and iterate the code with a sol model, see [`ORCHESTRATOR.md`](ORCHESTRATOR.md#codex-plan-with-astra-code-with-sol).
+
 ### Language
 Code, comments, messages, documents, issues and pull requests are in English. Only the main `README.md` is in French. Older French text is translated in [issue 30](https://github.com/mtnqln/drone-quad/issues/30).
 
