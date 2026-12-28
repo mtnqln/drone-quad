@@ -1740,3 +1740,36 @@ controller produces identical scored behavior on the paired plants.
 The 0.034 cap already limits the steady weak-motor case, and the
 inhibition that protects grounded starts dominates descent. Both
 controllers and the contest copy stay byte-identical to main.
+
+**Crossfire.** The six [linked replays](steady323/round4/cycles.tsv)
+counted 89,996 ticks per version. All 289,998 host motor sends across
+the 23 board cases matched. The Delayed replay peaked at
+24,938 cycles on main and 25,312 on K at 4,111,000 µs, so K is 112
+cycles over the 25,200 limit. This is a PC upper estimate for the replay
+schedule. The K shortcuts passed `shortcuts_match_original_q24_math`
+against the original arithmetic, including every input of the short
+trigonometric path and its immediate neighbours.
+
+To reproduce the count, run
+`bash software/research/steady323/round4/replay.sh old` and repeat for
+`K`. Use the printed work directory's `flight.log` and linked
+`target/thumbv7m-none-eabi/release/board-f103` with the
+[existing counter](../boards/ares-crossfire/SPEED.md#repeat-the-count).
+In the disposable counter copy, change the bus state to byte 5 of
+`board_f103::hw::bus::STATE`. The current Rust 1.98.1 disassembly
+uses these arguments and report cursor addresses.
+
+| Image | BL | Main frame | Offset | Register | Report cursor |
+|---|---:|---:|---:|---:|---:|
+| Main | 8003f62 | 10f0 | 288 | 8 | 20004d30 |
+| K | 8003ffa | 1130 | 288 | 8 | 20004d20 |
+
+The focused suite additionally exercised the fixed synchronous and split
+radio-loss routes with stored effort in both descent modes, a healthy
+1 kHz accelerometer feeding 2 kHz control, and biased readings on both
+sides of the 0.22 throttle boundary. K passed all 41 focused tests.
+The original I fixture remains in the archived patch. The study's
+additional tests run only in disposable copies. Sensor restraint,
+contact, actuator response and cycle estimates remain simulation or
+replay evidence. The body and IMU can give ambiguous signals while
+restrained, so the tested waveforms give no general free-flight proof.

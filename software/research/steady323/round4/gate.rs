@@ -114,8 +114,43 @@ fn flying<C: Gate>(dt: u32) -> (C, f32) {
     let mut controller = C::loaded();
     let mut last = 0.;
     series(&mut controller, dt, 450_000, lift, |_, e| last = e);
-    assert!(last > 0.009, "positive lateral control had {last:.6} effort");
+    assert!(
+        last > 0.009,
+        "positive lateral control had {last:.6} effort"
+    );
     (controller, last)
+}
+
+#[test]
+fn distinct_1khz_samples_can_qualify_at_2khz() {
+    let mut controller = UnderTest::loaded();
+    let mut last = 0.;
+    series(
+        &mut controller,
+        500,
+        450_000,
+        |at| Reading {
+            fresh: at % 1000 == 0,
+            ..lift(at / 1000 * 1000)
+        },
+        |_, effort| last = effort,
+    );
+    assert!(
+        last > 0.009,
+        "ordinary 1 kHz stream cannot qualify: {last:.6}"
+    );
+}
+
+#[test]
+fn biased_support_next_to_the_throttle_boundary() {
+    for throttle in [0.2195, 0.22, 0.2205] {
+        restrained::<UnderTest>(|_| Reading {
+            throttle,
+            z: 11.,
+            rate: -0.08,
+            ..LEVEL
+        });
+    }
 }
 
 #[test]
@@ -133,7 +168,10 @@ fn inhibition_wins_on_the_triggering_tick_and_after_throttle_rises() {
         assert!(!controller.inhibited());
         controller.reach_lateral_load();
         ordinary(60_000, controller.tick(unloading, dt));
-        assert!(!controller.has_extra(), "authority active on inhibition tick");
+        assert!(
+            !controller.has_extra(),
+            "authority active on inhibition tick"
+        );
         assert!(controller.inhibited());
         series(&mut controller, dt, 450_000, lift, ordinary);
     }
@@ -163,7 +201,13 @@ fn touchdown_with_throttle_held_releases_authority() {
                 }
             },
         );
-        series(&mut controller, dt, 350_000, |_| Reading { z: 11., ..LEVEL }, ordinary);
+        series(
+            &mut controller,
+            dt,
+            350_000,
+            |_| Reading { z: 11., ..LEVEL },
+            ordinary,
+        );
     }
 }
 
@@ -175,7 +219,10 @@ fn radio_loss_releases_trim_even_with_continued_motion() {
             &mut controller,
             dt,
             450_000,
-            |at| Reading { pilot: false, ..lift(at) },
+            |at| Reading {
+                pilot: false,
+                ..lift(at)
+            },
             |at, effort| {
                 assert!((effort - last).abs() <= 0.001002, "descent slew at {at}");
                 last = effort;
@@ -195,7 +242,10 @@ fn reset_and_idle_discard_previous_evidence() {
         Gate::reset(&mut controller);
         series(&mut controller, dt, 400_000, |_| LEVEL, ordinary);
         let (mut controller, _) = flying::<UnderTest>(dt);
-        let idle = Reading { throttle: 0.079, ..LEVEL };
+        let idle = Reading {
+            throttle: 0.079,
+            ..LEVEL
+        };
         series(&mut controller, dt, 40_000, |_| idle, |_, _| {});
         series(&mut controller, dt, 400_000, |_| LEVEL, ordinary);
     }

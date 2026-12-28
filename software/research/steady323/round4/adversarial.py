@@ -39,6 +39,11 @@ def work_copy(version):
             if src.is_dir():
                 shutil.copytree(src, dest / ps / folder, dirs_exist_ok=True)
         shutil.copy(SOFTWARE / ps / 'Cargo.toml', dest / ps)
+    reference = dest / 'simu/reference'
+    if not reference.exists():
+        # The unchanged Python generator resolves its own path to the live
+        # published profiles. Rust still compares the output to the copied crate.
+        reference.symlink_to(SOFTWARE / 'simu/reference', target_is_directory=True)
     (dest / 'Cargo.toml').write_text(
         '[workspace]\nresolver = "2"\nmembers = [' +
         ', '.join(f'"{p}"' for p in CRATES) + ']\n')
