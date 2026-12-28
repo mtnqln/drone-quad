@@ -1704,3 +1704,39 @@ rule, both stop clocks, the healthy/knock/hard landing zero-stop rule,
 the activity, wobble, jump and margins, the existing tests and the
 25,200-cycle budget. Keep the two kernels and contest at main on any
 failure. The hardware remains unverified.
+
+#### Round 4 result for issue 323
+
+**Refused.** All three archived output files are byte-identical between
+main and K. The final run completed once with exit 0. The independent
+archive check passed and the unchanged [pairwise judge](steady323/round4/verdict.txt)
+returned 1. K missed the 10% goal on both drones and the 30% weak-motor
+requirement in all eight cells.
+
+| Measure | Grand main | Grand K | Petit main | Petit K |
+|---|---:|---:|---:|---:|
+| Gust (°) | 1.710 | 1.710 | 1.679 | 1.679 |
+| Real descent (°) | 2.056 | 2.056 | 1.940 | 1.940 |
+| **Two-group mean (°)** | **1.883** | **1.883** | **1.809** | **1.809** |
+| Low battery (°) | 1.679 | 1.679 | 1.731 | 1.731 |
+| Weak motor (°) | 3.430 | 3.430 | 2.825 | 2.825 |
+| Stick halfway (ms) | 143.949 | 143.949 | 129.522 | 129.522 |
+| Stick overshoot (%) | 1.327 | 1.327 | 1.269 | 1.269 |
+
+Every group met the 2% regression bound. Stick mean and worst
+individual halfway, absolute and relative overshoot, activity, wobble
+and all margins matched. Maximum integral jump was 0.003688 on each
+build. All 51,200 dedicated fault records matched including the
+21,981 cuts, which also matched on the absolute clock. Per 6,400
+trials there were 2,206 wrong propeller, 3,398 missing propeller,
+4,445 reversed motor, 2,392 snag and 6,359 rotated-board cuts. Pinned
+flat cut zero times on both. Propeller loss cut 866/1,600 at random
+times, 1,600/1,600 at 1 s and 715/1,600 at 2 s. Zero new or existing
+stops on the 6,400 healthy, 1,600 knock, 1,600 weak-knock and 1,600
+hard-landing cases in the holdout.
+
+The positive scripted probes permit some extra authority, yet this
+controller produces identical scored behavior on the paired plants.
+The 0.034 cap already limits the steady weak-motor case, and the
+inhibition that protects grounded starts dominates descent. Both
+controllers and the contest copy stay byte-identical to main.
