@@ -1252,3 +1252,105 @@ for the 32 fault, healthy and landing cases. Retire all four sets.
   replays ≤25,200 cycles, and project checks green. Any failure leaves
   both kernels and contest unchanged. Archive results for audit without
   flying again.
+
+#### Round 2 result — refused
+
+**Keep both kernels and contest unchanged.** F improved both target groups
+in every cell, but delayed 16 safety stops, failed two existing tests
+and exceeded the processor budget. Simulation only. The table averages
+each drone's four kernel × rate means. Angles are in degrees.
+
+| Measure | grand old | grand F | petit old | petit F |
+|---|---:|---:|---:|---:|
+| Gust | 1.655 | 1.373 | 1.712 | 1.452 |
+| Real descent | 2.026 | 1.566 | 1.931 | 1.589 |
+| **Two-group mean** | **1.840** | **1.469** | **1.821** | **1.521** |
+| Weak motor | 3.621 | 3.424 | 3.025 | 2.777 |
+| Low battery | 1.694 | 1.336 | 1.769 | 1.383 |
+| Step halfway (ms) | 145.283 | 141.952 | 129.707 | 128.354 |
+| Overshoot (%) | 1.194 | 0.876 | 1.205 | 0.814 |
+
+- **Tracking and stick pass.** The two-group mean fell 20.16% on grand
+  (16.46–23.72% across cells) and 16.51% on petit (12.83–20.23%).
+  Largest group increase +0.0381% or less, petit float 2 kHz saturation
+  with lost readings. All eight halfway means improved by at least 0.69%,
+  all overshoots by at least 0.17 percentage points. The largest increase
+  for one flight's halfway time was 6 ms. Wobble increased at most 3.96%,
+  motor activity 0.10%. Both margin fixtures passed on both drones at
+  both rates. Peak integral jump fell from 0.003613 to 0.003587.
+- **Weak motor improved** 5.43% and 8.21%. The unchanged #313 judge
+  refused all eight cells on its historical 30% weak-motor criterion
+  alone. The stricter #323 timing check independently rejects F.
+- **False stops pass.** Both versions had zero stops in 6,400 dedicated
+  healthy flights and 1,600 each of ordinary knocks, weak-motor knocks
+  and hard landings. No new crash, fall or stop by seed. The two ordinary
+  knock crashes and eight weak-knock crashes persisted without a stop.
+  The same seven damaged-propeller attacks stopped.
+- **Fault timing fails.** Both versions stopped in exactly the same 21,588
+  of 51,200 dedicated trials. Only the grand 180° board rotation on a
+  1.5 s ramp changed times. Of 6,372 stops in 6,400 rotation cases, 36
+  were earlier and 16 later by 2–10 ms (four per kernel and rate).
+  The longest delay was grand float 1 kHz seed 2053160, absolute
+  1,031 → 1,041 ms and relative 911 → 921 ms. Averages hide these delays.
+- **The other fault times match**, including misses. Per 6,400 trials,
+  wrong propeller stopped 2,165 times, missing propeller 3,280, reversed
+  motor 4,245, snagged arm 2,367 and pinned flat zero. Propeller loss
+  stopped 865/1,600 at random times, 1,600/1,600 at 1 s and 694/1,600 at
+  2 s. Preserving these counts leaves substantial detection gaps.
+
+![Worst baseline gust and descent flights by drone](steady323/round2/worst.svg)
+
+**Why the tests matter.** F checks for reduced support only when ordinary
+calm eligibility is absent. At 0.45 throttle even a stationary controller
+can enter the new route with no yaw. In the first loop of
+[the ground test](../vol/tests/integral.rs) the absolute roll integral
+effort exceeded 0.00801 at 197 ms and peaked at 0.034 instead of 0.008.
+In [the limited battery and radio loss test](../vol/tests/night_review.rs),
+the minimum motor command fell from 0.18938 to 0.13738. It first reached
+or crossed the 0.15 floor 42.5 ms after loss and violated it on 16 of
+400 updates. These values come from separate diagnostics using the same
+synthetic inputs. Low-throttle evidence alone cannot prevent trim stored
+at high throttle from affecting recovery.
+
+On the isolated F copy, `cargo test --offline --no-fail-fast -p controle
+-p fixed -p contest -p simu` failed those two tests. The parameter check
+also needed the two profile files in the copy and passed once present.
+All 56 safety_faults, flight_faults and mutants tests passed. Both ignored
+simu tests passed when explicitly run. D and E were screened with their
+unit tests, tuning and cycle replays, without the full regression suite.
+
+**Crossfire fails.** Using the [linked motor replay](../boards/ares-crossfire/SPEED.md)
+with Rust 1.98.1, 89,996 ticks per version, the upper peaks were
+22,303 → 22,760 for Calm, Silence and LateTicks(1), 22,319 → 22,773 for
+Gust, 24,061 → 24,494 for LateTicks(3) and 24,938 → 25,888 for Delayed
+at 4,111,000 µs, 688 cycles over budget. Use bus STATE + 5, cursor
+0x20004d30 and arguments `8003f62 10f0 288 8` (F uses `8003fea`).
+These are model estimates on six traces. No hardware timings, real
+drag, bias, motor thrust or flight behavior were verified.
+
+#### Auditing the interrupted round 2 final
+
+The rule and candidate were fixed at 51f6364. From software, run
+`nice python3 -B research/steady323/round2/run.py audit` to reproduce
+[the verdict](steady323/round2/verdict.txt) (expected exit 1), and
+`python3 -B research/steady323/round2/test_round2.py` to check the
+archive. The files follow the round 1 record format with prefixes
+`old` and `F`. All 147,200 flight records and 16 margin rows are present.
+The final seeds are retired.
+
+The baseline was complete before the first interruption. For F, retain
+complete pairs and start the tracking loop at the next index, with no
+change to the controller, seeds or scoring. In cell order grand 1/2 kHz
+then petit 1/2 kHz, the first unfinished gust indices were 114, 71, 75,
+71 and step indices 111, 69, 111, 45. The replacement for the partial
+gust line in cell 2 matched all 59 saved bytes. The second interruption
+left cases 0–23 complete. Resume the reversed-motor 3 s and 5 s ramps
+at indices 27/24/18/18 and 19/12/12/16 respectively, adding the index
+to the base and subtracting it from 200 for those direct-seed batches.
+Run cases 26–45 with the original executable. Keep the larger jump peak
+across each split. No completed pair was repeated. Both clocks were
+checked by seed, case, ramp, drone, kernel and rate.
+
+Next, test whether evidence of free flight can also distinguish a
+restrained or misoriented board at high thrust. Check the residual
+trim at the transition to failsafe descent before another campaign.
