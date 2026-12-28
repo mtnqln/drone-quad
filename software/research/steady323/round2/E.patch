@@ -1,0 +1,116 @@
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -210,10 +210,21 @@
+                     && gyro[2].abs() >= 0.08
+                     && z.abs() >= 0.025
+                     && x.abs().min(y.abs()) >= 0.025));
++        // A sustained load can be lateral with no yaw. Keep the extra
++        // authority close to the requested attitude and at low rates.
++        let lateral = throttle >= 0.09
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && target[2] == 0.
++            && x.abs().max(y.abs()) >= 0.04
++            && (target[0] - tilt[0]).abs() <= 0.08
++            && (target[1] - tilt[1]).abs() <= 0.08
++            && gyro.iter().all(|v| v.abs() < 0.30);
++        self.trim |= lateral;
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            (0.2 + (throttle - if lateral { 0.08 } else { 0.22 }) * 25. * 0.375).min(0.85)
+         } else {
+             0.2
+         };
+@@ -274,3 +285,20 @@
+         Some(result)
+     }
+ }
++
++#[test]
++fn steady_axis() {
++    for dt in [0.001, 0.0005] {
++        for t in [0.10, 0.45] {
++            let mut c = Cascade::default();
++            for _ in 0..2000 {
++                c.step([0.; 3], [0.025, 0.], [0.; 3], t, dt).unwrap();
++            }
++            assert!(c.integral[0] < -0.3);
++            c.step([0.; 3], [0.025, 0.], [4., 0., 0.], t, dt).unwrap();
++            assert!(!c.trim);
++            c.reset();
++            assert_eq!(c.integral, [0.; 3]);
++        }
++    }
++}
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -120,6 +120,13 @@
+                     && gyro[2].abs() >= 80_000
+                     && x.abs().min(y.abs()) >= 25_000))
+             && gyro.iter().all(|v| v.abs() < 1_500_000);
++        // 0.08 rad at the angle gain of 4.5 gives 0.36 rad/s.
++        let lateral = throttle >= 90_000
++            && rates[2] == 0
++            && x.abs().max(y.abs()) >= 40_000
++            && rates[0].abs().max(rates[1].abs()) <= 360_000
++            && gyro.iter().all(|v| v.abs() < 300_000);
++        self.trim |= lateral;
+         let error = core::array::from_fn(|i| rates[i] - gyro[i]);
+         let mut next = [0; 3];
+         if throttle >= 80_000 {
+@@ -127,7 +134,8 @@
+             next[2] = (z + next[2]).clamp(-200_000, 200_000);
+             if self.trim || x.abs().max(y.abs()) > 200_000 {
+                 let cap = if self.trim {
+-                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
++                    (200_000 + (throttle - if lateral { 80_000 } else { 220_000 }) * 25 * 3 / 8)
++                        .min(850_000)
+                 } else {
+                     200_000
+                 };
+@@ -332,3 +340,18 @@
+         }
+     }
+ }
++
++#[test]
++fn steady_axis() {
++    for dt in [1000, 500] {
++        for t in [100_000, 450_000] {
++            let mut c = Controller::default();
++            for _ in 0..2000 {
++                c.step([-112_500, 0, 0], [0; 3], t, dt);
++            }
++            assert!(c.integral[0] < -300_000);
++            c.step([-112_500, 0, 0], [4_000_000, 0, 0], t, dt);
++            assert!(!c.trim);
++        }
++    }
++}
+--- a/software/contest/src/present.rs
++++ b/software/contest/src/present.rs
+@@ -105,10 +105,21 @@
+                     && gyro[2].abs() >= 0.08
+                     && z.abs() >= 0.025
+                     && x.abs().min(y.abs()) >= 0.025));
++        // A sustained load can be lateral with no yaw. Keep the extra
++        // authority close to the requested attitude and at low rates.
++        let lateral = throttle >= 0.09
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && target[2] == 0.
++            && x.abs().max(y.abs()) >= 0.04
++            && (target[0] - inp.angles[0]).abs() <= 0.08
++            && (target[1] - inp.angles[1]).abs() <= 0.08
++            && gyro.iter().all(|v| v.abs() < 0.30);
++        self.trim |= lateral;
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            (0.2 + (throttle - if lateral { 0.08 } else { 0.22 }) * 25. * 0.375).min(0.85)
+         } else {
+             0.2
+         };

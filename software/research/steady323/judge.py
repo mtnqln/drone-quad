@@ -11,11 +11,12 @@ from tempfile import TemporaryDirectory
 
 from study import HERE, OUT
 
-LOAD = ('gust', 'descent_real', 'weak_motor')
+PRIMARY = ('gust', 'descent_real')
+LOAD = (*PRIMARY, 'weak_motor')
 
 
 def passes(old, new, kind):
-    limit = dict(angle=old*1.02, half=old*1.01, over=old+1, load=old*0.85)
+    limit = dict(angle=old*1.02, half=old*1.01, over=old+1, load=old*0.85, primary=old*0.90)
     return new <= limit[kind]
 
 
@@ -75,7 +76,8 @@ def timing(path):
     return max(peaks.values()), stops
 
 
-def judge(a, b, n, base):
+def judge(a, b, n, base, *, round2=False):
+    groups = PRIMARY if round2 else LOAD
     result = subprocess.run([sys.executable, '-B', HERE.parent/'integral_judge.py',
                              a/'flights', b/'flights', a/'faults', b/'faults'], check=False)
     if result.returncode not in (0, 1):
@@ -89,7 +91,7 @@ def judge(a, b, n, base):
         print(*key, *(f'{x:.6f}' for x in (*angle,*half,*over)), *stops)
         if not passes(*angle,'angle'):
             failures.append((*key,'angle'))
-        if group in LOAD:
+        if group in groups:
             loads[key[0]].append(angle)
         if group == 'step':
             for field, metric in [('half',half),('over',over)]:
@@ -99,13 +101,13 @@ def judge(a, b, n, base):
             failures.append((*key,'stop'))
     assert len(loads) == 2
     for drone, values in loads.items():
-        assert len(values) == 12
+        assert len(values) == len(groups)*4
         old, new = map(mean, zip(*values))
         print('load', drone, old, new, 100*(new/old-1))
-        if not passes(old,new,'load'):
+        if not passes(old,new,'primary' if round2 else 'load'):
             failures.append((drone,'load'))
 
-    if base != 1900000:
+    if base not in (1900000, 2000000):
         totals = defaultdict(list)
         count = 32*8*n
         ab = pairs(faults(a/'faults'), faults(b/'faults'), count)

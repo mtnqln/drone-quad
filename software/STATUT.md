@@ -1,6 +1,8 @@
 # Software status
 
-**Steady load (issue 323)** — [Simulation study and refused patches](research/SOURCES.md#steady-load-issue-323). Extra trim reduced mean gust, descent and weak-motor error 18.86% on grand and 9.66% on petit. Petit missed the 15% target. A weak-motor knock and three stress cases gained stops. All dedicated fault times matched, including many missed stops. Both kernels and contest stay unchanged. Next, investigate the knock and distinguish a descent from a trapped corner before changing trim.
+**Steady load, round 2 (issue 323)** — [Simulation only](research/SOURCES.md#round-2-result--refused). Allowing trim on one loaded axis with a check for reduced support at low thrust lowered mean gust and descent error 20.16% on grand and 16.51% on petit. Refused. Sixteen rotated-board stops came 2–10 ms later, two existing tests failed and the Crossfire replay reached 25,888 cycles. Both kernels and contest stay unchanged. Next, distinguish free flight from ground restraint at high throttle and check stored trim after radio loss.
+
+**Steady load, round 1 (issue 323)** — [Simulation study and refused patches](research/SOURCES.md#steady-load-issue-323). Extra trim reduced mean gust, descent and weak-motor error 18.86% on grand and 9.66% on petit. Petit missed the 15% target. A weak-motor knock and three stress cases gained stops. All dedicated fault times matched, including many missed stops. Both kernels and contest stay unchanged. Next, investigate the knock and distinguish a descent from a trapped corner before changing trim.
 
 **Deliberate faults (issue 304)** — 160 small faults, one at a time, in copies of the two kernels. The tests caught 104. With 55 new tests, 158 are caught and 2 are proved without effect. [Method and limits](research/MUTANTS.md).
 

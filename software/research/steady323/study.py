@@ -27,8 +27,12 @@ def edit(path, old, new):
     path.write_text(data.replace(old, new))
 
 
+ROUND2 = HERE / 'round2'
+CANDIDATES = ('D', 'E', 'F')
+
+
 def build(name):
-    if name not in ('cause','old','A','B','C','slow','huge'):
+    if name not in ('cause','old','A','B','C','slow','huge') + CANDIDATES:
         raise ValueError(name)
     work = OUT / name
     work.mkdir(parents=True, exist_ok=True)
@@ -97,7 +101,7 @@ std::thread_local! {
                         data[data.index('    // 5. Fixed stability margins'):])
         edit(main, 'out_path: &str, bases:', 'out_path: &str, _bases:')
         variant(work, name)
-        if name in ('old', 'C'):
+        if name in ('old', 'C') + CANDIDATES:
             trace = runpy.run_path(str(HERE.parent/'integral_trace.py'))['TRACE']
             for part, file, site, values in [
                 ('vol', 'cascade', 'let (result, saturated) = mix_limited(throttle, effort)?;',
@@ -112,12 +116,12 @@ std::thread_local! {
     return work / 'target/release/steady'
 
 
-def cause():
+def cause(base=1900000, dest=HERE):
     exe = build('cause')
     def task(i):
         path = OUT / f'cause-{i}'
         with path.open('w') as f:
-            subprocess.run([exe, 'study', str(i), '1900000', '32'], stdout=f, check=True)
+            subprocess.run([exe, 'study', str(i), str(base), '32'], stdout=f, check=True)
         return path.read_text().splitlines()
 
     groups = defaultdict(list)
@@ -135,7 +139,7 @@ def cause():
                 *(100*v/k for v in cols[6:-1]), cols[-1]/k)
     def write(f, key, values):
         print(*key.split(), *(f'{x:.6f}' for x in values), sep='\t', file=f)
-    with (HERE/'cause.tsv').open('w') as f, (HERE/'worst.tsv').open('w') as w:
+    with (dest/'cause.tsv').open('w') as f, (dest/'worst.tsv').open('w') as w:
         print(*('drone hz kernel group '+fields).split(), sep='\t', file=f)
         print(*('drone hz kernel group idx start_ms '+fields).split(), sep='\t', file=w)
         for key, rows in groups.items():
@@ -159,13 +163,16 @@ def variant(work, name):
     elif name != 'old':
         (work/'contest/src').mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT/'contest/src/present.rs',work/'contest/src')
-        subprocess.run(['patch', '--batch', '-p2', '-i', HERE/(name+'.patch')], cwd=work, check=True)
+        folder = ROUND2 if name in CANDIDATES else HERE
+        shutil.copy(ROOT/'contest/src/shell.rs', work/'contest/src')
+        subprocess.run(['patch', '--batch', '--fuzz=0', '-p2', '-i', folder/(name+'.patch')],
+                       cwd=work, check=True)
 
 
 def flights(name, base, n, groups):
     exe = build(name)
     dest = OUT / f'{name}-{base}'
-    dest.mkdir(exist_ok=base != 1950000)
+    dest.mkdir(exist_ok=base not in (1950000, 2050000))
     def task(pair):
         cell, group = pair
         path = dest / f'{cell}-{group}'

@@ -1137,3 +1137,220 @@ Next, trace the weak-knock stop at index 53 on tuning analogues and study
 how to distinguish prolonged low thrust in a descent from a trapped corner.
 Retire these final seeds. Real drag, gyro and accelerometer offsets, thrust
 loss and processor times remain unmeasured.
+
+### Steady load, round 2 (issue 323)
+
+Simulation only, baseline da0658e. Before changing the controller or observer,
+repeat the [split](steady323/round2/cause.tsv) with base 2000000, indices
+0–31, seven groups × two drones × two rates × two kernels (1,792 flights).
+Same RMS, dot-product check, controller taps and score window as round 1.
+Here E is estimate minus truth and C is command minus estimate. The table
+averages per-flight vector RMS in degrees over the four cells per drone.
+
+| Group | grand E | C | total | petit E | C | total |
+|---|---:|---:|---:|---:|---:|---:|
+| Gust | 1.213 | 0.858 | 1.580 | 1.407 | 0.907 | 1.792 |
+| Real descent | 1.224 | 1.398 | 1.761 | 1.469 | 1.550 | 2.116 |
+| Weak motor | 1.330 | 2.510 | 2.958 | 1.249 | 3.001 | 3.239 |
+| Low battery | 1.499 | 1.152 | 2.018 | 1.171 | 1.131 | 1.568 |
+| Late read | 1.200 | 0.875 | 1.589 | 1.294 | 1.005 | 1.679 |
+| Step | 1.232 | 7.929 | 7.936 | 1.264 | 7.757 | 7.769 |
+| Knock | 1.237 | 5.058 | 5.217 | 1.322 | 2.642 | 2.971 |
+
+[Worst flights](steady323/round2/worst.tsv) give 250 ms curves in each
+of 56 cells. In grand float 1 kHz gust #20, E grows 0.21 → 3.96° while
+C falls 2.16 → 1.46°. Yaw evidence is missing throughout. In petit fixed
+2 kHz descent #8 the low-throttle latch stays set, C peaks at 3.41° in
+the 1.75 s bin, then falls to 2.27° as E grows to 2.82°.
+
+- Gusts have a larger estimation component. The #313 yaw requirement
+  is missing on 57.8/52.3% of all scored updates (grand/petit, counting
+  calm unboosted updates missing yaw), versus 16.4/16.2% missing at
+  least one tilt load. Normal cap occupancy is 22.1/25.1%. At low
+  battery the yaw evidence is missing on 59.8/48.9%, cap 31.9/30.4%.
+- In descent the latch inhibits boost 99.3/93.0%, normal cap occupancy
+  is 42.9/30.6%, mixer limiting 4.0/14.0%. The cap alone misses much
+  of the error. A ground restraint can also load the integral at low
+  throttle, so a change must survive the slow fault ramps.
+- On a weak motor the boosted cap binds 65.8/66.9%. No boosted slew
+  limit was hit in gust, descent or weak motor. This does not exclude
+  lag from finite gain. Step and knock have large transient control
+  errors and serve as checks on response and recovery.
+
+#### Round 2 candidates and final rule recorded before flight
+
+Use [run.py](steady323/round2/run.py) from software under nice with the
+project Rust environment. The `cause`, `tune` and `check` modes use isolated
+copies. The [directory](steady323/round2) includes patches against da0658e
+(apply with git apply at repository root in a disposable copy), unit tests,
+contest mirrors and compressed judge reports. All thresholds are simulation
+hypotheses. No safety branch, test or sensor input was changed.
+
+| Candidate | Physical assumption | grand change | petit change | peak cycles |
+|---|---|---:|---:|---:|
+| Baseline | #313 | — | — | 24,938 |
+| [D](steady323/round2/D.patch) | Trust initial attitude and gyro calibration more during short gusts | −1.85% | −5.04% | 24,949 |
+| [E](steady323/round2/E.patch) | One persistent tilt load can exist without yaw | −21.74% | −18.89% | 25,205 |
+| [F](steady323/round2/F.patch) | Require evidence of reduced support for that extra trim at low thrust | −21.74% | −18.76% | 25,888 |
+
+The change is in the mean of gust and real descent in the 32-index tuning
+set. Attack and weak-knock bases are 2001000 and 2002000. D changes only
+the initial tilt and bias standard deviations from 0.04 rad and 0.015 rad/s
+to 0.01 and 0.006. The fixed covariance entries use the squares of the
+scaled deviations (×32 tilt, ×128 bias). Even though D reduced response
+to a synthetic crosswind, a gyro bias can still integrate throughout a
+short flight. The flights start level with only 20 ms of low throttle.
+
+E adds a route into the existing trim state. Require at least 0.04 rad
+accumulated on either tilt axis, both tilt errors ≤0.08 rad, measured
+rates below 0.30 rad/s, zero yaw command and throttle ≥0.09. At default
+integral gains use the same headroom ramp starting at 0.08 for this route,
+same 0.034 ceiling, slew, reset and mixer limits. The ordinary #313 route
+still operates, including its trim memory. In particular at high throttle
+the trim state can remain active after leaving the new entry condition.
+
+F adds a condition to E. Require normal calm eligibility (including
+throttle ≥0.22 and no inhibition) or evidence of unloading. Accumulate
+time at 0.08 ≤ throttle < 0.22 with body z specific force in [1, 6.5)
+m/s², otherwise subtract twice the elapsed time. Count at most 5 ms
+per update. Latch at 60 ms until a rate reaches 1.5 rad/s, throttle
+falls below 0.08 or reset. This also applies in the split integer loop,
+using its current plan and sensor sample. Held samples contribute time.
+A latch can survive braking and renewed ground contact. Neither path
+proves free flight.
+
+On a separate 12-index check (base 2010000 plus offsets
+0, 1000, 2000, 3000), E missed or delayed 185 absolute stops.
+F reduced this to two, both rotated boards on the grand 1.5 s ramp.
+The second sample gave F −21.60% and −9.42%. The unchanged ground integral
+and battery/failsafe tests already reject F. Choose F for the single final
+comparison to quantify this tradeoff. It cannot ship even if the new
+flights pass. No further tuning. Negative controls on the 32 tuning
+indices were refused by both judges. Reducing angle gain to 3.6 made
+halfway time 20.3–23.3% longer. Tenfold roll/pitch integral effort caused
+excess overshoot in fixed and stops after weak-motor knocks in both kernels.
+
+**Locked comparison.** Run `nice python3 -B research/steady323/round2/run.py final`
+once. Baseline da0658e against F. Same 46 cases, matching seed mixer, ramps,
+touchdown assertion, stop times and 8 margin fixtures as round 1. Exactly
+200 indices (0–199) per case × drone × kernel × 1000/2000 Hz, 73,600
+flights per version. Base 2050000 for the seven groups, 2051000 for
+the six attacks, 2052000 for weak knocks, direct seeds 2053000–2053199
+for the 32 fault, healthy and landing cases. Retire all four sets.
+
+- Run integral_judge.py unchanged with corrected halfway times, margins,
+  crashes, falls, stops, activity, single-step and wobble checks. Report
+  its historical 30% weak-motor requirement separately. Weak motor is
+  secondary for #323 and cannot count toward the primary improvement.
+- Require ≥10% lower mean of the eight gust/descent group × kernel × rate
+  means on **each** drone. No group in any cell may rise >2% in mean angle
+  error. Step mean halfway time ≤+1%, overshoot ≤+1 percentage point.
+- Preserve every baseline fault stop per seed in both absolute and
+  trigger-relative time. No healthy, ordinary or weak knock, or hard
+  landing stops. Keep all round 1 latch and jump checks.
+- Require all unchanged tests, both controls rejected, six linked motor
+  replays ≤25,200 cycles, and project checks green. Any failure leaves
+  both kernels and contest unchanged. Archive results for audit without
+  flying again.
+
+#### Round 2 result — refused
+
+**Keep both kernels and contest unchanged.** F improved both target groups
+in every cell, but delayed 16 safety stops, failed two existing tests
+and exceeded the processor budget. Simulation only. The table averages
+each drone's four kernel × rate means. Angles are in degrees.
+
+| Measure | grand old | grand F | petit old | petit F |
+|---|---:|---:|---:|---:|
+| Gust | 1.655 | 1.373 | 1.712 | 1.452 |
+| Real descent | 2.026 | 1.566 | 1.931 | 1.589 |
+| **Two-group mean** | **1.840** | **1.469** | **1.821** | **1.521** |
+| Weak motor | 3.621 | 3.424 | 3.025 | 2.777 |
+| Low battery | 1.694 | 1.336 | 1.769 | 1.383 |
+| Step halfway (ms) | 145.283 | 141.952 | 129.707 | 128.354 |
+| Overshoot (%) | 1.194 | 0.876 | 1.205 | 0.814 |
+
+- **Tracking and stick pass.** The two-group mean fell 20.16% on grand
+  (16.46–23.72% across cells) and 16.51% on petit (12.83–20.23%).
+  Largest group increase +0.0381% or less, petit float 2 kHz saturation
+  with lost readings. All eight halfway means improved by at least 0.69%,
+  all overshoots by at least 0.17 percentage points. The largest increase
+  for one flight's halfway time was 6 ms. Wobble increased at most 3.96%,
+  motor activity 0.10%. Both margin fixtures passed on both drones at
+  both rates. Peak integral jump fell from 0.003613 to 0.003587.
+- **Weak motor improved** 5.43% and 8.21%. The unchanged #313 judge
+  refused all eight cells on its historical 30% weak-motor criterion
+  alone. The stricter #323 timing check independently rejects F.
+- **False stops pass.** Both versions had zero stops in 6,400 dedicated
+  healthy flights and 1,600 each of ordinary knocks, weak-motor knocks
+  and hard landings. No new crash, fall or stop by seed. The two ordinary
+  knock crashes and eight weak-knock crashes persisted without a stop.
+  The same seven damaged-propeller attacks stopped.
+- **Fault timing fails.** Both versions stopped in exactly the same 21,588
+  of 51,200 dedicated trials. Only the grand 180° board rotation on a
+  1.5 s ramp changed times. Of 6,372 stops in 6,400 rotation cases, 36
+  were earlier and 16 later by 2–10 ms (four per kernel and rate).
+  The longest delay was grand float 1 kHz seed 2053160, absolute
+  1,031 → 1,041 ms and relative 911 → 921 ms. Averages hide these delays.
+- **The other fault times match**, including misses. Per 6,400 trials,
+  wrong propeller stopped 2,165 times, missing propeller 3,280, reversed
+  motor 4,245, snagged arm 2,367 and pinned flat zero. Propeller loss
+  stopped 865/1,600 at random times, 1,600/1,600 at 1 s and 694/1,600 at
+  2 s. Preserving these counts leaves substantial detection gaps.
+
+![Worst baseline gust and descent flights by drone](steady323/round2/worst.svg)
+
+**Why the tests matter.** F checks for reduced support only when ordinary
+calm eligibility is absent. At 0.45 throttle even a stationary controller
+can enter the new route with no yaw. In the first loop of
+[the ground test](../vol/tests/integral.rs) the absolute roll integral
+effort exceeded 0.00801 at 197 ms and peaked at 0.034 instead of 0.008.
+In [the limited battery and radio loss test](../vol/tests/night_review.rs),
+the minimum motor command fell from 0.18938 to 0.13738. It first reached
+or crossed the 0.15 floor 42.5 ms after loss and violated it on 16 of
+400 updates. These values come from separate diagnostics using the same
+synthetic inputs. Low-throttle evidence alone cannot prevent trim stored
+at high throttle from affecting recovery.
+
+On the isolated F copy, `cargo test --offline --no-fail-fast -p controle
+-p fixed -p contest -p simu` failed those two tests. The parameter check
+also needed the two profile files in the copy and passed once present.
+All 56 safety_faults, flight_faults and mutants tests passed. Both ignored
+simu tests passed when explicitly run. D and E were screened with their
+unit tests, tuning and cycle replays, without the full regression suite.
+
+**Crossfire fails.** Using the [linked motor replay](../boards/ares-crossfire/SPEED.md)
+with Rust 1.98.1, 89,996 ticks per version, the upper peaks were
+22,303 → 22,760 for Calm, Silence and LateTicks(1), 22,319 → 22,773 for
+Gust, 24,061 → 24,494 for LateTicks(3) and 24,938 → 25,888 for Delayed
+at 4,111,000 µs, 688 cycles over budget. Use bus STATE + 5, cursor
+0x20004d30 and arguments `8003f62 10f0 288 8` (F uses `8003fea`).
+These are model estimates on six traces. No hardware timings, real
+drag, bias, motor thrust or flight behavior were verified.
+
+#### Auditing the interrupted round 2 final
+
+The rule and candidate were fixed at 51f6364. From software, run
+`nice python3 -B research/steady323/round2/run.py audit` to reproduce
+[the verdict](steady323/round2/verdict.txt) (expected exit 1), and
+`python3 -B research/steady323/round2/test_round2.py` to check the
+archive. The files follow the round 1 record format with prefixes
+`old` and `F`. All 147,200 flight records and 16 margin rows are present.
+The final seeds are retired.
+
+The baseline was complete before the first interruption. For F, retain
+complete pairs and start the tracking loop at the next index, with no
+change to the controller, seeds or scoring. In cell order grand 1/2 kHz
+then petit 1/2 kHz, the first unfinished gust indices were 114, 71, 75,
+71 and step indices 111, 69, 111, 45. The replacement for the partial
+gust line in cell 2 matched all 59 saved bytes. The second interruption
+left cases 0–23 complete. Resume the reversed-motor 3 s and 5 s ramps
+at indices 27/24/18/18 and 19/12/12/16 respectively, adding the index
+to the base and subtracting it from 200 for those direct-seed batches.
+Run cases 26–45 with the original executable. Keep the larger jump peak
+across each split. No completed pair was repeated. Both clocks were
+checked by seed, case, ramp, drone, kernel and rate.
+
+Next, test whether evidence of free flight can also distinguish a
+restrained or misoriented board at high thrust. Check the residual
+trim at the transition to failsafe descent before another campaign.
