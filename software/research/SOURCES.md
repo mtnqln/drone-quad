@@ -1384,3 +1384,60 @@ and ends at E 2.65°, C 2.50°. The controller sees only part of the error.
 - Weak motor reaches the boosted cap 80.0/65.0% of the time. No boosted
   slew hits in any of these four groups. Finite gain lag remains possible.
   Step and knock are dominated by transient control error.
+
+#### Why F delayed a stop
+
+Both unchanged regression tests failed again on F. Neither the bare
+cascade in the ground test nor the 9.81 m/s² battery fixture provides
+evidence of vertical acceleration. F bypasses that check when calm.
+On a rotated board, the same shortcut mistakes a reversal for calm.
+In the round 2 archive all 52 timing differences are on the same ramp.
+The following is a fresh reproduction of the mechanism, without reusing
+the retired seeds. Use the #313 kernels with the round 2 F patch, trial
+43, grand fixed 1 kHz, direct seed 2103023. Read the incoming and next
+integrals at Controller::step and the pitch timer at Safety::check.
+
+| Time (ms) | Baseline | F |
+|---|---:|---:|
+| 1022, pitch rate (rad/s) | −0.291794 | −0.291794 |
+| 1022, pitch integral after update (rad) | 0.056763 | 0.062846 |
+| 1087, estimated pitch (µrad) | +137 | −647 |
+| 1087, pitch rate (rad/s) | 2.563489 | 2.530456 |
+| 1087, opposing pitch timer (ms) | 2 | 0 |
+| First 56 ms hold and absolute cut (ms) | 1141 | 1143 |
+| Trigger-relative delay (ms) | 1001 | 1003 |
+
+Pitch rate had magnitude 0.856 at 1000 ms. At 1022 ms throttle was
+0.2715, inhibition clear, load 0.056234 and both tilt rates briefly
+below 0.30. F entered trim, multiplying the integral increment by 12.5.
+The residual effort changed the trajectory. The monitor needs angle error
+and rate of the same sign. The later zero crossing postponed the start
+of its 55 ms hold by one 2 ms observer window. No safety changes.
+
+#### Round 3 tuning
+
+Use [run.py](steady323/round3/run.py) from software with nice and the
+Rust environment above. Modes are `cause`, `tune old G H slow huge` and
+`compare LABEL`. Each screen uses 24 indices, all 46 cases at 2100000,
+2101000, 2102000 and 2103000 with the same offsets as round 2. The two
+existing judges are unchanged. Compressed tuning reports are alongside
+the patches, applied from the repository root in isolated copies.
+
+- [G](steady323/round3/G.patch) removes the high-thrust bypass. Count
+  60 ms of z ≥10 m/s² at throttle ≥0.22 without inhibition, or F's
+  original unloading at lower thrust, subtracting twice elapsed time on
+  gaps. Gust/descent improved 14.07/8.01%. One earlier rotation cut.
+  Both unchanged regressions passed. The new high-throttle tests failed
+  on F and passed on G. The six linked replays peaked at 25,743 cycles.
+- [H](steady323/round3/H.patch) counts high-thrust lift samples during
+  persistent load ≥0.04 rad. Pause on lower z, clear incomplete high
+  evidence on inhibition, lost load or rate ≥0.30 rad/s. Same low route.
+  Improvement 21.67/14.43%, all fault times identical. Relative step
+  overshoot rose up to 36.8%. Both screens also exceeded #313's 5%
+  descent wobble limit on grand and missed the historical weak goal.
+  The delayed replay reached 25,959 cycles. These first two screens
+  use an exact but insufficient optimization of fixed arithmetic.
+- Negative controls both refused. Angle gain 3.6 increased halfway time
+  20.1–22.8%. Tenfold tilt integral effort brought new weak-knock stops
+  in both kernels. Missing or later absolute stops numbered 445 and
+  1,036 respectively. Control builds do not log integral jumps.

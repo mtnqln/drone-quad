@@ -1,0 +1,397 @@
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -117,6 +117,7 @@
+ pub struct Cascade {
+     gains: Gains,
+     integral: [f32; 3],
++    support_us: u16,
+     inhibited: bool,
+     trim: bool,
+     previous: Option<[f32; 3]>,
+@@ -127,6 +128,7 @@
+         Self {
+             gains: Gains::DEFAULT,
+             integral: [0.; 3],
++            support_us: 0,
+             inhibited: false,
+             trim: false,
+             previous: None,
+@@ -135,10 +137,26 @@
+ }
+
+ impl Cascade {
++    // Evidence of unloading at low thrust or lifting at higher thrust. Keep it
++    // through braking until idle or a large rotation.
++    pub(crate) fn support(&mut self, t: f32, z: f32, us: u32) {
++        if t < 0.08 {
++            self.support_us = 0;
++        } else if self.support_us < 60_000 {
++            let dt = us.min(5000) as u16;
++            if (t < 0.22 && (1.0..6.5).contains(&z)) || (t >= 0.22 && !self.inhibited && z >= 10.) {
++                self.support_us += dt;
++            } else {
++                self.support_us = self.support_us.saturating_sub(2 * dt);
++            }
++        }
++    }
++
+     pub fn with_gains(gains: Gains) -> Option<Self> {
+         gains.valid().then_some(Self {
+             gains,
+             integral: [0.; 3],
++            support_us: 0,
+             inhibited: false,
+             trim: false,
+             previous: None,
+@@ -153,6 +171,7 @@
+         self.integral = [0.; 3];
+         self.inhibited = false;
+         self.trim = false;
++        self.support_us = 0;
+         self.previous = None;
+     }
+
+@@ -210,10 +229,24 @@
+                     && gyro[2].abs() >= 0.08
+                     && z.abs() >= 0.025
+                     && x.abs().min(y.abs()) >= 0.025));
++        if gyro.iter().any(|v| v.abs() >= 1.5) {
++            self.support_us = 0;
++        }
++        // Require support evidence even at high throttle for single-axis trim.
++        let lateral = self.support_us >= 60_000
++            && throttle >= 0.09
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && target[2] == 0.
++            && x.abs().max(y.abs()) >= 0.04
++            && (target[0] - tilt[0]).abs() <= 0.08
++            && (target[1] - tilt[1]).abs() <= 0.08
++            && gyro.iter().all(|v| v.abs() < 0.30);
++        self.trim |= lateral;
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            (0.2 + (throttle - if lateral { 0.08 } else { 0.22 }) * 25. * 0.375).min(0.85)
+         } else {
+             0.2
+         };
+@@ -274,3 +307,29 @@
+         Some(result)
+     }
+ }
++
++#[test]
++fn supported_and_unloaded() {
++    for us in [500, 1000] {
++        for (t, z, extra) in [
++            (0.45, 9.81, false),
++            (0.45, 11., true),
++            (0.1, 9.81, false),
++            (0.1, 4., true),
++        ] {
++            let mut c = Cascade::default();
++            for _ in 0..1_000_000 / us {
++                c.support(t, z, us);
++                c.step([0.; 3], [0.025, 0.], [0.; 3], t, us as f32 * 1e-6)
++                    .unwrap();
++            }
++            assert_eq!(c.integral[0] < -0.3, extra);
++            c.step([0.; 3], [0.025, 0.], [4., 0., 0.], t, 0.001)
++                .unwrap();
++            assert!(!c.trim);
++            assert_eq!(c.support_us, 0);
++            c.reset();
++            assert_eq!(c.integral, [0.; 3]);
++        }
++    }
++}
+--- a/software/vol/src/vol.rs
++++ b/software/vol/src/vol.rs
+@@ -387,6 +387,7 @@
+                 delayed_timing(dt_us, 1e6)
+             };
+             let throttle = self.battery.step(voltage_v, dt_us, dt, false, r.throttle);
++            self.pid.support(throttle, input.accel[2], dt_us);
+             let out = self
+                 .pid
+                 .control(r.axes, [angles[0], angles[1]], g, throttle, dt, hz)?;
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -49,6 +49,7 @@
+ #[derive(Default)]
+ pub(crate) struct Controller {
+     integral: [i32; 3],
++    support_us: u16,
+     inhibited: bool,
+     trim: bool,
+     previous: Option<[i32; 3]>,
+@@ -100,6 +101,23 @@
+ }
+
+ impl Controller {
++    // Evidence of unloading at low thrust or lifting at higher thrust. Keep it
++    // through braking until idle or a large rotation.
++    pub(crate) fn support(&mut self, t: i32, z: i32, us: u32) {
++        if t < 80_000 {
++            self.support_us = 0;
++        } else if self.support_us < 60_000 {
++            let dt = us.min(5000) as u16;
++            if (t < 220_000 && (200..1300).contains(&z))
++                || (t >= 220_000 && !self.inhibited && z >= 2000)
++            {
++                self.support_us += dt;
++            } else {
++                self.support_us = self.support_us.saturating_sub(2 * dt);
++            }
++        }
++    }
++
+     pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
+         // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
+         // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
+@@ -112,6 +130,7 @@
+         }
+         // Same gate and slew as vol. Integral units are 25 times effort
+         // on roll and pitch. The largest boosted increment fits i32.
++        let peak = gyro[0].abs().max(gyro[1].abs()).max(gyro[2].abs());
+         let calm = throttle >= 220_000 && !self.inhibited;
+         self.trim = calm
+             && (self.trim
+@@ -119,7 +138,18 @@
+                     && rates[2] == 0
+                     && gyro[2].abs() >= 80_000
+                     && x.abs().min(y.abs()) >= 25_000))
+-            && gyro.iter().all(|v| v.abs() < 1_500_000);
++            && peak < 1_500_000;
++        if peak >= 1_500_000 {
++            self.support_us = 0;
++        }
++        // 0.08 rad at the angle gain of 4.5 gives 0.36 rad/s.
++        let lateral = self.support_us >= 60_000
++            && throttle >= 90_000
++            && rates[2] == 0
++            && peak < 300_000
++            && x.abs().max(y.abs()) >= 40_000
++            && rates[0].abs().max(rates[1].abs()) <= 360_000;
++        self.trim |= lateral;
+         let error = core::array::from_fn(|i| rates[i] - gyro[i]);
+         let mut next = [0; 3];
+         if throttle >= 80_000 {
+@@ -127,7 +157,8 @@
+             next[2] = (z + next[2]).clamp(-200_000, 200_000);
+             if self.trim || x.abs().max(y.abs()) > 200_000 {
+                 let cap = if self.trim {
+-                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
++                    (200_000 + (throttle - if lateral { 80_000 } else { 220_000 }) * 25 * 3 / 8)
++                        .min(850_000)
+                 } else {
+                     200_000
+                 };
+@@ -332,3 +363,25 @@
+         }
+     }
+ }
++
++#[test]
++fn supported_and_unloaded() {
++    for dt in [500, 1000] {
++        for (t, z, extra) in [
++            (450_000, 1962, false),
++            (450_000, 2200, true),
++            (100_000, 1962, false),
++            (100_000, 800, true),
++        ] {
++            let mut c = Controller::default();
++            for _ in 0..1_000_000 / dt {
++                c.support(t, z, dt);
++                c.step([-112_500, 0, 0], [0; 3], t, dt);
++            }
++            assert_eq!(c.integral[0] < -300_000, extra);
++            c.step([-112_500, 0, 0], [4_000_000, 0, 0], t, dt);
++            assert!(!c.trim);
++            assert_eq!(c.support_us, 0);
++        }
++    }
++}
+--- a/software/fixed/src/lib.rs
++++ b/software/fixed/src/lib.rs
+@@ -455,6 +455,7 @@
+             let angles = self.observer.angles();
+             plan.rates = control::rates(target, angles);
+             plan.throttle = t;
++            self.pid.support(t, a[2], dt);
+             let drive = self.pid.step(plan.rates, gyro, t, dt);
+             if window != 0 {
+                 if let Some(reason) =
+--- a/software/fixed/src/split.rs
++++ b/software/fixed/src/split.rs
+@@ -232,6 +232,8 @@
+                 *r += d;
+             }
+         }
++        self.pid
++            .support(self.plan.throttle, i32::from(s.accel[2]), dt);
+         let drive = self.pid.step(rates, gyro, self.plan.throttle, dt);
+         (drive.motors, job)
+     }
+--- a/software/fixed/src/observer.rs
++++ b/software/fixed/src/observer.rs
+@@ -54,7 +54,12 @@
+             rest -= product << bits;
+             x
+         };
+-        digit(16) << 16 | digit(0)
++        // For quotients below 65536 the first digit and its product are zero.
++        if n >> 16 < u64::from(d >> shift) {
++            digit(0)
++        } else {
++            digit(16) << 16 | digit(0)
++        }
+     };
+     if negative {
+         Q((value.min(1 << 31) as i32).wrapping_neg())
+@@ -129,9 +134,14 @@
+         if swap {
+             a = HALF_PI - a;
+         }
+-        let z = a * a;
+-        let c = ONE + z * (q(-500000) + z * (Q(699051) + z * (Q(-23302) + z * Q(416))));
+-        let s = a * (ONE + z * (Q(-2796203) + z * (Q(139810) - z * Q(3329))));
++        // Folded |a| <= 0.786 and z <= 0.618. The inner Horner
++        // coefficients stay below 0.55 in magnitude, both final sums
++        // below 1.35. Identical Q24 rounding, saturation unreachable.
++        let mul = |x: i32, y: i32| ((i64::from(x) * i64::from(y) + (1 << 23)) >> 24) as i32;
++        let z = mul(a.0, a.0);
++        let term = |x| mul(z, x);
++        let c = Q(ONE.0 + term(q(-500000).0 + term(699051 + term(-23302 + term(416)))));
++        let s = Q(mul(a.0, ONE.0 + term(-2796203 + term(139810 - term(3329)))));
+         let (c, s) = if swap { (s, c) } else { (c, s) };
+         (if neg { -c } else { c }, if t < ZERO { -s } else { s })
+     }
+@@ -531,3 +541,35 @@
+         }
+     }
+ }
++
++#[test]
++fn trig_matches_saturating_polynomial() {
++    // All fold boundaries, then a sweep of the full signed Q24 domain.
++    let check = |x: i32| {
++        let t = Q(x).wrap();
++        let mut a = t.abs();
++        let neg = a > HALF_PI;
++        if neg {
++            a = PI - a;
++        }
++        let swap = a > q(785398);
++        if swap {
++            a = HALF_PI - a;
++        }
++        let z = a * a;
++        let c = ONE + z * (q(-500000) + z * (Q(699051) + z * (Q(-23302) + z * Q(416))));
++        let s = a * (ONE + z * (Q(-2796203) + z * (Q(139810) - z * Q(3329))));
++        let (c, s) = if swap { (s, c) } else { (c, s) };
++        let expected = (if neg { -c } else { c }, if t < ZERO { -s } else { s });
++        assert!(Q(x).trig() == expected, "{x}");
++    };
++    for edge in [0, q(785398).0, HALF_PI.0, PI.0, i32::MAX] {
++        for d in -32..=32 {
++            check(edge.wrapping_add(d));
++            check(edge.wrapping_add(d).wrapping_neg());
++        }
++    }
++    for x in (i32::MIN..=i32::MAX).step_by(4093) {
++        check(x);
++    }
++}
+--- a/software/contest/src/present.rs
++++ b/software/contest/src/present.rs
+@@ -46,6 +46,7 @@
+ pub struct TunedCascadeLaw {
+     gains: CascadeGains,
+     integral: [f32; 3],
++    support_us: u16,
+     inhibited: bool,
+     trim: bool,
+     previous: Option<[f32; 3]>,
+@@ -56,6 +57,7 @@
+         Self {
+             gains,
+             integral: [0.; 3],
++            support_us: 0,
+             inhibited: false,
+             trim: false,
+             previous: None,
+@@ -74,10 +76,26 @@
+ }
+
+ impl ControlLaw for TunedCascadeLaw {
++    // Evidence of unloading at low thrust or lifting at higher thrust. Keep it
++    // through braking until idle or a large rotation.
++    fn support(&mut self, t: f32, z: f32, us: u32) {
++        if t < 0.08 {
++            self.support_us = 0;
++        } else if self.support_us < 60_000 {
++            let dt = us.min(5000) as u16;
++            if (t < 0.22 && (1.0..6.5).contains(&z)) || (t >= 0.22 && !self.inhibited && z >= 10.) {
++                self.support_us += dt;
++            } else {
++                self.support_us = self.support_us.saturating_sub(2 * dt);
++            }
++        }
++    }
++
+     fn reset(&mut self) {
+         self.integral = [0.; 3];
+         self.inhibited = false;
+         self.trim = false;
++        self.support_us = 0;
+         self.previous = None;
+     }
+
+@@ -105,10 +123,24 @@
+                     && gyro[2].abs() >= 0.08
+                     && z.abs() >= 0.025
+                     && x.abs().min(y.abs()) >= 0.025));
++        if gyro.iter().any(|v| v.abs() >= 1.5) {
++            self.support_us = 0;
++        }
++        // Require support evidence even at high throttle for single-axis trim.
++        let lateral = self.support_us >= 60_000
++            && throttle >= 0.09
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && target[2] == 0.
++            && x.abs().max(y.abs()) >= 0.04
++            && (target[0] - inp.angles[0]).abs() <= 0.08
++            && (target[1] - inp.angles[1]).abs() <= 0.08
++            && gyro.iter().all(|v| v.abs() < 0.30);
++        self.trim |= lateral;
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+         let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++            (0.2 + (throttle - if lateral { 0.08 } else { 0.22 }) * 25. * 0.375).min(0.85)
+         } else {
+             0.2
+         };
+--- a/software/contest/src/shell.rs
++++ b/software/contest/src/shell.rs
+@@ -47,6 +47,7 @@
+
+ /// Pluggable flight control law evaluated inside `Shell<F, C>`.
+ pub trait ControlLaw {
++    fn support(&mut self, _t: f32, _z: f32, _us: u32) {}
+     fn reset(&mut self);
+     fn step(&mut self, inp: &LawInput) -> Option<[f32; 4]>;
+ }
+@@ -1962,6 +1963,7 @@
+                 prev_motors: self.prev_motors,
+                 takeoff_confirmed: self.safety.takeoff_confirmed,
+             };
++            self.law.support(throttle, input.accel[2], dt_us);
+             let out = self.law.step(&law_in)?;
+             if let Some((w_us, w_dt)) = safety_window {
+                 if self
