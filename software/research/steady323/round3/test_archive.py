@@ -61,10 +61,10 @@ class Archive(unittest.TestCase):
         self.assertEqual(absolute.keys(), relative.keys())
         return {k: (absolute[k], relative[k]) for k in absolute}
 
-    def test_trigger_times_match_for_paired_stops(self):
+    def test_every_stop_matches_on_both_clocks(self):
         old, new = map(self.clocks, run.VERSIONS)
-        for key in old.keys() & new.keys():
-            self.assertEqual(old[key][0] - old[key][1], new[key][0] - new[key][1], key)
+        self.assertEqual(len(old), 21493)
+        self.assertEqual(old, new)
 
     def test_tracking_pairs(self):
         def keys(version):
