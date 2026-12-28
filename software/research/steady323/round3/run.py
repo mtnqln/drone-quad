@@ -11,9 +11,9 @@ import judge
 
 TUNE = 2100000
 FINAL = 2150000
-VERSIONS = ('old', 'G')
+VERSIONS = ('old', 'I')
 ITEMS = ('flights', 'faults', 'timing')
-study.CANDIDATES = ('G', 'H')
+study.CANDIDATES = ('G', 'H', 'I')
 study.ROUND2 = HERE
 
 

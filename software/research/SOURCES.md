@@ -1441,3 +1441,45 @@ the patches, applied from the repository root in isolated copies.
   20.1–22.8%. Tenfold tilt integral effort brought new weak-knock stops
   in both kernels. Missing or later absolute stops numbered 445 and
   1,036 respectively. Control builds do not log integral jumps.
+- [I](steady323/round3/I.patch) starts collecting H's lift samples once
+  tilt load reaches the existing 0.008 rad inhibition threshold. Entry
+  still requires 0.04. Before lateral entry, at throttle ≥0.22, a rate
+  ≥0.30 clears even completed evidence if the ordinary trim gate is
+  closed. This rejects the lull near a rate reversal. A rate ≥1.5 or
+  throttle below 0.08 always clears the evidence. H and I both retain
+  F's ceiling, slew, low-thrust route, shared accumulator, trim memory,
+  mixer and default integral gains. Samples, including holds, count up
+  to 5 ms. A noisy restraint can still accumulate lift evidence. This
+  is a hypothesis, and does not prove flight or protect every possible
+  transition to failsafe.
+
+Choose I. On tuning it improved the primary means by 20.97/13.69%,
+preserved every fault time and passed both regression tests. Peak upper
+cycles 25,044. Relative overshoot still rose as much as 28.6% on grand
+and wobble remains a risk. No further tuning. The observer changes are
+arithmetic shortcuts only. Check every Q24 angle in the short polynomial
+range against the long form, the smoothing factor for all 2000–7500 µs
+windows, and yaw division near level and near the singularity. Verify
+the quotient by remainder or use the original divide. No new sensor,
+gain schedule or safety threshold.
+
+#### Round 3 final rule recorded before flight
+
+Run `nice python3 -B research/steady323/round3/run.py final` once from
+software. Compare 0fc1485 and I. Each version flies 200 indices 0–199
+in each of 46 cases × two drones × float and fixed × 1 and 2 kHz.
+Base 2150000 for seven groups, 2151000 for six attacks, 2152000 for
+weak knocks, direct 2153000–2153199 for the 32 dedicated cases.
+Retire these seeds. No repeated completed flights. Preserve both clocks,
+margin fixtures, landing assertions, jump traces and paired records.
+
+Apply the round 2 rule unchanged, including the corrected stick measure.
+Require ≥10% lower mean gust and real descent error per drone, ≤2%
+increase in each group and cell, ≤1% longer halfway and ≤1 percentage
+point extra overshoot per cell. Preserve each fault cut or stop sooner
+by both clocks. No healthy, knock, weak-knock or hard-landing cuts.
+Require all other #313 checks, unchanged tests, both controls rejected,
+peak integral jump ≤0.01, six linked replays ≤25,200 cycles and green
+project checks. Run integral_judge.py unchanged and report its 30% weak
+gain separately for the orchestrator and user. Any refusal leaves the
+kernels and contest unchanged. Archive the patch and all results.
