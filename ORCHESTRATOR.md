@@ -133,6 +133,13 @@ An agent you start may split its own task and start subagents. Say it in the bri
 6. Still one issue, one branch, one pull request, opened by the parent. Subagents never commit, push or take a lock.
 7. Heavy builds: one `CARGO_TARGET_DIR` per subagent, never two campaigns at the same time.
 
+## codex: plan with astra, code with sol
+Rule of the user, 28 December. Every codex task has two runs, in the same worktree and on the same lease:
+1. **Plan**, `-m gpt-6.3-astra --effort high`: it reads, finds the causes and writes a detailed plan (files and lines, tests first, commands, pass criteria, traps). It changes no file.
+2. **Code**, `-m gpt-6.2-sol --effort high`: it gets the brief and that plan, writes, tests and iterates, and says where it had to leave the plan.
+
+Use the newest sol model listed by codex. A small fix that needs no plan goes to sol alone. The adversarial review and the checks do not change.
+
 ## Launch an agent
 One worktree per task, in `.claude/worktrees/`. Briefs and reports go in `build/orchestration/`, ignored by Git.
 
