@@ -1595,3 +1595,54 @@ and simu, including 56 fault and mutant tests. The two ignored simu
 tests passed separately. The parameter generator needs PYTHONPATH set
 to the repository root in an isolated copy. No board, sensor noise,
 real motor or flight was validated.
+
+### Steady load, round 4 (issue 323)
+
+Simulation only. Baseline `b1dcbe4`. The [original cause study on
+1900000](#steady-load-issue-323) was repeated before changing either
+controller on base 2200000, indices 0–31 (1,792 flights). The
+[full split](steady323/round4/cause.tsv) and [time curves in 250 ms
+bins](steady323/round4/worst.tsv) retain all 56 cells. E is estimate −
+truth, C is command − estimate. The harness checks
+`total² = E² + C² + 2 mean(E·C)` before averaging per-flight RMS.
+
+| Group | Grand E ° | C ° | Total ° | Petit E ° | C ° | Total ° |
+|---|---:|---:|---:|---:|---:|---:|
+| Gust | 1.139 | 1.088 | 1.627 | 1.270 | 1.142 | 1.686 |
+| Real descent | 1.180 | 1.358 | 1.776 | 1.347 | 1.303 | 1.798 |
+| Weak motor | 1.338 | 2.745 | 3.238 | 1.306 | 2.249 | 2.641 |
+| Low battery | 1.214 | 0.971 | 1.557 | 1.365 | 1.107 | 1.686 |
+| Late read | 1.194 | 0.841 | 1.471 | 1.376 | 0.923 | 1.712 |
+| Step | 1.438 | 7.921 | 7.932 | 1.357 | 7.746 | 7.760 |
+| Knock | 1.051 | 4.966 | 5.089 | 1.262 | 2.609 | 2.874 |
+
+The quiet but unboosted controller lacks the #313 yaw evidence on
+65.5/60.1% of gust and 54.0/55.9% of low battery updates (grand/petit).
+Descent is inhibited on 98.4/91.0%. The boosted cap limits weak motor
+on 80.9/46.1%. Boosted slew occupancy rounds to zero for all four load
+groups. The estimator is the larger RMS term in gust and low battery.
+
+#### Adversarial tests against Candidate I
+
+Run `nice python3 -B research/steady323/round4/adversarial.py I` from
+software with the project Rust environment. The script applies the
+archived patch to disposable copies. Identical tests run on float, fixed
+and the contest copy at 1 and 2 kHz. The current #313 controllers and the
+historical I fixtures are preserved.
+
+| Expected behavior | Candidate I reproduction |
+|---|---|
+| Separate high-throttle excursions expire | 4 ms pulses 80 ms apart gave extra roll effort at 1,123.5 ms |
+| Reject held bias, vibration and stale positive readings | Extra effort at 59.5 ms for bias and stale readings, 118.5 ms for alternating vibration |
+| Reject a supported pivot with reversals | Extra effort at 360.5 ms for a brief positive Z transient each cycle |
+| Inhibition takes priority on its triggering tick and after throttle rises | Lateral authority set on the triggering tick at 0.10 throttle |
+| Withdraw the extra effort after impact and quiet contact with throttle held | 0.01534 effort still applied 100 ms after contact, float |
+| Withdraw on radio loss even with continuing motion | At 35 ms, float retained 0.01039 and fixed retained 0.01031 |
+| Contain repeated Z samples through the real routes | Fixed timestamp replay and the float/contest held sample replay exceeded ordinary effort |
+
+The positive motion fixtures proved stored effort above 0.009 before
+loss or touchdown. The original contest parity test passed. The closed
+loop pinned/tethered probes at direct seeds 2204000–2204004 matched
+between main and I on both stop clocks (240 trials total, four arms plus
+flat, three throttle ramps, opposite initial rates). The synthetic pivot
+trace exposes a false authority path that those plant trials did not.
