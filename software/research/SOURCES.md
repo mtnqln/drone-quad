@@ -1483,3 +1483,19 @@ peak integral jump ≤0.01, six linked replays ≤25,200 cycles and green
 project checks. Run integral_judge.py unchanged and report its 30% weak
 gain separately for the orchestrator and user. Any refusal leaves the
 kernels and contest unchanged. Archive the patch and all results.
+
+**Cycle checks.** Use the [linked motor replay](../boards/ares-crossfire/SPEED.md)
+with Rust 1.98.1. In a disposable copy of count.rs, use the symbol
+`board_f103::hw::bus::STATE` plus 5 and cursor 0x20004d30 as in round 2.
+Arguments after the ELF are the BL address below followed by `10f0 288 8`.
+The six selected input traces including motor words are identical for F
+and I. Other host cases can differ, including PadsDead. These peaks are
+upper estimates over 89,996 ticks per version, not a worst-case proof.
+
+| Version | BL | Calm, Silence, LateTicks(1) | Gust | LateTicks(3) | Delayed |
+|---|---|---:|---:|---:|---:|
+| Main | 8003f62 | 22303 | 22319 | 24061 | 24938 |
+| F | 8003fea | 22760 | 22773 | 24494 | 25888 |
+| I | 800401a | 21903 | 21927 | 23851 | 25044 |
+
+All three peaks occurred at 4,111,000 µs. I has 156 cycles left.
