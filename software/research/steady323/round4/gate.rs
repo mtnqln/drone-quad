@@ -60,6 +60,16 @@ fn restrained_constant_bias() {
 }
 
 #[test]
+fn biased_pivot_without_thrust_response() {
+    restrained::<UnderTest>(|at| Reading {
+        throttle: 0.40 + 0.0000005 * at.min(130_000) as f32,
+        z: 11.,
+        rate: if at % 240_000 < 120_000 { -0.08 } else { 0.08 },
+        ..LEVEL
+    });
+}
+
+#[test]
 fn restrained_alternating_vibration() {
     restrained::<UnderTest>(|at| Reading {
         z: if at % 2000 < 1000 { 11. } else { 8.62 },
@@ -93,9 +103,9 @@ fn a_pivot_with_rotation_reversals_is_still_supported() {
 // with the loaded roll axis. The other two axes carry no sustained demand.
 fn lift(at: u32) -> Reading {
     Reading {
-        throttle: 0.32 + (at.min(300_000) as f32 * 0.0000005),
-        z: 10.15 + (at.min(300_000) as f32 * 0.000006),
-        rate: -0.07 - (at.min(300_000) as f32 * 0.00000015),
+        throttle: 0.32 + (at.min(450_000) as f32 * 0.0000005),
+        z: 10.15 + (at.min(450_000) as f32 * 0.000006),
+        rate: -0.07 - (at.min(170_000) as f32 * 0.00000015),
         ..LEVEL
     }
 }

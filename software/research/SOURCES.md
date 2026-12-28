@@ -1646,3 +1646,61 @@ loop pinned/tethered probes at direct seeds 2204000–2204004 matched
 between main and I on both stop clocks (240 trials total, four arms plus
 flat, three throttle ramps, opposite initial rates). The synthetic pivot
 trace exposes a false authority path that those plant trials did not.
+
+#### Round 4 tuning and final rule
+
+**J** preserves the original three-axis latch and allows a separate,
+temporary lateral boost when recent vertical acceleration is accompanied
+by roll or pitch motion in the direction of accumulated effort. Evidence
+adds at most 5 ms per fresh tick, loses twice the tick interval without
+evidence, qualifies at 60 ms and is capped at 65 ms. Inhibition, a large
+rotation, impact, yaw demand, loss of eligibility and failsafe remove
+the extra authority. The gain (0.50), effort ceiling (0.034) and normal
+withdrawal slew (0.001 per tick) are unchanged from I. J passed the first
+focused tests, but a sustained Z bias combined with a slow pivot produced
+extra effort at 59.5 ms in all three copies.
+
+**K** adds a response check to the same temporary path. A change of at
+least 0.012 in effective, battery-limited throttle must accompany a same
+direction Z change of at least 0.12 m/s² over a 32 ms observation window.
+The confirmation expires in 160 ms, and the previous 60 ms qualification
+still applies. Matching gyro motion starts at 0.025 rad/s. An ordinary
+held sample adds no evidence until a new timestamp arrives, when the
+elapsed interval is counted once, capped at 5 ms. A hold beyond 2.5 ms
+clears the extra state. This lets the 1 kHz accelerometer supply the
+2 kHz fast controller. Both versions use I's fixed observer shortcuts.
+Both maintain the ordinary #313 inhibition, mixer and safety monitors.
+
+Tuning used bases 2200000/2201000/2202000/2203000, 24 indices, the same
+46 cases and eight cells as round 3. Negative controls `slow` and
+`huge` were refused. Slow failed corrected halfway in all eight cells.
+Huge failed stop timing with 1,008 absolute cuts delayed or missing.
+On those same flights, I reduced the mean 24.33% grand and 15.49% petit.
+J and K both returned the baseline mean (1.74548° and 1.72175°); K
+passed all 34 focused tests including the biased pivot, positive release,
+battery and radio routes, and contest parity. The 240 paired restraint
+cases match on both clocks for all four versions. The same two grand
+float weak-knock cells contain stops on main, I, J and K. The unchanged
+judge refuses all eight weak-motor improvements for J and K.
+
+**Locked diagnostic holdout.** The tuning screen gives no basis to ship K.
+The requested one final paired run measures K against main on unseen
+seeds because K passes the focused false-authority tests. The baseline
+is `b1dcbe4` and the K patch SHA256 `7d68ee28150e344e675ec06b92cf08181c2219e3779266782ca9f97369efbc8b`.
+Use `nice python3 -B research/steady323/round4/run.py final K`.
+The four bases are 2250000, 2251000, 2252000 and 2253000 for fleet,
+attacks, weak knock and dedicated stops, respectively. Use indices
+0–199, 1 and 2 kHz, both drones and kernels, 46 cases per cell.
+This gives 147,200 paired-version flight records and 16 deterministic
+margins. Retire completed jobs and reconstruct the archive from checkpoints
+if interrupted. Neither patch nor thresholds may change after the freeze.
+
+Use the unchanged `integral_judge.py` and `steady323/judge.py` with
+`round2=True`. Require at least 10% lower mean gust and descent error on
+each drone and at most 2% worse per group/cell. Halfway may increase at
+most 1% and 15 ms in any individual flight. Overshoot may increase at
+most one point and 5% relative. Preserve the 30% weak-motor improvement
+rule, both stop clocks, the healthy/knock/hard landing zero-stop rule,
+the activity, wobble, jump and margins, the existing tests and the
+25,200-cycle budget. Keep the two kernels and contest at main on any
+failure. The hardware remains unverified.

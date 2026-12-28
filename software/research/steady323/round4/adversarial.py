@@ -61,11 +61,11 @@ def install_gate_tests(work, version):
         hook = {
             'old': 'let _ = (r.fresh, r.pilot, r.z);',
             'I': f'let _ = (r.fresh, r.pilot); self.support({thrust}, {z}, dt);',
-        }.get(version, f'self.support({thrust}, {z}, dt, r.fresh, r.pilot);')
+        }.get(version, f'self.support({z}, r.fresh, r.pilot);')
         # These adapters drive the controller directly. End-to-end tests exercise
         # how the real entry points supply samples and radio mode.
         with (work / path).open('a') as f:
-            extra = "self.trim" if version in ("old", "I") else "self.lateral"
+            extra = "self.trim" if version in ("old", "I") else "self.support_us >= 60_000"
             f.write(f"""
 #[cfg(test)]
 mod round4 {{

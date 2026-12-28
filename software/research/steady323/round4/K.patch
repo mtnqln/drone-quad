@@ -1,0 +1,674 @@
+--- a/software/vol/src/cascade.rs
++++ b/software/vol/src/cascade.rs
+@@ -118,6 +118,13 @@
+     gains: Gains,
+     integral: [f32; 3],
+     inhibited: bool,
++    support_us: u16,
++    support_z: f32,
++    response_us: u32,
++    response_t: f32,
++    response_z: f32,
++    window_us: u16,
++    held_us: u16,
+     trim: bool,
+     previous: Option<[f32; 3]>,
+ }
+@@ -128,6 +135,13 @@
+             gains: Gains::DEFAULT,
+             integral: [0.; 3],
+             inhibited: false,
++            support_us: 0,
++            support_z: 0.,
++            response_us: 0,
++            response_t: 0.,
++            response_z: 0.,
++            window_us: 0,
++            held_us: 0,
+             trim: false,
+             previous: None,
+         }
+@@ -135,11 +149,34 @@
+ }
+
+ impl Cascade {
++    pub(crate) fn support(&mut self, z: f32, fresh: bool, pilot: bool) {
++        if !pilot {
++            self.support_us = 0;
++            self.response_us = 0;
++            self.window_us = 0;
++            self.held_us = 0;
++        }
++        self.support_z = if !pilot {
++            0.
++        } else if fresh {
++            z
++        } else {
++            f32::NEG_INFINITY
++        };
++    }
++
+     pub fn with_gains(gains: Gains) -> Option<Self> {
+         gains.valid().then_some(Self {
+             gains,
+             integral: [0.; 3],
+             inhibited: false,
++            support_us: 0,
++            support_z: 0.,
++            response_us: 0,
++            response_t: 0.,
++            response_z: 0.,
++            window_us: 0,
++            held_us: 0,
+             trim: false,
+             previous: None,
+         })
+@@ -152,6 +189,11 @@
+     pub fn reset(&mut self) {
+         self.integral = [0.; 3];
+         self.inhibited = false;
++        self.support_us = 0;
++        self.support_z = 0.;
++        self.response_us = 0;
++        self.window_us = 0;
++        self.held_us = 0;
+         self.trim = false;
+         self.previous = None;
+     }
+@@ -210,10 +252,86 @@
+                     && gyro[2].abs() >= 0.08
+                     && z.abs() >= 0.025
+                     && x.abs().min(y.abs()) >= 0.025));
++        // Require recent vertical acceleration and roll or pitch motion
++        // in the direction of the accumulated correction.
++        let z_support = core::mem::take(&mut self.support_z);
++        let aligned = (x <= -0.04 && gyro[0] <= -0.025)
++            || (x >= 0.04 && gyro[0] >= 0.025)
++            || (y <= -0.04 && gyro[1] <= -0.025)
++            || (y >= 0.04 && gyro[1] >= 0.025);
++        let eligible = !self.inhibited
++            && throttle >= 0.09
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && target[2] == 0.
++            && (target[0] - tilt[0]).abs() <= 0.08
++            && (target[1] - tilt[1]).abs() <= 0.08
++            && gyro.iter().all(|v| v.abs() < 0.30);
++        let lateral = if eligible && aligned {
++            let us = (dt * 1e6 + 0.5) as u32;
++            let us = us.min(5000) as u16;
++            self.response_us = self.response_us.saturating_sub(u32::from(us));
++            if z_support == f32::NEG_INFINITY {
++                self.held_us = self.held_us.saturating_add(us);
++                if self.held_us > 2500 {
++                    self.support_us = 0;
++                    self.response_us = 0;
++                    self.window_us = 0;
++                }
++                self.support_us >= 60_000 && self.response_us != 0
++            } else {
++                let us = (us + core::mem::take(&mut self.held_us).min(2500)).min(5000);
++                let evidence = if z_support >= 14. {
++                    self.support_us = 0;
++                    self.response_us = 0;
++                    false
++                } else if throttle >= 0.22 {
++                    z_support >= 10.
++                } else {
++                    (1.0..6.5).contains(&z_support)
++                };
++                self.support_us = if evidence {
++                    self.support_us.saturating_add(us).min(65_000)
++                } else {
++                    self.support_us.saturating_sub(2 * us)
++                };
++                // Compare successive 32 ms windows. Constant force or constant
++                // thrust cannot renew authority. Held samples update neither endpoint.
++                if !evidence {
++                    self.window_us = 0;
++                } else if self.window_us == 0 {
++                    self.window_us = us;
++                    self.response_t = throttle;
++                    self.response_z = z_support;
++                } else if self.window_us >= 32_000 {
++                    let delta_z = z_support - self.response_z;
++                    let delta_t = throttle - self.response_t;
++                    if delta_t.abs() >= 0.012
++                        && delta_z.abs() >= 0.12
++                        && (delta_t > 0.) == (delta_z > 0.)
++                    {
++                        self.response_us = 160_000;
++                    }
++                    self.window_us = us;
++                    self.response_t = throttle;
++                    self.response_z = z_support;
++                } else {
++                    self.window_us += us;
++                }
++                self.support_us >= 60_000 && self.response_us != 0
++            }
++        } else {
++            self.support_us = 0;
++            self.window_us = 0;
++            self.response_us = 0;
++            self.held_us = 0;
++            false
++        };
++        let boost = self.trim || lateral;
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+-        let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++        let cap = if boost {
++            (0.2 + (throttle - if lateral { 0.08 } else { 0.22 }) * 25. * 0.375).min(0.85)
+         } else {
+             0.2
+         };
+@@ -234,10 +352,10 @@
+             next_i[axis] = if throttle >= 0.08 {
+                 let delta = error * dt;
+                 let old = self.integral[axis];
+-                if axis == 2 || (!self.trim && x.abs().max(y.abs()) <= 0.2) {
++                if axis == 2 || (!boost && x.abs().max(y.abs()) <= 0.2) {
+                     (old + delta).clamp(-0.2, 0.2)
+                 } else {
+-                    let step = if self.trim { delta * 12.5 } else { delta };
++                    let step = if boost { delta * 12.5 } else { delta };
+                     (old + step)
+                         .clamp(-cap, cap)
+                         .clamp(old - 0.025, old + 0.025)
+--- a/software/vol/src/vol.rs
++++ b/software/vol/src/vol.rs
+@@ -239,6 +239,7 @@
+         // Bits, because a held NaN differs from itself.
+         let same_bits =
+             |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
++        let imu_fresh = self.imu.is_none_or(|(date, _, _)| m.imu_us > date);
+         if let Some((date, g, a)) = self.imu {
+             if m.imu_us < date {
+                 return None;
+@@ -387,6 +388,8 @@
+                 delayed_timing(dt_us, 1e6)
+             };
+             let throttle = self.battery.step(voltage_v, dt_us, dt, false, r.throttle);
++            self.pid
++                .support(input.accel[2], valide && imu_fresh, d.mode == Mode::Pilot);
+             let out = self
+                 .pid
+                 .control(r.axes, [angles[0], angles[1]], g, throttle, dt, hz)?;
+--- a/software/fixed/src/control.rs
++++ b/software/fixed/src/control.rs
+@@ -50,6 +50,13 @@
+ pub(crate) struct Controller {
+     integral: [i32; 3],
+     inhibited: bool,
++    support_us: u16,
++    support_z: i16,
++    response_us: u32,
++    response_t: i32,
++    response_z: i16,
++    window_us: u16,
++    held_us: u16,
+     trim: bool,
+     previous: Option<[i32; 3]>,
+ }
+@@ -100,6 +107,23 @@
+ }
+
+ impl Controller {
++    pub(crate) fn support(&mut self, z: i32, fresh: bool, pilot: bool) {
++        if !pilot {
++            self.support_us = 0;
++            self.response_us = 0;
++            self.window_us = 0;
++            self.held_us = 0;
++        }
++        // Both callers start from an i16 accelerometer sample.
++        self.support_z = if !pilot {
++            0
++        } else if fresh {
++            z as i16
++        } else {
++            i16::MIN
++        };
++    }
++
+     pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
+         // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
+         // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
+@@ -112,6 +136,7 @@
+         }
+         // Same gate and slew as vol. Integral units are 25 times effort
+         // on roll and pitch. The largest boosted increment fits i32.
++        let peak = gyro[0].abs().max(gyro[1].abs()).max(gyro[2].abs());
+         let calm = throttle >= 220_000 && !self.inhibited;
+         self.trim = calm
+             && (self.trim
+@@ -119,20 +144,92 @@
+                     && rates[2] == 0
+                     && gyro[2].abs() >= 80_000
+                     && x.abs().min(y.abs()) >= 25_000))
+-            && gyro.iter().all(|v| v.abs() < 1_500_000);
++            && peak < 1_500_000;
++        let z_support = core::mem::take(&mut self.support_z);
++        let aligned = (x <= -40_000 && gyro[0] <= -25_000)
++            || (x >= 40_000 && gyro[0] >= 25_000)
++            || (y <= -40_000 && gyro[1] <= -25_000)
++            || (y >= 40_000 && gyro[1] >= 25_000);
++        // 0.08 rad at the angle gain of 4.5 gives 0.36 rad/s.
++        let eligible = !self.inhibited
++            && throttle >= 90_000
++            && rates[2] == 0
++            && rates[0].abs().max(rates[1].abs()) <= 360_000
++            && peak < 300_000;
++        let lateral = if eligible && aligned {
++            let us = dt.min(5000) as u16;
++            self.response_us = self.response_us.saturating_sub(u32::from(us));
++            if z_support == i16::MIN {
++                self.held_us = self.held_us.saturating_add(us);
++                if self.held_us > 2500 {
++                    self.support_us = 0;
++                    self.response_us = 0;
++                    self.window_us = 0;
++                }
++                self.support_us >= 60_000 && self.response_us != 0
++            } else {
++                let us = (us + core::mem::take(&mut self.held_us).min(2500)).min(5000);
++                let evidence = if z_support >= 2800 {
++                    self.support_us = 0;
++                    self.response_us = 0;
++                    false
++                } else if throttle >= 220_000 {
++                    z_support >= 2000
++                } else {
++                    (200..1300).contains(&z_support)
++                };
++                self.support_us = if evidence {
++                    self.support_us.saturating_add(us).min(65_000)
++                } else {
++                    self.support_us.saturating_sub(2 * us)
++                };
++                // Compare successive 32 ms windows. Constant force or constant
++                // thrust cannot renew authority. Held samples update neither endpoint.
++                if !evidence {
++                    self.window_us = 0;
++                } else if self.window_us == 0 {
++                    self.window_us = us;
++                    self.response_t = throttle;
++                    self.response_z = z_support;
++                } else if self.window_us >= 32_000 {
++                    let delta_z = i32::from(z_support) - i32::from(self.response_z);
++                    let delta_t = throttle - self.response_t;
++                    if delta_t.abs() >= 12_000
++                        && delta_z.abs() >= 24
++                        && (delta_t > 0) == (delta_z > 0)
++                    {
++                        self.response_us = 160_000;
++                    }
++                    self.window_us = us;
++                    self.response_t = throttle;
++                    self.response_z = z_support;
++                } else {
++                    self.window_us += us;
++                }
++                self.support_us >= 60_000 && self.response_us != 0
++            }
++        } else {
++            self.support_us = 0;
++            self.window_us = 0;
++            self.response_us = 0;
++            self.held_us = 0;
++            false
++        };
++        let boost = self.trim || lateral;
+         let error = core::array::from_fn(|i| rates[i] - gyro[i]);
+         let mut next = [0; 3];
+         if throttle >= 80_000 {
+             next = error.map(|e| integrate(e, dt));
+             next[2] = (z + next[2]).clamp(-200_000, 200_000);
+-            if self.trim || x.abs().max(y.abs()) > 200_000 {
+-                let cap = if self.trim {
+-                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
++            if boost || x.abs().max(y.abs()) > 200_000 {
++                let cap = if boost {
++                    (200_000 + (throttle - if lateral { 80_000 } else { 220_000 }) * 25 * 3 / 8)
++                        .min(850_000)
+                 } else {
+                     200_000
+                 };
+                 for (i, old) in [x, y].into_iter().enumerate() {
+-                    let step = if self.trim { next[i] * 25 / 2 } else { next[i] };
++                    let step = if boost { next[i] * 25 / 2 } else { next[i] };
+                     next[i] = (old + step)
+                         .clamp(-cap, cap)
+                         .clamp(old - 25000, old + 25000);
+--- a/software/fixed/src/lib.rs
++++ b/software/fixed/src/lib.rs
+@@ -455,6 +455,11 @@
+             let angles = self.observer.angles();
+             plan.rates = control::rates(target, angles);
+             plan.throttle = t;
++            self.pid.support(
++                a[2],
++                old.is_none() || accel_us > old_accel,
++                self.guard.mode == Mode::Pilot,
++            );
+             let drive = self.pid.step(plan.rates, gyro, t, dt);
+             if window != 0 {
+                 if let Some(reason) =
+--- a/software/fixed/src/split.rs
++++ b/software/fixed/src/split.rs
+@@ -186,6 +186,7 @@
+         let now = s.time_us;
+         self.seq = self.seq.saturating_add(1);
+         let mut dt = self.period;
++        let accel_fresh = self.previous.is_none() || accel_us > self.accel_us;
+         if let Some(old) = self.previous {
+             let gap = now.saturating_sub(old.time_us);
+             self.failed |= gap < u64::from(self.period)
+@@ -232,6 +233,12 @@
+                 *r += d;
+             }
+         }
++        let pilot = self.plan.mode == Mode::Pilot
++            && radio.is_some_and(|c| {
++                c.enabled && (0..=500_000).contains(&c.age_us) && c.throttle <= 2000
++            });
++        self.pid
++            .support(i32::from(s.accel[2]), s.accel_valid && accel_fresh, pilot);
+         let drive = self.pid.step(rates, gyro, self.plan.throttle, dt);
+         (drive.motors, job)
+     }
+--- a/software/fixed/src/observer.rs
++++ b/software/fixed/src/observer.rs
+@@ -108,6 +108,9 @@
+         divide(i64::from(self.0) << 24, den.0)
+     }
+     fn wrap(self) -> Self {
++        if (-PI..PI).contains(&self) {
++            return self;
++        }
+         let tau = PI + PI;
+         let mut a = Q(self.0 % tau.0);
+         if a >= PI {
+@@ -119,6 +122,18 @@
+         a
+     }
+     fn trig(self) -> (Self, Self) {
++        // For |a| <= 2^-6, z <= 4096. The correction to -z/2
++        // is nonnegative and <= 4096*171/2^24 < 0.5. Ties round up.
++        // The small sine terms fit i32, including |a| * 683.
++        if self.0.unsigned_abs() <= 1 << 18 {
++            let a = self.0.abs();
++            let z = ((i64::from(a) * i64::from(a) + (1 << 23)) >> 24) as i32;
++            let term = |x: i32| (z * x + (1 << 23)) >> 24;
++            let k = -2796203 + term(139810 - term(3329));
++            let correction = ((i64::from(z) * i64::from(k) + (1 << 23)) >> 24) as i32;
++            let sin = a + ((a * correction + (1 << 23)) >> 24);
++            return (Q(ONE.0 - z / 2), Q(if self.0 < 0 { -sin } else { sin }));
++        }
+         let t = self.wrap();
+         let mut a = t.abs();
+         let neg = a > HALF_PI;
+@@ -164,13 +179,40 @@
+     }
+ }
+
++// Near level try cos(pitch) = 1. Accept only if the unsigned
++// remainder proves exact truncation. An overestimate wraps above ct.
++// |n| <= 2^31 * q(7500), so the guess is below 2^25.
++fn yaw_increment(n: i64, ct: Q) -> Q {
++    let guess = (n.unsigned_abs() >> 24) as u32;
++    if ct.0 > 0
++        && n.unsigned_abs()
++            .wrapping_sub(u64::from(guess) * ct.0 as u64)
++            < ct.0 as u64
++    {
++        Q(if n < 0 { -(guess as i32) } else { guess as i32 })
++    } else {
++        divide(n, ct.0)
++    }
++}
++
++fn smoothing(dt: Q) -> Q {
++    // Exact constant fold of the common 2.5 ms observer window.
++    if dt == q(2500) {
++        const D: i64 = q(2500).0 as i64;
++        Q(((D << 24) / (q(70000).0 as i64 + D)) as i32)
++    } else {
++        dt.ratio(q(70000) + dt)
++    }
++}
++
+ fn advance(angles: [Q; 3], [p, q_rate, w]: [Q; 3], dt: Q) -> Option<([Q; 3], [Q; 2])> {
+     let (cr, sr) = angles[0].trig();
+     let (ct, st) = angles[1].trig();
+     if ct == ZERO || ct.abs() < q(100) {
+         return None;
+     }
+-    let yaw = divide(i64::from((sr * q_rate + cr * w).0) * i64::from(dt.0), ct.0);
++    let n = i64::from((sr * q_rate + cr * w).0) * i64::from(dt.0);
++    let yaw = yaw_increment(n, ct);
+     let delta = [p * dt + st * yaw, (cr * q_rate - sr * w) * dt, yaw];
+     Some((
+         core::array::from_fn(|i| angles[i] + delta[i]),
+@@ -316,7 +358,7 @@
+             f[1] + kd * change[1] - turn * f[0],
+         ];
+         if let Some(a) = acc {
+-            let smooth = dt.ratio(q(70000) + dt);
++            let smooth = smoothing(dt);
+             for i in 0..2 {
+                 let residual = q(a[i].clamp(-25599, 25599) * 5000) - f[i];
+                 self.force[i] = self.force[i] + (speed - kd) * residual;
+@@ -531,3 +573,28 @@
+         }
+     }
+ }
++
++#[test]
++fn shortcuts_match_original_q24_math() {
++    // Every input to the short polynomial, plus its two neighbours.
++    for x in -262145i32..=262145 {
++        let a = Q(x.abs());
++        let z = a * a;
++        let c = ONE + z * (q(-500000) + z * (Q(699051) + z * (Q(-23302) + z * Q(416))));
++        let s = a * (ONE + z * (Q(-2796203) + z * (Q(139810) - z * Q(3329))));
++        let actual = Q(x).trig();
++        assert_eq!((actual.0 .0, actual.1 .0), (c.0, s.0 * x.signum()));
++    }
++    for us in 2000..=7500 {
++        let dt = q(us);
++        assert_eq!(smoothing(dt).0, dt.ratio(q(70000) + dt).0);
++        for w in [i32::MIN, -32768, -1, 0, 1, 32768, i32::MAX] {
++            for c in [q(100).0, ONE.0 - 1, ONE.0, ONE.0 + 1, -ONE.0] {
++                for step in [dt.0, dt.0 / 2] {
++                    let n = i64::from(w) * i64::from(step);
++                    assert_eq!(yaw_increment(n, Q(c)).0, divide(n, c).0);
++                }
++            }
++        }
++    }
++}
+--- a/software/contest/src/present.rs
++++ b/software/contest/src/present.rs
+@@ -47,6 +47,13 @@
+     gains: CascadeGains,
+     integral: [f32; 3],
+     inhibited: bool,
++    support_us: u16,
++    support_z: f32,
++    response_us: u32,
++    response_t: f32,
++    response_z: f32,
++    window_us: u16,
++    held_us: u16,
+     trim: bool,
+     previous: Option<[f32; 3]>,
+ }
+@@ -57,6 +64,13 @@
+             gains,
+             integral: [0.; 3],
+             inhibited: false,
++            support_us: 0,
++            support_z: 0.,
++            response_us: 0,
++            response_t: 0.,
++            response_z: 0.,
++            window_us: 0,
++            held_us: 0,
+             trim: false,
+             previous: None,
+         }
+@@ -74,9 +88,30 @@
+ }
+
+ impl ControlLaw for TunedCascadeLaw {
++    fn support(&mut self, z: f32, fresh: bool, pilot: bool) {
++        if !pilot {
++            self.support_us = 0;
++            self.response_us = 0;
++            self.window_us = 0;
++            self.held_us = 0;
++        }
++        self.support_z = if !pilot {
++            0.
++        } else if fresh {
++            z
++        } else {
++            f32::NEG_INFINITY
++        };
++    }
++
+     fn reset(&mut self) {
+         self.integral = [0.; 3];
+         self.inhibited = false;
++        self.support_us = 0;
++        self.support_z = 0.;
++        self.response_us = 0;
++        self.window_us = 0;
++        self.held_us = 0;
+         self.trim = false;
+         self.previous = None;
+     }
+@@ -105,10 +140,86 @@
+                     && gyro[2].abs() >= 0.08
+                     && z.abs() >= 0.025
+                     && x.abs().min(y.abs()) >= 0.025));
++        // Require recent vertical acceleration and roll or pitch motion
++        // in the direction of the accumulated correction.
++        let z_support = core::mem::take(&mut self.support_z);
++        let aligned = (x <= -0.04 && gyro[0] <= -0.025)
++            || (x >= 0.04 && gyro[0] >= 0.025)
++            || (y <= -0.04 && gyro[1] <= -0.025)
++            || (y >= 0.04 && gyro[1] >= 0.025);
++        let eligible = !self.inhibited
++            && throttle >= 0.09
++            && g.ki == 0.04
++            && g.yaw_ki == 0.05
++            && target[2] == 0.
++            && (target[0] - inp.angles[0]).abs() <= 0.08
++            && (target[1] - inp.angles[1]).abs() <= 0.08
++            && gyro.iter().all(|v| v.abs() < 0.30);
++        let lateral = if eligible && aligned {
++            let us = inp.dt_us;
++            let us = us.min(5000) as u16;
++            self.response_us = self.response_us.saturating_sub(u32::from(us));
++            if z_support == f32::NEG_INFINITY {
++                self.held_us = self.held_us.saturating_add(us);
++                if self.held_us > 2500 {
++                    self.support_us = 0;
++                    self.response_us = 0;
++                    self.window_us = 0;
++                }
++                self.support_us >= 60_000 && self.response_us != 0
++            } else {
++                let us = (us + core::mem::take(&mut self.held_us).min(2500)).min(5000);
++                let evidence = if z_support >= 14. {
++                    self.support_us = 0;
++                    self.response_us = 0;
++                    false
++                } else if throttle >= 0.22 {
++                    z_support >= 10.
++                } else {
++                    (1.0..6.5).contains(&z_support)
++                };
++                self.support_us = if evidence {
++                    self.support_us.saturating_add(us).min(65_000)
++                } else {
++                    self.support_us.saturating_sub(2 * us)
++                };
++                // Compare successive 32 ms windows. Constant force or constant
++                // thrust cannot renew authority. Held samples update neither endpoint.
++                if !evidence {
++                    self.window_us = 0;
++                } else if self.window_us == 0 {
++                    self.window_us = us;
++                    self.response_t = throttle;
++                    self.response_z = z_support;
++                } else if self.window_us >= 32_000 {
++                    let delta_z = z_support - self.response_z;
++                    let delta_t = throttle - self.response_t;
++                    if delta_t.abs() >= 0.012
++                        && delta_z.abs() >= 0.12
++                        && (delta_t > 0.) == (delta_z > 0.)
++                    {
++                        self.response_us = 160_000;
++                    }
++                    self.window_us = us;
++                    self.response_t = throttle;
++                    self.response_z = z_support;
++                } else {
++                    self.window_us += us;
++                }
++                self.support_us >= 60_000 && self.response_us != 0
++            }
++        } else {
++            self.support_us = 0;
++            self.window_us = 0;
++            self.response_us = 0;
++            self.held_us = 0;
++            false
++        };
++        let boost = self.trim || lateral;
+         // Default ki=0.04. Boost to 0.50 and scale extra effort by headroom.
+         // Limit the change to 0.001 effort per axis even when closing the gate.
+-        let cap = if self.trim {
+-            (0.2 + (throttle - 0.22) * 25. * 0.375).min(0.85)
++        let cap = if boost {
++            (0.2 + (throttle - if lateral { 0.08 } else { 0.22 }) * 25. * 0.375).min(0.85)
+         } else {
+             0.2
+         };
+@@ -129,10 +240,10 @@
+             next_i[axis] = if inp.throttle >= 0.08 {
+                 let delta = error * inp.dt;
+                 let old = self.integral[axis];
+-                if axis == 2 || (!self.trim && x.abs().max(y.abs()) <= 0.2) {
++                if axis == 2 || (!boost && x.abs().max(y.abs()) <= 0.2) {
+                     (old + delta).clamp(-0.2, 0.2)
+                 } else {
+-                    let step = if self.trim { delta * 12.5 } else { delta };
++                    let step = if boost { delta * 12.5 } else { delta };
+                     (old + step)
+                         .clamp(-cap, cap)
+                         .clamp(old - 0.025, old + 0.025)
+--- a/software/contest/src/shell.rs
++++ b/software/contest/src/shell.rs
+@@ -47,6 +47,7 @@
+
+ /// Pluggable flight control law evaluated inside `Shell<F, C>`.
+ pub trait ControlLaw {
++    fn support(&mut self, _z: f32, _fresh: bool, _pilot: bool) {}
+     fn reset(&mut self);
+     fn step(&mut self, inp: &LawInput) -> Option<[f32; 4]>;
+ }
+@@ -1962,6 +1963,8 @@
+                 prev_motors: self.prev_motors,
+                 takeoff_confirmed: self.safety.takeoff_confirmed,
+             };
++            self.law
++                .support(input.accel[2], law_in.imu_fresh, d.mode == Mode::Pilot);
+             let out = self.law.step(&law_in)?;
+             if let Some((w_us, w_dt)) = safety_window {
+                 if self

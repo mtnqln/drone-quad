@@ -1,6 +1,8 @@
 """Run round 4 in disposable copies with the project Rust environment."""
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import gzip
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +16,7 @@ import study
 TUNE = 2200000
 FINAL = 2250000
 ITEMS = ('flights', 'faults', 'timing')
+BASELINE = 'b1dcbe4c97ff61879ac9d2fb81bd36ee882d081d'
 study.OUT /= 'round4'
 study.CANDIDATES = ('I', 'J', 'K')
 
@@ -43,9 +46,14 @@ def flights(name, base, n, groups):
     dest = study.OUT / f'{name}-{base}'
     dest.mkdir(parents=True, exist_ok=True)
     jobs = [(cell, group) for group in groups for cell in range(4)]
+    manifest = repr((name, base, n, jobs))
+    if base == FINAL:
+        manifest = repr((manifest, BASELINE, digest(HERE / 'run.py'),
+                         digest(HERE / f'{name}.patch') if name != 'old' else None))
+    manifest += '\n'
     if not (dest / 'manifest').exists():
-        (dest / 'manifest').write_text(repr((name, base, n, jobs)) + '\n')
-    elif (dest / 'manifest').read_text() != repr((name, base, n, jobs)) + '\n':
+        (dest / 'manifest').write_text(manifest)
+    elif (dest / 'manifest').read_text() != manifest:
         raise ValueError(f'run parameters changed in {dest}')
     exe = study.build(name)
 
@@ -84,31 +92,51 @@ def flights(name, base, n, groups):
     return dest
 
 
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def final(candidate):
     versions = ('old', candidate)
     study.OUT.mkdir(parents=True, exist_ok=True)
+    identity = f'{candidate} patch SHA256 `{digest(HERE / f"{candidate}.patch")}`'
+    registered = subprocess.check_output(
+        ['git', 'show', 'HEAD:software/research/SOURCES.md'], cwd=study.ROOT,
+        text=True,
+    )
+    if identity not in registered:
+        raise ValueError('commit the final candidate and its digest in SOURCES.md first')
+    subprocess.run(
+        ['git', 'diff', '--exit-code', BASELINE, '--', 'software/vol', 'software/fixed',
+         'software/contest', 'software/simu', 'software/port', 'software/research/src',
+         'software/research/steady323/study.py', 'software/research/steady323/trials.rs',
+         'software/research/steady323/judge.py', 'software/research/integral_judge.py'],
+        cwd=study.ROOT.parent, check=True,
+    )
     marker = study.OUT / 'final-selection'
     with marker.open('a+') as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         f.seek(0)
         previous = f.read()
-        if previous and previous != candidate + '\n':
-            raise ValueError('final seeds already assigned to another candidate')
+        if previous and previous != identity + '\n':
+            raise ValueError('final seeds already assigned to another patch')
         if not previous:
-            f.write(candidate + '\n')
-    if all((HERE / f'{name}-{item}.gz').exists() for name in versions for item in ITEMS):
-        raise FileExistsError('Retired final. Use audit for the archived records.')
-    for name in versions:
-        dest = flights(name, FINAL, 200, range(46))
-        for item in ITEMS:
-            archive = HERE / f'{name}-{item}.gz'
-            data = gzip.compress((dest / item).read_bytes(), mtime=0)
-            if archive.exists():
-                if archive.read_bytes() != data:
-                    raise ValueError(archive)
-            else:
-                pending = archive.with_suffix('.part')
-                pending.write_bytes(data)
-                pending.replace(archive)
+            f.write(identity + '\n')
+            f.flush()
+        if all((HERE / f'{name}-{item}.gz').exists() for name in versions for item in ITEMS):
+            raise FileExistsError('Retired final. Use audit for the archived records.')
+        for name in versions:
+            dest = flights(name, FINAL, 200, range(46))
+            for item in ITEMS:
+                archive = HERE / f'{name}-{item}.gz'
+                data = gzip.compress((dest / item).read_bytes(), mtime=0)
+                if archive.exists():
+                    if archive.read_bytes() != data:
+                        raise ValueError(archive)
+                else:
+                    pending = archive.with_suffix('.part')
+                    pending.write_bytes(data)
+                    pending.replace(archive)
 
 
 def audit(candidate):
