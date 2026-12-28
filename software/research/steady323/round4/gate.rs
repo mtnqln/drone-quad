@@ -181,11 +181,13 @@ fn inhibition_wins_on_the_triggering_tick_and_after_throttle_rises() {
 fn touchdown_with_throttle_held_releases_authority() {
     for dt in [500, 1000] {
         let (mut controller, mut last) = flying::<UnderTest>(dt);
+        let throttle = lift(450_000 - dt).throttle;
         series(
             &mut controller,
             dt,
             500_000,
             |at| Reading {
+                throttle,
                 z: match at {
                     0..=3999 => 30.,
                     4000..=17999 => 4.,
@@ -205,7 +207,11 @@ fn touchdown_with_throttle_held_releases_authority() {
             &mut controller,
             dt,
             350_000,
-            |_| Reading { z: 11., ..LEVEL },
+            |_| Reading {
+                throttle,
+                z: 11.,
+                ..LEVEL
+            },
             ordinary,
         );
     }

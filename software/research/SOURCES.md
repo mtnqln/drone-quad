@@ -1773,3 +1773,22 @@ additional tests run only in disposable copies. Sensor restraint,
 contact, actuator response and cycle estimates remain simulation or
 replay evidence. The body and IMU can give ambiguous signals while
 restrained, so the tested waveforms give no general free-flight proof.
+
+In a separate tuning-seed replay, [read-only controller taps](steady323/round4/evidence.tsv)
+counted 5,184,000 control updates across the four load groups. Vertical
+force and matching rotation coincided on 103,554/120,579 gust updates
+(grand/petit), but the duration reached 60 ms on zero gust, descent or
+low-battery updates and on only 221 grand weak-motor updates. No window
+met the thrust-response criterion and the lateral path opened zero
+times. These counts include active updates before the scored window.
+The reproduction command is `nice python3 -B research/steady323/round4/evidence.py`.
+
+**Project checks.** Workspace fmt, clippy with `-D warnings`,
+`./software/drone test`, `./software/drone firmware`,
+`./software/drone crossfire` and `python3 -B outils/spec.py check`
+all exited 0 on the live tree. Crossfire printed GOOD and ran 30
+virtual-board tests with zero skips, including the 200-board campaign.
+The isolated K regressions passed 460 tests, with the pre-existing
+`present_margins_hold` and issue 282 weak-motor knock tests ignored by
+default. All eight final margins passed in both versions. The holdout
+and archive check exited 0. The holdout judge exited 1 as expected.
