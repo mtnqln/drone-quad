@@ -161,7 +161,9 @@ fn first_ground_contact_past_sixty_degrees_is_not_the_end() {
         .into_iter()
         .find(|p| p.nom.starts_with("grand"))
         .unwrap();
-    let f = fly(grand, 945200, false, &Change::NONE, |_, _| {});
+    // Issue 363: the flight of seed 945200 is now cut before 16 s. This one has the property
+    // with the kernels before and after PR 317.
+    let f = fly(grand, 2_800_471, false, &Change::NONE, |_, _| {});
     assert!(f.ended_over);
     assert_eq!(f.contact_peak, 1.);
     let cut = f.stop.unwrap();
@@ -263,12 +265,14 @@ fn rolling_contact_has_three_distinct_times() {
     let stop = f.stop.unwrap();
     assert!(stop.touching);
     assert_eq!(stop.reason, "WildTakeoff");
-    assert_eq!(f.powered_ticks, 72);
-    assert_eq!(f.at_horizon_ms, 36.);
     assert_eq!(f.first_command, 1.);
-    assert!((f.contact.unwrap() - 12.8675).abs() < 1e-8);
-    assert!((f.wreck.unwrap() - 12.966).abs() < 1e-8);
-    assert!((stop.t - 13.002).abs() < 1e-8);
+    // The tick of the tip-over depends on the kernel (issue 363): check the clocks, not values.
+    let (contact, wreck) = (f.contact.unwrap(), f.wreck.unwrap());
+    assert!(contact < wreck && wreck < stop.t);
+    // On the ground and over from the tip-over to the cut.
+    let ms = f64::from(f.powered_ticks) / 2.;
+    assert!((ms - 1000. * (stop.t - wreck)).abs() < 1e-6, "{ms}");
+    assert_eq!(f.at_horizon_ms, ms);
 }
 
 #[test]
