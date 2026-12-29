@@ -3,7 +3,11 @@
 The port receives commands from an AI and passes them to the flight kernel.
 The AI can be written in Python, C or Rust: only the message format matters.
 The AI asks, the kernel decides. It cannot command the motors, arm, or cancel a stop.
-Everything is tested in simulation. The physical link (UART, SPI...) is still to be chosen.
+Everything is tested in simulation. The physical link (UART, SPI...) is still to be chosen ([issue #29](https://github.com/mtnqln/drone-quad/issues/29)).
+
+## Byte-stream framing and UNO Q design
+- [`src/transport.rs`](src/transport.rs) provides a generic, `no_std` COBS + `0x00` byte-stream transport (`port::transport::SerialLink`) wrapping `Port` with loss, noise, overflow, and resync handling.
+- [`UNO_Q.md`](UNO_Q.md) documents the Arduino UNO Q Linux-side pin/voltage findings, wiring and baud-rate options, free UART status on each flight board, and the simulated Linux-side Python sender ([`examples/uno_q_sender.py`](examples/uno_q_sender.py)).
 
 ## Send a command in Python
 
