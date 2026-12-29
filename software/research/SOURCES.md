@@ -612,6 +612,16 @@ raw IMU before rounding, throttle, estimated angles and motor commands
 until the first cut. Next, log each Crash condition separately to distinguish
 rolling from recovery. No hardware validation.
 
+#### Crash condition attribution for issue 282
+
+Historical shadow replays attribute the 41 delayed study-three ground cuts
+to braking (27), flip (6), roll tumble (2), pitch tumble (1), and UpsideDown
+(5). Both arithmetic versions of airborne recovery seed `1308116` cut by pitch
+tumble. The f32 trace passes all braking gates except the hold at an earlier
+airborne window. A fourth rule remains open because a safe distinction
+between rolling and recovery is unverified.
+[Report and reproduction](crash282/README.md) · [Per-case table](crash282/attribution.csv)
+
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
 | Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |
