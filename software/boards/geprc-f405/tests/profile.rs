@@ -1,11 +1,11 @@
-use firmware::profile::{self, Settings, CURRENT, DRONE, DRONE_NAME, GRAND_DRONE, PETIT_DRONE};
-use std::fs;
-use std::path::PathBuf;
+use firmware::profile::{self, Settings, CURRENT, DRONE, DRONE_NAME, DRONE_TAG};
+use std::{env, fs, path::PathBuf};
 
 fn interface(relative: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../partage/interfaces")
-        .join(relative);
+    let root = env::var_os("DRONE_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    let path = root.join("partage/interfaces").join(relative);
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
@@ -127,23 +127,22 @@ fn yaml_settings(relative: &str, name: &'static str) -> Settings {
 }
 
 #[test]
-fn profiles_match_published_interfaces() {
-    let grand = yaml_settings("software.yaml", "grand-drone");
-    let petit = yaml_settings("petit-drone/software.yaml", "petit-drone");
-    assert_eq!(GRAND_DRONE, grand);
-    assert_eq!(PETIT_DRONE, petit);
-}
-
-#[test]
-fn current_profile_follows_the_selected_feature() {
-    let selected = if cfg!(feature = "grand-drone") {
-        GRAND_DRONE
+fn current_profile_matches_published_interface() {
+    let rel = if DRONE == "grand-drone" {
+        "software.yaml".to_string()
     } else {
-        PETIT_DRONE
+        format!("{DRONE}/software.yaml")
     };
-    assert_eq!(CURRENT, selected);
+    let expected = yaml_settings(&rel, DRONE);
+    assert_eq!(CURRENT, expected);
     assert_eq!(DRONE, CURRENT.name);
     assert_eq!(std::str::from_utf8(&DRONE_NAME).unwrap(), CURRENT.name);
+    const { assert!(DRONE_TAG != 0 && DRONE_TAG != u32::MAX) };
+    match DRONE {
+        "grand-drone" => assert_eq!(DRONE_TAG, u32::from_le_bytes(*b"GRND")),
+        "petit-drone" => assert_eq!(DRONE_TAG, u32::from_le_bytes(*b"PETT")),
+        _ => {}
+    }
 }
 
 #[test]

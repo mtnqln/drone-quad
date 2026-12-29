@@ -32,9 +32,15 @@ The first start downloads the window crates into `software/build/cargo`. The cra
 
 ## Compared with the web page
 
-- **Missing:** a real board in the settings, spoken announcements when the state changes.
-- **Different:** the font has no real bold face, a long source name is cut (whole name in the tooltip), and the "No data" action says to start the program again.
-- `PageUp`, `PageDown`, `Home` and `End` scroll the page. `Tab` and `Enter` work on both buttons.
+- **Added for parity (issue 279):**
+  - Flight header `Settings` button toggling the hint (`./software/drone desktop --settings`, simulated board only).
+  - Accessible labels on the 3D drone drawing (`Drone tilt` / `Drone tilt unknown`) and stick gauges (including throttle/yaw/pitch/roll percentages).
+  - `SerialUnverified` warning banner (`Serial settings path — not verified on real hardware.`) and board line suffix when `supported` is true (still no real serial port can be opened from this CLI).
+  - Fallback saved status message when `saved && ok && message.is_none()`, and `message` fallbacks on `Unknown` and `Unsupported` screens.
+  - `Confirm values` and `Save to board memory` buttons disabled when `can_confirm` / `can_save` is false.
+- **Missing:** a real board in the settings CLI, spoken live-region announcements when the state changes.
+- **Different:** the font has no real bold face, a long source name is cut (whole name in the tooltip), the `Back` button is omitted on Question 1, and the "No data" action says to start the program again.
+- `PageUp`, `PageDown`, `Home` and `End` scroll the page. `Tab` and `Enter` work on all header buttons and `Details`.
 
 ## Measured
 

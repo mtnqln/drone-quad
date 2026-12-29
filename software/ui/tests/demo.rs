@@ -134,6 +134,16 @@ fn demo_runs_all_events_and_loops_for_petit_drone() {
     check_demo_drone(&PETIT_DRONE);
 }
 
+#[test]
+fn demo_runs_all_events_and_loops_for_fake_third_drone() {
+    static THIRD_DRONE: simu::params::ParamsDrone = simu::params::ParamsDrone {
+        nom: "third-drone",
+        fraction_descente: 0.735,
+        ..PETIT_DRONE
+    };
+    check_demo_drone(&THIRD_DRONE);
+}
+
 /// The kernel counts a turn to the left as positive. On the page a stick goes the way of the thumb.
 #[test]
 fn a_right_turn_goes_right_on_the_sticks_and_on_the_drone() {

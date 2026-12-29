@@ -28,11 +28,7 @@ pub fn trim(pilot: &mut Pilote, power: Option<Power>) {
 /// Fixed descent throttle of the kernel in this simulator, as a part of the hover throttle.
 /// Same values as `Noyau::new`.
 fn descent_part(p: &ParamsDrone) -> f64 {
-    if p.nom == "grand-drone" {
-        0.746
-    } else {
-        0.744
-    }
+    p.fraction_descente
 }
 
 /// Radio silent from 2 s, so the kernel goes down blindly from about `altitude`.

@@ -8,6 +8,8 @@ publish = false
 motors = []
 # Bench image that turns one motor at a time and cannot fly. Off by default.
 motor-test = ["motors"]
+# Compatibility shorthands for existing commands; any drone in partage/interfaces/
+# can be selected via DRONE=<name> without adding a Cargo feature here.
 grand-drone = []
 petit-drone = []
 

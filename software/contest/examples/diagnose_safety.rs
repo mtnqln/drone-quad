@@ -794,7 +794,7 @@ fn section_2_prop_loss() {
     }
 
     println!("\n--- grand-drone single-gain sweeps (at 2.0 s / dur 3.5 s and at 2.5 s / dur 4.0 s, 400 Hz) ---");
-    let grand = TOUS[0];
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
     for (at_us, dur_us) in [(2_000_000, 3_500_000), (2_500_000, 4_000_000)] {
         println!(
             "\n  [grand 400 Hz @ {:.1}s] Sweep ki (DEFAULT others):",
@@ -1116,9 +1116,11 @@ fn section_3_margins_and_gusts() {
     println!("SECTION 3: vols.rs marges_de_stabilite & gains_study.rs pure gust");
     println!("================================================================");
 
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
+    let petit = ParamsDrone::par_nom("petit-drone").unwrap();
     let specs = [
         (
-            TOUS[0],
+            grand,
             12_500u32,
             4.0_f64,
             &[
@@ -1128,7 +1130,7 @@ fn section_3_margins_and_gusts() {
             ][..],
         ),
         (
-            TOUS[1],
+            petit,
             2_500u32,
             1.8_f64,
             &[
@@ -1206,7 +1208,7 @@ fn section_3_margins_and_gusts() {
     const BASE_FINAL: u64 = 0x5000_0000;
     for (p, profiles) in [
         (
-            TOUS[0],
+            grand,
             &[
                 ("DEFAULT", Gains::DEFAULT),
                 ("c8", C8),
@@ -1214,7 +1216,7 @@ fn section_3_margins_and_gusts() {
             ][..],
         ),
         (
-            TOUS[1],
+            petit,
             &[
                 ("DEFAULT", Gains::DEFAULT),
                 ("c8", C8),

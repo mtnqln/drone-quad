@@ -22,7 +22,7 @@ sys.path.insert(0, str(RACINE))
 from software.contrats import MOTEURS_QUAD_X  # noqa: E402
 from software.simulation.capteurs import ConfigCapteurs  # noqa: E402
 from software.simulation.modele import ParametresDynamique  # noqa: E402
-from software.specs import DRONES, GRAVITE_M_S2, charger_specs  # noqa: E402
+from software.specs import DRONES, GRAVITE_M_S2, charger_specs, find_drones  # noqa: E402
 
 CIBLE = RACINE / "software" / "simu" / "src" / "params_generes.rs"
 
@@ -44,14 +44,25 @@ def nom_constante(drone: str) -> str:
     return drone.upper().replace("-", "_")
 
 
-def constante_rust(nom_const: str, drone: str) -> str:
-    specs = charger_specs(drone)
+def constante_rust(nom_const: str, drone: str, racine: Path | None = None) -> str:
+    specs = charger_specs(drone) if racine is None else charger_specs(drone, racine=racine)
     dyn = ParametresDynamique.depuis_specs(specs)
     cap = ConfigCapteurs.depuis_specs(specs)
     statuts = dict(dyn.statuts_parametres)
     statuts.update(cap.statuts_parametres)
     lignes_statuts = "\n".join(
         f'        ("{cle}", "{valeur}"),' for cle, valeur in sorted(statuts.items())
+    )
+    bat = specs.batterie
+    batterie_rust = (
+        "BatteryLimits {\n"
+        f"        valid_min_v: {nombre(bat.valid_min_v)},\n"
+        f"        valid_max_v: {nombre(bat.valid_max_v)},\n"
+        f"        arm_min_v: {nombre(bat.arm_min_v)},\n"
+        f"        warn_v: {nombre(bat.warn_v)},\n"
+        f"        limit_v: {nombre(bat.limit_v)},\n"
+        f"        throttle_floor: {nombre(bat.throttle_floor)},\n"
+        "    }"
     )
     champs = [
         ("masse_totale_kg", nombre(dyn.masse_kg)),
@@ -76,6 +87,8 @@ def constante_rust(nom_const: str, drone: str) -> str:
         ("timeout_failsafe_radio_s", nombre(specs.timeout_failsafe_radio_s)),
         ("timeout_superviseur_ia_s", nombre(specs.timeout_superviseur_ia_s)),
         ("rotation_stationnaire_hz", liste(specs.rotation_stationnaire_hz)),
+        ("fraction_descente", nombre(specs.fraction_descente)),
+        ("batterie", batterie_rust),
     ]
     corps = "\n".join(f"    {cle}: {val}," for cle, val in champs)
     return (
@@ -85,7 +98,8 @@ def constante_rust(nom_const: str, drone: str) -> str:
     )
 
 
-def generer() -> str:
+def generer(racine: Path | None = None) -> str:
+    drones = DRONES if racine is None else find_drones(racine)
     signes = {
         "SIGNES_ROULIS": [m.signe_roulis for m in MOTEURS_QUAD_X],
         "SIGNES_TANGAGE": [m.signe_tangage for m in MOTEURS_QUAD_X],
@@ -95,18 +109,19 @@ def generer() -> str:
         "// FICHIER GÉNÉRÉ par software/simu/reference/generer_params.py : ne pas modifier.\n"
         "// Sources : software/specs.py, partage/interfaces/*.yaml et valeurs par défaut\n"
         "// de software/simulation/modele.py et capteurs.py.\n"
-        "use crate::params::ParamsDrone;\n\n"
+        "use crate::params::ParamsDrone;\n"
+        "use controle::battery::BatteryLimits;\n\n"
         f"pub const GRAVITE_M_S2: f64 = {nombre(GRAVITE_M_S2)};\n\n"
         "/// Signe de chaque moteur (M1..M4) sur le couple de roulis, de tangage et de lacet.\n"
     ]
     for cle, valeurs in signes.items():
         morceaux.append(f"pub const {cle}: [f64; 4] = {liste(valeurs)};\n")
     morceaux.append("\n")
-    for drone in DRONES:
-        morceaux.append(constante_rust(nom_constante(drone), drone))
+    for drone in drones:
+        morceaux.append(constante_rust(nom_constante(drone), drone, racine=racine))
         morceaux.append("\n")
-    references = ", ".join(f"&{nom_constante(drone)}" for drone in DRONES)
-    morceaux.append(f"pub const TOUS: [&ParamsDrone; {len(DRONES)}] = [{references}];\n")
+    references = ", ".join(f"&{nom_constante(drone)}" for drone in drones)
+    morceaux.append(f"pub const TOUS: [&ParamsDrone; {len(drones)}] = [{references}];\n")
     return "".join(morceaux)
 
 

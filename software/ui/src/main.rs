@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use simu::params_generes::{GRAND_DRONE, PETIT_DRONE};
+use simu::{params::ParamsDrone, params_generes::TOUS};
 use std::{
     env,
     net::SocketAddr,
@@ -16,9 +16,12 @@ use ui::{
 const DEFAULT_PORT: u16 = 8765;
 
 fn usage() {
-    eprintln!("Usage: ui [grand-drone|petit-drone] [--port N] [--no-open] [--settings | --settings-port PATH]");
-    eprintln!("  grand-drone          440 mm drone demo (default)");
-    eprintln!("  petit-drone          260 mm indoor drone demo");
+    let names = TOUS.iter().map(|d| d.nom).collect::<Vec<_>>().join("|");
+    eprintln!("Usage: ui [{names}] [--port N] [--no-open] [--settings | --settings-port PATH]");
+    eprintln!(
+        "  <drone>              Drone demo ({names}; default: {})",
+        TOUS[0].nom
+    );
     eprintln!(
         "  --port N             Local port on 127.0.0.1 (default: {DEFAULT_PORT}, 0 for automatic)"
     );
@@ -63,7 +66,7 @@ fn try_open_browser(url: &str) {
 }
 
 fn main() -> ExitCode {
-    let mut drone = &GRAND_DRONE;
+    let mut drone = TOUS[0];
     let mut port = DEFAULT_PORT;
     let mut open_browser = true;
     let mut settings_sim = false;
@@ -71,9 +74,11 @@ fn main() -> ExitCode {
 
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
+        if let Some(found) = ParamsDrone::par_nom(arg.as_str()) {
+            drone = found;
+            continue;
+        }
         match arg.as_str() {
-            "grand-drone" => drone = &GRAND_DRONE,
-            "petit-drone" => drone = &PETIT_DRONE,
             "--no-open" => open_browser = false,
             "--settings" => settings_sim = true,
             "--settings-port" => {
