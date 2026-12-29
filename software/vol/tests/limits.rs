@@ -1130,4 +1130,60 @@ mod crate_limits {
         assert_eq!(try_arm(0.39), Mode::Pilot);
         assert_eq!(try_arm(0.41), Mode::Idle);
     }
+
+    #[test]
+    fn descent_landing_and_full_stick_limits_are_pinned() {
+        use super::descent::Descent;
+        // Full-stick low thrust (0.15 * base) holds while age < 700_000 us.
+        let mut d = Descent::default();
+        d.full_stick = true;
+        let base = 0.25_f32;
+        // Entry at age = 0 immediately applies 0.15 * base before the first 50 ms window.
+        let t0 = d.step([0., 0., 9.81], 1_000, 0, base).unwrap();
+        assert!((t0 - base * 0.15).abs() < 1e-6);
+        let mut d = Descent::default();
+        d.full_stick = true;
+        let mut t = 0.0;
+        for step in 0..14 {
+            // 14 windows of 50 ms: last window at age = 650_000 < 700_000.
+            let age = step * 50_000;
+            t = d.step([0., 0., 9.81], 50_000, age, base).unwrap();
+        }
+        assert!((t - base * 0.15).abs() < 1e-6);
+        // At age = 700_000, full_stick unload ends and throttle returns to base (unchanged z).
+        let t_after = d.step([0., 0., 9.81], 50_000, 700_000, base).unwrap();
+        assert!((t_after - base).abs() < 1e-6);
+
+        // Landing detection: supported counts windows with age >= 2_600_000 and
+        // |force - 9.81| < 0.5; cuts when age >= 3_000_000 && supported >= 300_000.
+        let run_land = |force_z: f32, start_age: u32, windows: u32| -> Option<f32> {
+            let mut d = Descent::default();
+            let mut last = None;
+            for i in 0..windows {
+                let age = start_age + i * 50_000;
+                last = d.step([0., 0., force_z], 50_000, age, base);
+            }
+            last
+        };
+        // 5 windows from 2_600_000 -> supported = 250_000 (< 300_000), age = 2_800_000 -> Some.
+        // 6 windows from 2_750_000 -> ages 2_750k..=3_000k, supported = 300_000 -> None!
+        assert!(run_land(9.81, 2_750_000, 5).is_some());
+        assert_eq!(run_land(9.81, 2_750_000, 6), None);
+        // Just outside |force - 9.81| < 0.5 (9.81 + 0.5 = 10.31) must not land.
+        assert!(run_land(10.31, 2_750_000, 6).is_some());
+        assert_eq!(run_land(10.30, 2_750_000, 6), None);
+        // Starting at 2_550_000: first window does not count (< 2_600_000), so 6 windows only
+        // give 250_000 supported and must not cut even if age reaches 3_000_000.
+        let mut early = Descent::default();
+        assert!(early
+            .step([0., 0., 9.81], 50_000, 2_550_000, base)
+            .is_some());
+        for i in 0..5 {
+            assert!(early
+                .step([0., 0., 9.81], 50_000, 2_800_000 + i * 50_000, base)
+                .is_some());
+        }
+        // Sixth window at 2_800k + 250k = 3_050_000 reaches 300_000 supported and cuts.
+        assert_eq!(early.step([0., 0., 9.81], 50_000, 3_050_000, base), None);
+    }
 }
