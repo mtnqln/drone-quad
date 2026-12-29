@@ -51,7 +51,7 @@ pub(crate) struct Controller {
     integral: [i32; 3],
     inhibited: bool,
     trim: bool,
-    previous: Option<[i32; 3]>,
+    previous: Option<[i32; 2]>,
 }
 
 pub(crate) struct Drive {
@@ -63,20 +63,26 @@ pub(crate) struct Drive {
 // dt in 125..=5000. Split at 1000 with like-signed remainders.
 // |e| <= 133e6, so both products and the sum fit i32.
 fn integrate(e: i32, dt: u32) -> i32 {
-    if dt == 500 {
-        return e / 2000;
+    match dt {
+        250 => e / 4000,
+        500 => e / 2000,
+        1000 => e / 1000,
+        2000 => e / 500,
+        2500 => e / 400,
+        _ => {
+            let us = dt as i32;
+            ((e / 1000) * us + (e % 1000) * us / 1000) / 1000
+        }
     }
-    if dt == 250 {
-        return e / 4000;
-    }
-    let us = dt as i32;
-    ((e / 1000) * us + (e % 1000) * us / 1000) / 1000
 }
 
 fn derivative(diff: i32, dt: u32) -> i32 {
-    // |diff| <= 254e6, so the common 500 us tick needs no division.
+    // |diff| <= 254e6, so common ticks need no division.
     if dt == 500 {
         return (diff * 6).clamp(-65000, 65000);
+    }
+    if dt == 1000 {
+        return (diff.clamp(-21667, 21667) * 3).clamp(-65000, 65000);
     }
     // At 5000 us even 108334 already saturates.
     (diff.clamp(-108334, 108334) * 3000 / dt.max(1) as i32).clamp(-65000, 65000)
@@ -134,8 +140,10 @@ impl Controller {
                 for (i, old) in [x, y].into_iter().enumerate() {
                     let step = if self.trim { next[i] * 25 / 2 } else { next[i] };
                     next[i] = (old + step)
-                        .clamp(-cap, cap)
-                        .clamp(old - 25000, old + 25000);
+                        .max(-cap)
+                        .min(cap)
+                        .max(old - 25000)
+                        .min(old + 25000);
                 }
             } else {
                 next[0] = (x + next[0]).clamp(-200_000, 200_000);
@@ -144,8 +152,8 @@ impl Controller {
         } else {
             // Reserve room for yaw to reset. No growth at low throttle.
             let limit = (120_000 - z.abs() * 5 / 8).max(0);
-            next[0] = x - x.clamp(-limit, limit);
-            next[1] = y - y.clamp(-limit, limit);
+            next[0] = x - x.max(-limit).min(limit);
+            next[1] = y - y.max(-limit).min(limit);
         }
         let effort = core::array::from_fn(|i| {
             let e = error[i];
@@ -157,7 +165,7 @@ impl Controller {
                 e * 3 / 25 + next[i] / 25 - d
             }
         });
-        self.previous = Some(gyro);
+        self.previous = Some([gyro[0], gyro[1]]);
         let (axes, motors, limited) = mix(throttle, effort);
         if !limited {
             self.integral = next;
@@ -187,7 +195,7 @@ fn mix(t: i32, [mut x, mut y, z]: [i32; 3]) -> ([i32; 3], [u16; 4], bool) {
         y = y.signum() * (cap - x.abs());
     }
     let width = span.min(cap);
-    let mid = t.clamp(width, 1_000_000 - width);
+    let mid = t.max(width).min(1_000_000 - width);
     let [a, b, c, d] = [mid - x + y, mid - x - y, mid + x + y, mid + x - y];
     let room = if z >= 0 {
         (1_000_000 - a.max(d)).min(b.min(c))
@@ -195,11 +203,11 @@ fn mix(t: i32, [mut x, mut y, z]: [i32; 3]) -> ([i32; 3], [u16; 4], bool) {
         a.min(d).min(1_000_000 - b.max(c))
     };
     let room = room.max(0);
-    let yaw = z.clamp(-room, room);
+    let yaw = z.max(-room).min(room);
     let limited = span > cap || mid != t || t == width || t == 1_000_000 - width || z.abs() >= room;
     (
         [x, y, yaw],
-        [a + yaw, b - yaw, c - yaw, d + yaw].map(|m| ((m + 250) / 500) as u16),
+        [a + yaw, b - yaw, c - yaw, d + yaw].map(|m| ((m + 250) as u32 / 500) as u16),
         limited,
     )
 }

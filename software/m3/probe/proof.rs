@@ -461,6 +461,110 @@ proofs! {
         let (x, y) = (f64::from_bits(pair(a, b)), f64::from_bits(pair(c, d)));
         double(x * y + x) ^ double(x / y - y) ^ u64::from(float(x as f32)) ^ u64::from(x < y)
     }
+    p_extra(a, b, c, d) {
+        pair(extra(a, b, c), d)
+    }
+}
+
+/// Extra Thumb-2 encodings emitted by optimized integer kernels.
+#[cfg(target_arch = "arm")]
+fn extra(a: u32, b: u32, c: u32) -> u32 {
+    let mut buf = [0u8; 4];
+    let o: u32;
+    let idx = c & 3;
+    let ptr = buf.as_mut_ptr();
+    unsafe {
+        core::arch::asm!(
+            "adds.w r3, r0, r1",
+            "adcs {t1}, r0, #7",
+            "it cs",
+            "addcs {t1}, {t1}, #19",
+            "orrs.w {t2}, r0, r1, asr #5",
+            "it eq",
+            "addeq {t2}, {t2}, #29",
+            "eors.w {t3}, r0, r1, asr #5",
+            "it mi",
+            "addmi {t3}, {t3}, #31",
+            "adds.w {t4}, r0, r1, lsr #5",
+            "it cs",
+            "addcs {t4}, {t4}, #41",
+            "rsb.w r3, r0, r1, lsr #5",
+            "tst.n r0, r1",
+            "it ne",
+            "addne r3, r3, #43",
+            "asrs.n r0, r1, #3",
+            "add r3, r3, r0",
+            "strb.n r0, [{ptr}, #1]",
+            "tbh [pc, {idx}, lsl #1]",
+            "20:",
+            ".hword (21f - 20b) / 2",
+            ".hword (22f - 20b) / 2",
+            ".hword (23f - 20b) / 2",
+            ".hword (24f - 20b) / 2",
+            "21:",
+            "add r3, r3, #11",
+            "b 25f",
+            "22:",
+            "add r3, r3, #23",
+            "b 25f",
+            "23:",
+            "add r3, r3, #37",
+            "b 25f",
+            "24:",
+            "add r3, r3, #53",
+            "25:",
+            "eor r3, r3, {t1}",
+            "add r3, r3, {t2}",
+            "eor r3, r3, {t3}",
+            "add r3, r3, {t4}",
+            inlateout("r0") a => _,
+            in("r1") b,
+            idx = in(reg) idx,
+            ptr = in(reg) ptr,
+            out("r3") o,
+            t1 = out(reg) _,
+            t2 = out(reg) _,
+            t3 = out(reg) _,
+            t4 = out(reg) _,
+        );
+    }
+    o.wrapping_add(u32::from(buf[1]))
+}
+#[cfg(not(target_arch = "arm"))]
+fn extra(a: u32, b: u32, c: u32) -> u32 {
+    let asr5 = (b as i32 >> 5) as u32;
+    let lsr5 = b >> 5;
+    let (sum0, c0) = a.overflowing_add(b);
+    let _ = sum0;
+    let (mut t1, c1) = a.overflowing_add(7);
+    let (t1b, c2) = t1.overflowing_add(u32::from(c0));
+    t1 = t1b;
+    if c1 || c2 {
+        t1 = t1.wrapping_add(19);
+    }
+    let mut t2 = a | asr5;
+    if t2 == 0 {
+        t2 = t2.wrapping_add(29);
+    }
+    let mut t3 = a ^ asr5;
+    if t3 >> 31 != 0 {
+        t3 = t3.wrapping_add(31);
+    }
+    let (mut t4, c4) = a.overflowing_add(lsr5);
+    if c4 {
+        t4 = t4.wrapping_add(41);
+    }
+    let mut r3 = lsr5.wrapping_sub(a);
+    if a & b != 0 {
+        r3 = r3.wrapping_add(43);
+    }
+    let r0 = (b as i32 >> 3) as u32;
+    r3 = r3.wrapping_add(r0);
+    let buf1 = r0 as u8;
+    r3 = r3.wrapping_add([11, 23, 37, 53][(c & 3) as usize]);
+    r3 = (r3 ^ t1).wrapping_add(t2);
+    r3 = (r3 ^ t3).wrapping_add(t4);
+    r3.wrapping_add(u32::from(buf1))
 }
 
 trait SqrtLike {

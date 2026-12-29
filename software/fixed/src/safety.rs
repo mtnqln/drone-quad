@@ -2,6 +2,66 @@
 //! Acceleration enters at 200 counts per m/s². Only vertical force is needed.
 use crate::control::Drive;
 
+/// Exact `(i64::from(d) * i64::from(dt) / 30_000) as i32` for `|d| <= 327_680_000`, `dt <= 7500`.
+fn filter_delta(d: i32, dt: u32) -> i32 {
+    match dt {
+        500 => d / 60,
+        1000 => d / 30,
+        2000 => d / 15,
+        2500 => d / 12,
+        _ => {
+            let q = d / 30_000;
+            let r = d - q * 30_000;
+            let us = dt as i32;
+            q * us + r * us / 30_000
+        }
+    }
+}
+
+/// Exact `n / 1_000_000` for `n <= 3.3e16` without 64-bit division helpers.
+fn div_u64_1m(n: u64) -> u64 {
+    let m = n >> 6;
+    if m <= u32::MAX as u64 {
+        u64::from(m as u32 / 15625)
+    } else {
+        let hi = (m >> 32) as u32;
+        let q2 = hi / 15625;
+        let r2 = hi % 15625;
+        let mid = (r2 << 16) | ((m as u32) >> 16);
+        let q1 = mid / 15625;
+        let r1 = mid % 15625;
+        let lo = (r1 << 16) | (m as u32 & 0xffff);
+        let q0 = lo / 15625;
+        (u64::from(q2) << 32) | (u64::from(q1) << 16) | u64::from(q0)
+    }
+}
+
+/// Exact `diff * i64::from(dt) / 10000` for `|diff| <= 33_000_000_000`, `dt <= 7500`.
+fn scale_10k(diff: i64, dt: u32) -> i64 {
+    let neg = diff < 0;
+    let mag = match dt {
+        2500 => diff.unsigned_abs() >> 2,
+        _ => {
+            let m = (diff.unsigned_abs() * u64::from(dt)) >> 4;
+            if m <= u32::MAX as u64 {
+                u64::from(m as u32 / 625)
+            } else {
+                let hi = (m >> 16) as u32;
+                let q1 = hi / 625;
+                let r1 = hi % 625;
+                let lo = (r1 << 16) | (m as u32 & 0xffff);
+                let q0 = lo / 625;
+                (u64::from(q1) << 16) | u64::from(q0)
+            }
+        }
+    };
+    if neg {
+        -(mag as i64)
+    } else {
+        mag as i64
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CutReason {
     WildTakeoff,
@@ -93,7 +153,7 @@ impl Safety {
     fn filter(&mut self, z: i32, dt: u32) {
         let z = z * 5000;
         let old = self.z.get_or_insert(z);
-        *old += (i64::from(z - *old) * i64::from(dt) / 30_000) as i32;
+        *old += filter_delta(z - *old, dt);
     }
     pub fn idle(&mut self, z: Option<i32>, dt: u32) {
         if let Some(z) = z {
@@ -232,13 +292,13 @@ impl Safety {
                 let dot = |v: [i32; 3]| {
                     i64::from(v[0]) * i64::from(gyro[0]) + i64::from(v[1]) * i64::from(gyro[1])
                 };
-                let speed = dot(gyro) / 1_000_000;
+                let speed = div_u64_1m(dot(gyro) as u64) as i64;
                 let held = self.axes[0]
                     .runaway
                     .max(self.axes[1].runaway)
                     .max(self.spiral);
                 if held == 0 || held >= 55000 {
-                    self.peak += (speed - self.peak) * i64::from(dt) / 10000;
+                    self.peak += scale_10k(speed - self.peak, dt);
                 }
                 self.peak = self.peak.max(speed);
                 let diverging = tilt >= 160000 && speed * 10 >= self.peak * 9;
@@ -290,5 +350,93 @@ impl Safety {
         let stuck = throttle > t
             && (0..2).any(|i| mag[i] >= p && drive.error[i].abs() >= e && gyro[i].abs() <= 350000);
         hold(&mut self.blocked, stuck, dt, 580000).then_some(Blocked)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_safety_math_matches_wide_division() {
+        for dt in [1, 125, 250, 500, 1000, 1999, 2000, 2001, 2500, 5000, 7500] {
+            for d in [
+                -327_680_000,
+                -30_001,
+                -30_000,
+                -29_999,
+                -1,
+                0,
+                1,
+                29_999,
+                30_000,
+                30_001,
+                327_680_000,
+            ] {
+                assert_eq!(
+                    filter_delta(d, dt),
+                    (i64::from(d) * i64::from(dt) / 30_000) as i32,
+                    "d={d} dt={dt}"
+                );
+            }
+            for diff in [
+                -33_000_000_000i64,
+                -10_001,
+                -10_000,
+                -9_999,
+                -4,
+                -3,
+                -1,
+                0,
+                1,
+                3,
+                4,
+                9_999,
+                10_000,
+                10_001,
+                33_000_000_000,
+            ] {
+                assert_eq!(
+                    scale_10k(diff, dt),
+                    diff * i64::from(dt) / 10000,
+                    "diff={diff} dt={dt}"
+                );
+            }
+        }
+        for n in [
+            0u64,
+            1,
+            999_999,
+            1_000_000,
+            (u64::from(u32::MAX) << 6),
+            (u64::from(u32::MAX) << 6) + 64,
+            33_000_000_000_000_000,
+        ] {
+            assert_eq!(div_u64_1m(n), n / 1_000_000, "n={n}");
+        }
+        let mut seed = 0x3450_0202u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for _ in 0..200_000 {
+            let d = (next() % 655_360_001) as i32 - 327_680_000;
+            let dt = next() % 7500 + 1;
+            assert_eq!(
+                filter_delta(d, dt),
+                (i64::from(d) * i64::from(dt) / 30_000) as i32
+            );
+            let n = (u64::from(next()) << 24 ^ u64::from(next())) % 33_000_000_000_000_001;
+            assert_eq!(div_u64_1m(n), n / 1_000_000);
+            let mag = (u64::from(next()) << 10 ^ u64::from(next())) % 33_000_000_001;
+            let diff = if next() & 1 == 0 {
+                mag as i64
+            } else {
+                -(mag as i64)
+            };
+            assert_eq!(scale_10k(diff, dt), diff * i64::from(dt) / 10000);
+        }
     }
 }
