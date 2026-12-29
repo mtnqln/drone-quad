@@ -65,3 +65,39 @@ against the numerical #323 and historical #313 criteria separately. Use the
 10% primary #323 threshold on both drones across the pilot assumptions
 when considering further calibration investigation. A simulated score
 cannot establish safety for a firmware feature.
+
+## Reproduction and archive
+
+From `software/`, use the pinned Rust 1.98.1 toolchain with the project's
+offline Cargo cache and `CARGO_BUILD_JOBS=4`. Generated Rust sources live
+under the ignored `build/steady-trim/` directory during the build.
+
+```sh
+python3 -B -m unittest discover -s research/steady323/trim
+nice python3 -B research/steady323/trim/run.py negative-control
+nice python3 -B research/steady323/trim/run.py smoke
+nice python3 -B research/steady323/trim/run.py campaign
+nice python3 -B research/steady323/trim/run.py audit
+nice rustup run 1.98.1 cargo test --offline --locked --workspace
+python3 -B -m unittest discover -s research/steady323/approach
+```
+
+- [Paired records](paired.tsv.xz) include the evaluator's 12 result fields,
+  scored tick count, first stop time in scored-flight microseconds (−1
+  means no stop), transmitter accounting and practice accounting.
+  `original` comes from the untouched evaluator. Its tick count and
+  first stop time are copied from B for the archive because the
+  untouched evaluator does not expose them. `practice_flags` is a
+  bitmask from lowest to highest bit for crash, fall, stop, impact and
+  shake. A zero practice seed denotes a flight without practice.
+- [Primary scores](primary.tsv) report the four mean errors per drone and
+  the paired recovery and residual intervals for all six conditions.
+- [Cell scores](cells.tsv) give every group and kernel/rate combination,
+  the largest paired angle and halfway regressions, and old, new,
+  newly raised and cleared safety flags. [Trim counts](trim.tsv) show
+  how often the pilot clicked, hit the travel limit, changed the decoded
+  request, or failed in practice.
+- [Screening failures](screen.tsv) list failed numerical checks on these
+  flights. The dedicated fault and restraint suites, linked Crossfire
+  timing, stability margins, ground and arm conditions with saved trim,
+  and bench validation remain **not verified** here.
