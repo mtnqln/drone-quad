@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import random
 import shutil
-from statistics import mean
+from statistics import mean, quantiles
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -37,6 +37,7 @@ COMPARISONS = (("B", "A"), *((base, change) for p in PROFILES for base, change i
 )))
 CAMPAIGN = (2600000, 200)
 SMOKE = (2601000, 2)
+HOLDOUT = (2700000, 200)
 MASK64 = (1 << 64) - 1
 PRACTICE_DOMAIN = 0x5452_494D_5052_4143
 BOOTSTRAP_SEED = 323
@@ -165,6 +166,7 @@ def checked(raw, base, count):
     paired = pair(read_rows(raw), expected, MODES)
     seeds = {drone: set() for drone in DRONES}
     for (drone, hz, kernel, group, index), arms in paired.items():
+        check_live_descent(arms)
         seed = mixed_seed(base, drone, group, index)
         if arms["B"].seed != seed:
             raise ValueError(f"wrong mixed seed: {drone} {hz} {kernel} {group} {index}")
@@ -172,6 +174,15 @@ def checked(raw, base, count):
     if any(len(s) != len(GROUP_TAGS) * count for s in seeds.values()):
         raise ValueError("repeated seeds within a drone")
     return paired, set.union(*seeds.values())
+
+
+def check_live_descent(arms):
+    if arms["B"].group != "descent_real":
+        return
+    for speed in ("slow", "nominal", "fast"):
+        for control, variant in (("B", f"T_live_{speed}"), ("A", f"AT_live_{speed}")):
+            if replace(arms[variant], mode=control) != arms[control]:
+                raise ValueError(f"live trim changed real descent: {arms[variant]}")
 
 
 def edit(path, old, new):
@@ -288,6 +299,14 @@ def percent_change(old, new):
     return math.inf if new else 0.0
 
 
+def primary_indices(paired, count, drone, profile, groups):
+    modes = ("B", "A", f"T_{profile}", f"AT_{profile}")
+    for index in range(count):
+        cells = [paired[drone, hz, kernel, group, index]
+                 for hz, kernel, group in product(RATES, KERNELS, groups)]
+        yield tuple(mean(cell[mode].angle for cell in cells) for mode in modes)
+
+
 def primary(paired, count):
     rng = random.Random(BOOTSTRAP_SEED)
     draws = [[rng.randrange(count) for _ in range(count)] for _ in range(BOOTSTRAPS)]
@@ -295,17 +314,31 @@ def primary(paired, count):
               "B_minus_T_deg", "T_minus_AT_deg", "recovery_pct", "recovery_lo", "recovery_hi",
               "remaining_pct", "remaining_lo", "remaining_hi")]
     for drone, profile in product(DRONES, PROFILES):
-        modes = ("B", "A", f"T_{profile}", f"AT_{profile}")
-        indices = []
-        for i in range(count):
-            cells = [paired[drone, hz, kernel, group, i]
-                     for hz, kernel, group in product(RATES, KERNELS, PRIMARY)]
-            indices.append(tuple(mean(cell[mode].angle for cell in cells) for mode in modes))
+        indices = list(primary_indices(paired, count, drone, profile, PRIMARY))
         b, a, t, at = map(mean, zip(*indices))
         (recovery, remain), lo, hi = bootstrap(indices, draws)
         table.append((drone, profile, b, a, t, at, -percent_change(b, a), b - t, t - at,
                       recovery, lo[0], hi[0], remain, lo[1], hi[1]))
     return table
+
+
+def seed_spread(indices):
+    for old, new in ((0, 2), (2, 3)):
+        cuts = quantiles((r[old] - r[new] for r in indices), n=20, method="inclusive")
+        yield from (cuts[0], cuts[9], cuts[18])
+
+
+def sensitivity(cohorts):
+    yield ("seed_base", "n_indices", "drone", "profile", "scope", "B_deg", "A_deg", "T_deg",
+           "AT_deg", "recovery_pct", "remaining_pct", "B_minus_T_p05_deg", "B_minus_T_p50_deg",
+           "B_minus_T_p95_deg", "T_minus_AT_p05_deg", "T_minus_AT_p50_deg", "T_minus_AT_p95_deg")
+    scopes = (("gust_descent", PRIMARY), ("gust", ("gust",)))
+    for base, count, paired in cohorts:
+        for drone, profile, (scope, groups) in product(DRONES, PROFILES, scopes):
+            indices = list(primary_indices(paired, count, drone, profile, groups))
+            means = tuple(map(mean, zip(*indices)))
+            yield (base, count, drone, profile, scope, *means, *effects(*means),
+                   *seed_spread(indices))
 
 
 def cell_summaries(paired, count):
@@ -420,19 +453,22 @@ def earlier_seeds():
 
 def seed_report(paired, new):
     earlier = earlier_seeds()
-    expected_smoke = {mixed_seed(SMOKE[0], d, g, i)
-                      for d, g, i in product(DRONES, GROUP_TAGS, range(SMOKE[1]))}
-    expected_campaign = {mixed_seed(CAMPAIGN[0], d, g, i)
-                         for d, g, i in product(DRONES, GROUP_TAGS, range(CAMPAIGN[1]))}
+    seen = set(earlier)
+    for base, count in (SMOKE, CAMPAIGN, HOLDOUT):
+        scored = {mixed_seed(base, d, g, i)
+                  for d, g, i in product(DRONES, GROUP_TAGS, range(count))}
+        practice_domain = {mix(seed ^ PRACTICE_DOMAIN) for seed in scored}
+        if scored & practice_domain or seen & (scored | practice_domain):
+            raise ValueError(f"seed domains overlap at {base}")
+        seen.update(scored | practice_domain)
     practice = {r.practice_seed for modes in paired.values() for r in modes.values()
                 if "_frozen_" in r.mode}
-    if (expected_smoke & expected_campaign or (expected_smoke | expected_campaign) & earlier or
-            practice & (earlier | expected_smoke | expected_campaign) or len(practice) != len(new)):
-        raise ValueError("seed domains overlap")
+    if practice != {mix(seed ^ PRACTICE_DOMAIN) for seed in new}:
+        raise ValueError("practice seeds differ from the expected domain")
     expected = len(paired) // (len(KERNELS) * len(RATES))
     return (f"{expected} drone/group/index assignments, {len(new)} distinct mixed seeds, "
             f"{expected - len(new)} cross-drone collisions, {len(practice)} distinct practice "
-            f"seeds, 0 overlaps with smoke/campaign counterparts or {len(earlier)} earlier seeds")
+            f"seeds, 0 overlaps between smoke, campaign, holdout and {len(earlier)} earlier seeds")
 
 
 def reports(paired, count):
@@ -443,12 +479,22 @@ def reports(paired, count):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("smoke", "campaign", "audit", "negative-control"))
+    parser.add_argument("command", choices=("smoke", "campaign", "audit", "negative-control",
+                                            "sensitivity"))
     command = parser.parse_args().command
     if command == "negative-control":
         OUT.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=OUT) as work:
             build(Path(work), test=False, negative_control=True)
+        return
+    if command == "sensitivity":
+        with lzma.open(ARCHIVE, "rt") as source:
+            campaign, _ = checked(source.read(), *CAMPAIGN)
+        holdout, seeds = checked(collect(*HOLDOUT, test=False), *HOLDOUT)
+        print(seed_report(holdout, seeds))
+        path = HERE / "seed-sensitivity.tsv"
+        path.write_text(tsv(sensitivity([(*CAMPAIGN, campaign), (*HOLDOUT, holdout)])))
+        print(f"{command}: {len(holdout)} fresh paired flights, {len(holdout) * len(MODES)} records")
         return
     base, count = SMOKE if command == "smoke" else CAMPAIGN
     if command == "audit":

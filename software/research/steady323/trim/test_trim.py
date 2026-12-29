@@ -41,6 +41,23 @@ class PairsTest(TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.pair([self.row, replace(self.records[1], **changes), self.records[2]])
 
+    def test_live_trim_is_disabled_throughout_real_descent(self):
+        profiles = [p for p in run.PROFILES if p.startswith("live_")]
+        for group in ("descent_real", "gust"):
+            baseline = replace(self.row, group=group)
+            calibrated = replace(baseline, mode="A", angle=1.5)
+            arms = {r.mode: r for r in (baseline, calibrated)}
+            for profile in profiles:
+                for mode, control in ((f"T_{profile}", baseline), (f"AT_{profile}", calibrated)):
+                    arms[mode] = replace(control, mode=mode)
+            run.check_live_descent(arms)
+            arms["AT_live_nominal"] = replace(arms["AT_live_nominal"], clicks=1)
+            if group == "descent_real":
+                with self.assertRaisesRegex(ValueError, "live trim changed real descent"):
+                    run.check_live_descent(arms)
+            else:
+                run.check_live_descent(arms)
+
 
 class StatisticsTest(TestCase):
     def test_signed_and_unbounded_recovery(self):
@@ -62,3 +79,9 @@ class StatisticsTest(TestCase):
         self.assertIsNone(lo[0])
         self.assertIsNone(hi[0])
         self.assertAlmostEqual(lo[1], 20.0)
+
+    def test_seed_spread_uses_signed_paired_degree_differences(self):
+        indices = [(4, 2, 5, 3), (6, 3, 5, 5), (10, 4, 6, 7)]
+        expected = (-0.8, 1, 3.7, -0.9, 0, 1.8)
+        for actual, expected_cut in zip(run.seed_spread(indices), expected, strict=True):
+            self.assertAlmostEqual(actual, expected_cut)
