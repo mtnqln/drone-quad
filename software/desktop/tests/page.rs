@@ -201,7 +201,11 @@ fn every_level_fits_at_every_width() {
         ] {
             for (light, details) in [(false, false), (true, true)] {
                 let mut window = Window::new(size);
-                window.page = Page { light, details };
+                window.page = Page {
+                    light,
+                    details,
+                    ..Page::default()
+                };
                 window.paint(&view, vec![]);
                 // Details are higher than the window: look at all of it.
                 let shapes = window.paint(&view, vec![]);
@@ -322,9 +326,14 @@ fn mouse_and_keyboard_open_details_and_change_the_theme() {
     click(&mut window, "Dark theme");
     assert!(!window.page.light);
 
-    // Tab goes to the theme, then to "Details".
+    // Tab goes to "Settings", then to the theme, then to "Details".
     let mut window = Window::new([1000.0, 720.0]);
     window.paint(&view, vec![]);
+    window.key(&view, Key::Tab);
+    window.key(&view, Key::Enter);
+    assert!(window.page.settings_hint && !window.page.light && !window.page.details);
+    window.key(&view, Key::Enter);
+    assert!(!window.page.settings_hint);
     window.key(&view, Key::Tab);
     window.key(&view, Key::Enter);
     assert!(window.page.light && !window.page.details);
@@ -346,4 +355,90 @@ fn mouse_and_keyboard_open_details_and_change_the_theme() {
         window.paint(&view, vec![]);
     }
     assert!(place(&mut window).is_none_or(|after| after.y < before.y));
+}
+
+#[test]
+fn settings_button_toggles_the_hint() {
+    let view = view(ready(), false);
+    let mut window = Window::new([1000.0, 720.0]);
+    let click = |window: &mut Window, name: &str| {
+        let texts = texts(&window.paint(&view, vec![]));
+        let at = texts.iter().find(|(t, _)| t == name).unwrap().1.center();
+        for pressed in [true, false] {
+            let button = Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            window.paint(&view, vec![Event::PointerMoved(at), button]);
+        }
+    };
+    let hint = "To change settings of a simulated board, start ./software/drone desktop --settings. For a real board, use the web page.";
+    let initial = texts(&window.paint(&view, vec![]));
+    assert!(has(&initial, "Settings"));
+    assert!(!has(&initial, hint));
+
+    click(&mut window, "Settings");
+    let open = texts(&window.paint(&view, vec![]));
+    assert!(has(&open, hint));
+    assert_fits(&window.paint(&view, vec![]), [1000.0, 720.0], "settings hint");
+
+    click(&mut window, "Settings");
+    let closed = texts(&window.paint(&view, vec![]));
+    assert!(!has(&closed, hint));
+}
+
+#[test]
+fn drone_and_sticks_have_accessible_labels() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    look::install(&ctx);
+    let mut page = Page::default();
+    let run = |page: &mut Page, v: &View| {
+        let mut labels = Vec::new();
+        for _ in 0..2 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, [1000.0, 720.0].into())),
+                ..RawInput::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| page.show(ui, v));
+            out.textures_delta.clear();
+            if let Some(u) = out.platform_output.accesskit_update {
+                labels.extend(u.nodes.into_iter().filter_map(|(_, n)| {
+                    n.label().or_else(|| n.value()).map(String::from)
+                }));
+            }
+        }
+        labels
+    };
+
+    let labels = run(&mut page, &view(ready(), false));
+    assert!(labels.iter().any(|l| l == "Drone tilt"), "{labels:?}");
+    assert!(
+        labels
+            .iter()
+            .any(|l| l == "Left stick throttle 100% · yaw -100%"),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|l| l == "Right stick pitch +100% · roll +100%"),
+        "{labels:?}"
+    );
+
+    let labels = run(&mut page, &view(ready(), true));
+    assert!(
+        labels.iter().any(|l| l == "Drone tilt unknown"),
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|l| l == "Left stick unknown"),
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|l| l == "Right stick unknown"),
+        "{labels:?}"
+    );
 }

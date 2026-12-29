@@ -18,11 +18,14 @@ const CAPTION_H: f32 = 22.0;
 const READOUTS_H: f32 = 72.0;
 const SUMMARY_H: f32 = 46.0;
 
+const SETTINGS_HINT: &str = "To change settings of a simulated board, start ./software/drone desktop --settings. For a real board, use the web page.";
+
 /// What the person chose in the window. Nothing here comes from the drone.
 #[derive(Default)]
 pub struct Page {
     pub light: bool,
     pub details: bool,
+    pub settings_hint: bool,
 }
 
 /// The sizes of one frame.
@@ -102,6 +105,10 @@ impl Page {
 
     fn card(&mut self, ui: &mut Ui, view: &View, f: &Frame, bottom: f32) {
         self.header(ui, view, f);
+        if self.settings_hint {
+            ui.add_space(10.0);
+            settings_hint_box(ui, f);
+        }
         ui.add_space(f.gap);
         let mut below = f.gap + SUMMARY_H;
         if !view.screen.alarm {
@@ -134,15 +141,25 @@ impl Page {
     fn header(&mut self, ui: &mut Ui, view: &View, f: &Frame) {
         ui.spacing_mut().interact_size.y = 40.0;
         ui.horizontal(|ui| {
-            let label = if self.light {
+            let theme_label = if self.light {
                 "Dark theme"
             } else {
                 "Light theme"
             };
-            let button_w = ui
+            let settings_label = "Settings";
+            let theme_w = ui
                 .painter()
-                .layout_no_wrap(label.into(), font(14.5), f.pal.text);
-            let left = (f.inner - button_w.size().x - 28.0 - 12.0).max(1.0);
+                .layout_no_wrap(theme_label.into(), font(14.5), f.pal.text)
+                .size()
+                .x
+                + 28.0;
+            let settings_w = ui
+                .painter()
+                .layout_no_wrap(settings_label.into(), font(14.5), f.pal.text)
+                .size()
+                .x
+                + 28.0;
+            let left = (f.inner - theme_w - settings_w - 20.0).max(1.0);
             let line = Layout::left_to_right(Align::Center).with_main_wrap(true);
             ui.allocate_ui_with_layout(vec2(left, 25.0), line, |ui| {
                 ui.set_max_width(left);
@@ -154,16 +171,37 @@ impl Page {
                 pill(ui, view, f);
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let text = egui::RichText::new(label).size(14.5);
-                if ui
-                    .add(egui::Button::new(text).min_size(vec2(0.0, 40.0)))
-                    .clicked()
-                {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let settings_btn = egui::Button::new(egui::RichText::new(settings_label).size(14.5))
+                    .min_size(vec2(0.0, 40.0));
+                if ui.add(settings_btn).clicked() {
+                    self.settings_hint = !self.settings_hint;
+                }
+                let theme_btn = egui::Button::new(egui::RichText::new(theme_label).size(14.5))
+                    .min_size(vec2(0.0, 40.0));
+                if ui.add(theme_btn).clicked() {
                     self.light = !self.light;
                 }
             });
         });
     }
+}
+
+fn settings_hint_box(ui: &mut Ui, f: &Frame) {
+    let galley = ui
+        .painter()
+        .layout_job(job(SETTINGS_HINT, 14.0, f.pal.text, (f.inner - 24.0).max(1.0), Align::Min));
+    let (rect, _) = ui.allocate_exact_size(vec2(f.inner, galley.size().y + 20.0), Sense::hover());
+    speak(ui, rect, "settings-hint", SETTINGS_HINT);
+    let p = ui.painter();
+    p.rect(
+        rect,
+        CornerRadius::same(10),
+        f.pal.panel_2,
+        Stroke::new(1.0, f.pal.line),
+        StrokeKind::Inside,
+    );
+    p.galley(rect.min + vec2(12.0, 10.0), galley, f.pal.text);
 }
 
 /// A line that opens and closes what is under it.
@@ -433,7 +471,14 @@ fn dash(ui: &mut Ui, view: &View, f: &Frame, free: f32) {
     let middle = rect.min.y + (height - sticks_h) / 2.0;
     let mut y = middle - needed / 2.0;
     let place = Rect::from_min_size(egui::pos2(x - drone.x / 2.0, y), drone);
-    look::drone(ui.painter(), place, view.pose(), f.pal, f.accent);
+    let pose = view.pose();
+    look::drone(ui.painter(), place, pose, f.pal, f.accent);
+    let drone_label = if pose.is_some() {
+        "Drone tilt"
+    } else {
+        "Drone tilt unknown"
+    };
+    speak(ui, place, "drone", drone_label);
     y += drone.y + gap;
     let place = Rect::from_min_size(egui::pos2(x - icon / 2.0, y), Vec2::splat(icon));
     look::state_icon(ui.painter(), place, view.screen.level, f.accent);
@@ -444,10 +489,13 @@ fn dash(ui: &mut Ui, view: &View, f: &Frame, free: f32) {
     } else {
         (f.inner / 2.0 - 75.0, middle - CAPTION_H / 2.0)
     };
-    for (name, x, stick) in [
+    for (i, (name, x, stick)) in [
         ("Left", x - off, view.sticks()[0]),
         ("Right", x + off, view.sticks()[1]),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let round = Rect::from_center_size(egui::pos2(x, y), Vec2::splat(gauge));
         look::gauge(ui.painter(), round, stick, f.pal, f.accent);
         let caption = if stick.is_some() {
@@ -455,7 +503,11 @@ fn dash(ui: &mut Ui, view: &View, f: &Frame, free: f32) {
         } else {
             format!("{name}: unknown")
         };
-        speak(ui, round, name, &format!("Stick {caption}"));
+        let spoken = match view.stick_caption(i).filter(|_| stick.is_some()) {
+            Some(detail) => format!("{name} stick {detail}"),
+            None => format!("{name} stick unknown"),
+        };
+        speak(ui, round, name, &spoken);
         ui.painter().text(
             round.center_bottom() + vec2(0.0, 4.0),
             egui::Align2::CENTER_TOP,

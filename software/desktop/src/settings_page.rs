@@ -14,7 +14,7 @@ use eframe::egui::{
 use std::time::{Duration, Instant};
 use ui::{
     guide::{self, Answer, Choice, Question, QUESTIONS},
-    settings::{Connection, Phase, SettingState, SettingsService, Snapshot},
+    settings::{BoardKind, Connection, Phase, SettingState, SettingsService, Snapshot},
 };
 
 /// Under this width the main button has a line of its own.
@@ -116,8 +116,16 @@ impl SettingsPage {
                 badge(ui, kind.unwrap_or("Board: not read"), f.pal);
                 ui.add_space(5.0);
                 let board = match snapshot {
-                    Some(s) => format!("Board: {}", s.board),
-                    None => "Board: not read yet.".into(),
+                    Some(s) if s.board_kind == BoardKind::SerialUnverified => {
+                        let name = if s.board.is_empty() {
+                            "serial board"
+                        } else {
+                            &s.board
+                        };
+                        format!("Board: {name} — serial settings path, not verified on hardware.")
+                    }
+                    Some(s) if !s.board.is_empty() => format!("Board: {}", s.board),
+                    _ => "Board: not read yet.".into(),
                 };
                 text(ui, &board, 13.0, f.pal.muted, false);
             },
@@ -130,6 +138,15 @@ impl SettingsPage {
 
     /// What the board said, and what the program is doing.
     fn state(&self, ui: &mut Ui, f: &Frame, now: Instant) {
+        if self
+            .editor
+            .snapshot()
+            .is_some_and(|s| s.board_kind == BoardKind::SerialUnverified && s.supported)
+        {
+            let words = "Serial settings path — not verified on real hardware.";
+            alert(ui, f, words, f.pal.warning);
+            ui.add_space(12.0);
+        }
         if let Some(note) = self.editor.note() {
             let color = match note.level {
                 Level::Good => f.pal.good,
@@ -159,7 +176,10 @@ impl SettingsPage {
                 return;
             }
             Screen::Unsupported => {
-                let words = self.editor.snapshot().and_then(|s| s.error.clone());
+                let words = self
+                    .editor
+                    .snapshot()
+                    .and_then(|s| s.error.clone().or_else(|| s.message.clone()));
                 let words = words.unwrap_or_else(|| {
                     "This board has no settings editor yet. No fields are shown because there is nothing to edit.".into()
                 });
@@ -295,8 +315,19 @@ impl SettingsPage {
             values(ui, f, line, columns);
         }
         let revision = snapshot.values_known.then_some(snapshot.revision);
+        let main_enabled = if to_save {
+            snapshot.can_save
+        } else {
+            snapshot.can_confirm
+        };
         ui.add_space(12.0);
-        let pressed = actions(ui, f, &[("review-back", "Back to questions")], main);
+        let pressed = actions_enabled(
+            ui,
+            f,
+            &[("review-back", "Back to questions")],
+            main,
+            main_enabled,
+        );
         self.shown = revision;
         match (pressed, shown) {
             (Some("review-back"), _) => self.editor.back(),
@@ -629,21 +660,43 @@ fn button_width(ui: &Ui, label: &str) -> f32 {
 
 /// A button with an id that does not depend on the rest of the page, so the keyboard stays on it.
 fn button(ui: &Ui, f: &Frame, id: &str, label: &str, rect: Rect, main: bool) -> Response {
-    let response = ui.interact(rect, Id::unique(id), Sense::click());
-    let enabled = ui.is_enabled();
+    button_enabled(ui, f, id, label, rect, main, ui.is_enabled())
+}
+
+fn button_enabled(
+    ui: &Ui,
+    f: &Frame,
+    id: &str,
+    label: &str,
+    rect: Rect,
+    main: bool,
+    enabled: bool,
+) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(rect, Id::unique(id), sense);
+    let enabled = enabled && ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
-    show_focus(&response);
-    let (fill, text) = match (main, response.hovered()) {
+    if enabled {
+        show_focus(&response);
+    }
+    let (fill, text) = match (main, enabled && response.hovered()) {
         (true, _) => (f.accent, f.pal.on_accent),
         (false, true) => (f.pal.button_hover, f.pal.text),
         (false, false) => (f.pal.button, f.pal.text),
     };
-    let line = if response.has_focus() {
+    let alpha = if enabled { 1.0 } else { 0.45 };
+    let fill = fill.gamma_multiply(alpha);
+    let text = text.gamma_multiply(alpha);
+    let line = if enabled && response.has_focus() {
         Stroke::new(3.0, f.pal.text)
-    } else if response.hovered() {
+    } else if enabled && response.hovered() {
         Stroke::new(1.0, f.pal.muted)
     } else if main {
-        Stroke::new(1.0, f.accent)
+        Stroke::new(1.0, f.accent.gamma_multiply(alpha))
     } else {
         Stroke::new(1.0, f.pal.line)
     };
@@ -671,6 +724,16 @@ fn actions(
     others: &[(&'static str, &str)],
     main: (&'static str, &str),
 ) -> Option<&'static str> {
+    actions_enabled(ui, f, others, main, true)
+}
+
+fn actions_enabled(
+    ui: &mut Ui,
+    f: &Frame,
+    others: &[(&'static str, &str)],
+    main: (&'static str, &str),
+    main_enabled: bool,
+) -> Option<&'static str> {
     const SPACE: f32 = 10.0;
     const HIGH: f32 = 48.0;
     let small = f.window.x <= SMALL;
@@ -696,7 +759,9 @@ fn actions(
     }
     let mut pressed = None;
     for ((id, label), rect) in places {
-        if once(&button(ui, f, id, label, rect, id == main.0)) {
+        let is_main = id == main.0;
+        let enabled = !is_main || main_enabled;
+        if once(&button_enabled(ui, f, id, label, rect, is_main, enabled)) {
             pressed = Some(id);
         }
     }

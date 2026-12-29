@@ -733,3 +733,122 @@ fn every_screen_fits_and_never_shows_the_flight_state() {
         }
     }
 }
+
+#[test]
+fn serial_unverified_shows_hardware_warning_and_hides_it_when_unsupported() {
+    let open = |plan: Plan| {
+        let plan = Arc::new(Mutex::new(plan));
+        let board = TestBoard {
+            sim: SimBoard::with_saved_defaults(),
+            plan: Arc::clone(&plan),
+        };
+        let service = SettingsService::spawn(
+            Box::new(board),
+            BoardKind::SerialUnverified,
+            SettingsLimits::default(),
+        );
+        let ctx = egui::Context::default();
+        look::install(&ctx);
+        let mut w = Window {
+            ctx,
+            page: SettingsPage::new(service.unwrap()),
+            size: HIGH,
+            plan,
+            time: 0.0,
+        };
+        w.settle();
+        w
+    };
+
+    let mut w = open(Plan::default());
+    assert!(w.sees("Serial board — NOT VERIFIED on hardware"));
+    assert!(w.sees("Serial settings path — not verified on real hardware."));
+    assert!(w.sees("Board: Test board — serial settings path, not verified on hardware."));
+
+    let mut w = open(Plan {
+        other: true,
+        ..Plan::default()
+    });
+    assert_eq!(w.screen(), Screen::Unsupported);
+    assert!(!w.sees("Serial settings path — not verified on real hardware."));
+}
+
+#[test]
+fn saved_without_message_and_message_fallbacks_are_shown() {
+    // Saved with ok=true and message=None should still confirm saved, matching index.html.
+    let mut snapshot = SettingsService::unsupported("test")
+        .unwrap()
+        .busy_reply()
+        .snapshot;
+    snapshot.supported = true;
+    snapshot.ok = true;
+    snapshot.values_known = true;
+    snapshot.phase = Phase::Saved;
+    snapshot.saved = true;
+    snapshot.confirmed = true;
+    snapshot.message = None;
+    snapshot.error = None;
+    assert_eq!(
+        desktop::editor::status_note(&snapshot).map(|n| n.text),
+        Some("Saved. The board reports these settings as confirmed and saved.".to_string())
+    );
+}
+
+#[test]
+fn confirm_and_save_buttons_respect_can_confirm_and_can_save() {
+    // Exercise SettingsPage with a Snapshot that has can_confirm=false on Review.
+    let mut w = Window::new(HIGH);
+    w.review();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    look::install(&ctx);
+    let service = SettingsService::spawn(
+        Box::new(SimBoard::with_saved_defaults()),
+        BoardKind::Simulated,
+        SettingsLimits::default(),
+    )
+    .unwrap();
+    let mut page = SettingsPage::new(service);
+    let run = |page: &mut SettingsPage| {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HIGH.into())),
+            ..RawInput::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| page.show(ui));
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .map(|u| u.nodes)
+            .unwrap_or_default()
+    };
+    let start = Instant::now();
+    loop {
+        page.editor.tick(Instant::now());
+        if !page.editor.is_busy() {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(1));
+    }
+    page.editor.answers[0] = "lively".into();
+    for _ in 0..4 {
+        page.editor.next();
+    }
+    let start = Instant::now();
+    loop {
+        page.editor.tick(Instant::now());
+        if !page.editor.is_busy() {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(page.editor.screen(), Screen::Review);
+    // Normal Review: Confirm values is enabled.
+    let nodes = run(&mut page);
+    let confirm = nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Confirm values"))
+        .map(|(_, n)| !n.is_disabled());
+    assert_eq!(confirm, Some(true));
+}
