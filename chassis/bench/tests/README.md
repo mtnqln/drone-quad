@@ -1,6 +1,6 @@
 # Chassis bench bad-design boundary tests
 
-Completes `chassis/bench/examples/` and `chassis/bench/test_runner.py` so every limit in [`../limits.yaml`](../limits.yaml) is proven with bad/good boundary pairs for both drones (`petit-drone` and `grand-drone`) and motor-version overrides (`grand-drone/28xx`, `petit-drone/25xx`, `petit-drone/20xx`), or flagged because it cannot fail today.
+Completes `chassis/bench/examples/` and `chassis/bench/test_runner.py` so every limit in [`../limits.yaml`](../limits.yaml) is proven with bad/good boundary pairs for both drones (`petit-drone` and `grand-drone`) and every motor-version override (`grand-drone/28xx`, `petit-drone/25xx`, `petit-drone/20xx`), or flagged because it cannot fail today.
 
 ```
 python3 -B chassis/bench/tests/run.py                              # all pairs, 3 processes at most
@@ -8,7 +8,7 @@ python3 -B chassis/bench/tests/run.py grand version patched        # subset by g
 python3 -B chassis/bench/tests/run.py print.bed_z                  # one or more limit ids
 ```
 
-`run.py` checks coverage against `limits.yaml` (all 35 limits accounted for, and every active limit whose `grand-drone` value differs from `petit-drone` covered by a `grand-drone` pair), runs each bad and good design through the real `chassis/bench/run.py` with 1 CPU per worker (at most 3 processes), and verifies:
+`run.py` checks coverage against `limits.yaml` (all 35 limits accounted for, and every active limit whose `grand-drone` value differs from `petit-drone` covered by a `grand-drone` pair, and every value under `versions` covered by a pair of that version), runs each bad and good design through the real `chassis/bench/run.py` with 1 CPU per worker (at most 3 processes), and verifies:
 - every bad design is **rejected** with its exact expected limit id(s) and no crash or extra failure,
 - every good design just inside the same limit is **accepted**,
 - every limit listed as un-failable stays **not judged** on the real `limits.yaml`.
@@ -33,12 +33,20 @@ Four of the 35 limits in `limits.yaml` can never reject a design on the common b
 | Hole | Fix |
 |---|---|
 | `commun/test_gcode.py` parsed temperatures with `S(\d+)`, truncating decimals (`M104 S230.5` -> `230`, `M140 S70.5` -> `70`) and crashing on `M109 R` / `M190 R`. | Parse all `[SR]([\d.]+)` values; unit tests in `chassis/commun/test_gcode_unit.py`. |
-| `commun/test_gcode.py` checked `print.no_floating_islands` against the previous extruded Z regardless of vertical Z gap (`z=0.2` to `z=5.0` passed with 0 islands). | Treat any vertical Z jump `> 0.5 mm` as having an empty previous layer; tested in `test_gcode_unit.py`. |
+| `commun/test_gcode.py` checked `print.no_floating_islands` against the previous extruded Z regardless of vertical Z gap (`z=0.2` to `z=5.0` passed with 0 islands). | Treat any vertical Z jump `> 0.5 mm` as having an empty previous layer (tightened to one layer height in #352); tested in `test_gcode_unit.py`. |
 | `bench/strength/unit.py` failed on `main` due to hardcoded `0.2 N·m` instead of `limits.yaml` (`0.19 N·m` for `petit-drone`) and was not run by `test_runner.py`. | Read expected torques from `R.limit()`, add `test_declared_torque_over_limit_rejected`, and wire `Strength.test_unit` into `test_runner.py`. |
 | `bench/print/unit.py` (including `examples/bad_thin_wall.py` for `print.min_wall_thickness`) and `commun/test_gcode_unit.py` were not run by `test_runner.py` (so CI skipped them). | Wire `Print.test_unit` and `Gcode.test_unit` into `test_runner.py`. |
 | Zero `grand-drone` bad-design tests existed for the 10 active limits whose values differ from `petit-drone`. | Add `base_grand.py`, 10 `GRAND_PAIRS` (plus 1 `PATCHED_PAIRS` for `grand-drone` vibration), and coverage enforcement in `check_coverage()`. |
 | Zero end-to-end motor-version override bad-design tests existed for `VERSION_LIMITS`. | Add `VERSION_PAIRS` covering `grand-drone/28xx`, `petit-drone/25xx`, and `petit-drone/20xx`. |
 | Non-limit checks (`limit=None`) and multi-path limit branches had no bad-design tests. | Add `CheckHoles` (13 tests) to `test_runner.py` (see table below). |
+
+## Gaps closed in issue #352
+
+| Hole | Fix |
+|---|---|
+| The Z-gap rule let one missing 0.2 mm layer pass, and did not check where the first layer starts. | `commun/test_gcode.py` reads `layer_height` and `first_layer_height` from the gcode: any larger step (from the bed for the first layer) leaves nothing under the layer. A gcode without these lines is refused. |
+| Two motor-version values had no pair: `20xx` hole pattern and max diameter. | Two `VERSION_PAIRS`; `run.py` now fails when a value under `versions` has none. |
+| The clamping test read its torques from `limits.yaml`. | `strength/unit.py` writes them down and pins every screw torque per drone and version. |
 
 ## Coverage of all 35 limits (`limits.yaml`)
 
@@ -71,8 +79,8 @@ Four of the 35 limits in `limits.yaml` can never reject a design on the common b
 | `modules.center_max_mass` | `examples/bad_thin_arm.py` | `GRAND_PAIRS` (`strength.min_safety_factor`) |
 | `modules.front_max_mass` | `examples/bad_thin_arm.py` (coupled with landing) | `GRAND_PAIRS` (`strength.min_safety_factor`, coupled) |
 | `modules.front_cog_x` | `PAIRS` (`96` vs `95 mm`) | `GRAND_PAIRS` (`101` vs `100 mm`) |
-| `assembly.motor_hole_patterns` | `examples/bad_motor_pattern.py`, `bad_motor_screw.py`, `CheckHoles` | `GRAND_PAIRS` (`[16,16]` vs `[16,19]`) + `VERSION_PAIRS` `28xx` (`[16,19]` vs `[19,19]`) |
-| `assembly.motor_max_diameter` | `examples/bad_motor_diameter.py`, `CheckHoles` + `VERSION_PAIRS` `25xx` (`32.5` vs `32.0`) | `GRAND_PAIRS` (`36.5` vs `36.0 mm`) |
+| `assembly.motor_hole_patterns` | `examples/bad_motor_pattern.py`, `bad_motor_screw.py`, `CheckHoles` | `GRAND_PAIRS` (`[16,16]` vs `[16,19]`) + `VERSION_PAIRS` `28xx` (`[16,19]` vs `[19,19]`); `petit-drone` `20xx` (`[16,19]` vs `[12,12]`) |
+| `assembly.motor_max_diameter` | `examples/bad_motor_diameter.py`, `CheckHoles` + `VERSION_PAIRS` `25xx` (`32.5` vs `32.0`), `20xx` (`25.5` vs `25.0`) | `GRAND_PAIRS` (`36.5` vs `36.0 mm`) |
 | `assembly.frame_screw_torque` | `PAIRS` (head `4.3` vs `5.5 mm`; declared `0.3` vs `0.19 N·m`) | `GRAND_PAIRS` (declared `0.26` vs `0.25 N·m`) |
 | `assembly.motor_screw_torque` | `PAIRS` (head `4.0` vs `5.5 mm`; declared `0.2` vs `0.12 N·m`) + `VERSION_PAIRS` `20xx` (`0.06` vs `0.05 N·m`) | same base limit (0.12 N·m) |
 | `assembly.motor_screw_engagement_min` | `PAIRS` (`2.9` vs `3.0 mm`) | same limit (3 mm) |
@@ -85,7 +93,7 @@ Four of the 35 limits in `limits.yaml` can never reject a design on the common b
 | Class / test | What it verifies |
 |---|---|
 | `Print.test_unit` | Runs `bench/print/unit.py` (`Walls`, `Info`, `examples/bad_thin_wall.py` -> `print.min_wall_thickness`). |
-| `Gcode.test_unit` | Runs `commun/test_gcode_unit.py` (decimal `S`/`R` temps, vertical Z-gap floating layer, off-bed move, single hollow column). |
+| `Gcode.test_unit` | Runs `commun/test_gcode_unit.py` (decimal `S`/`R` temps, vertical Z-gap floating layer, one missing layer, first layer off the bed, off-bed move, single hollow column). |
 | `Strength.test_unit` | Runs `bench/strength/unit.py` (mass balance, exact CAD clamping area, declared torque > limit / negative / NaN, conservative rounding, CPU affinity, multi-bolt joints). |
 | `CheckHoles.test_base_control_passes_parts_and_fit` | Positive control on unmodified `flat.py`. |
 | `CheckHoles.test_part_not_lying_on_bed` | Part lifted `0.5 mm` fails `lies on the bed` (`limit=None`). |

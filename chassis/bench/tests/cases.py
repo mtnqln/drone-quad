@@ -188,7 +188,7 @@ GRAND_PAIRS = [
          note='grand-drone thin arms fail landing and safety factor; baseline passes all'),
 ]
 
-# End-to-end motor-version override pairs (all 3 VERSION_LIMITS in check_limits.py).
+# End-to-end motor-version override pairs: one per value under `versions` in limits.yaml (run.py checks it).
 VERSION_PAIRS = [
     Pair('assembly.motor_hole_patterns',
          bad=dict(version='28xx', motor_pat=[16, 19]), good=dict(version='28xx', motor_pat=[19, 19]),
@@ -203,6 +203,16 @@ VERSION_PAIRS = [
          good=dict(version='20xx', motor_dia=25.0, motor_pat=[12, 12], motor_screw=2, motor_head=3.8, motor_torque=0.05),
          want=frozenset({'assembly.motor_screw_torque', 'strength.min_safety_factor'}), drone='petit-drone', label='v20xx',
          note='petit-drone/20xx: M2 torque 0.06 refused, 0.05 accepted (limit <= 0.05)'),
+    Pair('assembly.motor_hole_patterns',
+         bad=dict(version='20xx', motor_dia=25.0, motor_pat=[16, 19], motor_screw=2, motor_head=3.8),
+         good=dict(version='20xx', motor_dia=25.0, motor_pat=[12, 12], motor_screw=2, motor_head=3.8),
+         want=frozenset({'assembly.motor_hole_patterns'}), drone='petit-drone', label='v20xx',
+         note='petit-drone/20xx: [16,19] (valid without version) refused, [12,12] accepted'),
+    Pair('assembly.motor_max_diameter',
+         bad=dict(version='20xx', motor_dia=25.5, motor_pat=[12, 12], motor_screw=2, motor_head=3.8),
+         good=dict(version='20xx', motor_dia=25.0, motor_pat=[12, 12], motor_screw=2, motor_head=3.8),
+         want=frozenset({'assembly.motor_max_diameter'}), drone='petit-drone', label='v20xx',
+         note='petit-drone/20xx: 25.5 mm (valid without version) refused, 25.0 mm accepted'),
 ]
 
 # Limits without a value yet can be tried here with a patched limits.yaml (patch_limit).
