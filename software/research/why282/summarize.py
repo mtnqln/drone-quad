@@ -73,6 +73,19 @@ def vec(r, name):
     return [float(v) for v in r[name].split("|")]
 
 
+
+def worst_ground(pairs):
+    cases = sorted(
+        ((float(b["ms"]) - float(a["ms"]), a, b) for a, b in pairs if not air(a)),
+        key=lambda case: case[0], reverse=True,
+    )
+    return [
+        dict(seed=int(a["seed"]), extra_ms=extra, old=a["obs_site"], new=b["obs_site"],
+             old_stop=float(a["stop"]), new_stop=float(b["stop"]),
+             old_guard=float(a["guard"]), new_guard=float(b["guard"]))
+        for extra, a, b in cases[:3] if extra > 0
+    ]
+
 def attribution(residual):
     timers = {}
     open_rows = [r for r in residual if int(r["obs_checked_us"]) and r["obs_confirmed"] == "0"]
@@ -83,8 +96,20 @@ def attribution(residual):
             timers[name] = [sum(x > 0 for x in durations), statistics.median(durations), max(streaks)]
     inversion = [r for r in residual if r["obs_site"] == "inversion"]
     delayed = [r for r in residual if r["obs_site"] == "wait_rate"]
+    states = {}
+    for site in sorted({r["obs_site"] for r in residual}):
+        group = [r for r in residual if r["obs_site"] == site]
+        states[site] = dict(
+            proof=sum(r["obs_proven"] == "1" for r in group),
+            confirmed=sum(r["obs_confirmed"] == "1" for r in group),
+            knock_150ms=sum(float(r["knock_s"]) <= 0.15 for r in group),
+            median_abs_yaw_rad_s=statistics.median(abs(vec(r, "obs_values")[2]) for r in group),
+            median_filtered_z_m_s2=statistics.median(float(r["obs_filtered_z"]) for r in group),
+            median_abs_true_tilt_deg=statistics.median(float(r["actual_tilt"]) for r in group),
+        )
     return dict(
         sites=Counter(r["obs_site"] for r in residual),
+        site_states=states,
         alarms=Counter(r["obs_alarms"] for r in residual if r["obs_site"] == "no_proof"),
         wait_sources=Counter(r["obs_wait_source"] for r in delayed),
         rp_proven=sum(r["obs_proven"] == "1" for r in residual),
@@ -170,6 +195,8 @@ def ablate(block, *, rerun):
         key = {(r["seed"], r["int"]) for r in sample}
         result[name] = {}
         pairs = strict_pairs(selected, rows(path))
+        if load == "gentle" and name == "sticks" and any(a != b for a, b in pairs):
+            raise ValueError(f"{drone}: zero-stick sham changed a gentle replay")
         for i, kernel in enumerate(KERNELS):
             group = [(a, b) for a, b in pairs if a["int"] == str(i)]
             control = [(a, b) for a, b in group if (a["seed"], a["int"]) in key]
@@ -229,7 +256,8 @@ def summarize(*, rerun_ablation=False):
             if load in ("hard", "gentle"):
                 residual = [b for _, b in group if wrong(b)]
                 examples.extend((key, r) for r in residual)
-                results[key] = dict(audit=audit(group), attribution=attribution(residual) if residual else {})
+                results[key] = dict(audit=audit(group), worst_ground=worst_ground(group),
+                                    attribution=attribution(residual) if residual else {})
             elif load == "loss":
                 detected = [b for _, b in group if b["scenario"] == "loss_after_injection"]
                 fault_examples.extend((key, r) for r in detected)

@@ -47,6 +47,78 @@ spin and 54 from yaw runaway. These paths bypass the roll/pitch wait.
 The remaining returns were inversion (15), corner blockage (8) and the
 expired wait with a rate back at or above its reference (5).
 
+
+## Fresh healthy flights
+
+Continuous wrong cuts are first airborne safety returns followed by
+two continuous seconds under control in the shadow replay.
+
+| Drone | Kernel | Hard, baseline → rule | Gentle, baseline → rule | Powered ground ms, both loads | Test 9 pairs over +20 ms |
+|---|---|---:|---:|---:|---:|
+| Grand | f32 | 1069 → 528 | 206 → 88 | 14278.5 → 17355.5 | 10 |
+| Grand | Integer | 1389 → 803 | 261 → 146 | 12946.5 → 16491.0 | 10 |
+| Petit | f32 | 437 → 159 | 28 → 19 | 244.5 → 259.5 | 0 |
+| Petit | Integer | 433 → 148 | 41 → 28 | 0 → 58.0 | 1 |
+
+The largest test 9 increase was 429.5 ms. The rule introduced a wrong-cut
+label on 20 paired flights that had no such baseline label. Detailed
+legacy, continuous and 16 s horizon results are in the machine-readable
+results.
+
+
+### Why the returns win
+
+Yaw spin is eligible while the takeoff check remains open. It requires
+more than 0.12 throttle, at least 7 rad/s absolute yaw for the spin
+timer, and a 99% peak-rate recheck after 100 ms. Yaw runaway instead
+uses yaw opposing the commanded torque, a rising opposing rate and a
+60 ms hold. Neither route uses the roll/pitch proof wait.
+
+All 1,331 grand hard residuals had roll/pitch proof. Yaw spin accounted
+for 505/528 f32 and 758/803 integer cases. At those spin cuts the
+respective median absolute yaw rates were 10.22 and 10.58 rad/s, and
+median true tilts were 24.1° and 28.4°. All of those cuts occurred
+with the takeoff check still open. Among grand hard residuals whose
+check was open at the cut, the median time with only yaw gates failing
+was 3.165 s for f32 and 3.154 s for integer. This time counts only ticks
+at which the confirmation conditions were evaluated. Individual gate
+failures can overlap, so their times cannot be added.
+
+Grand integer seed 2502434 shows how an initial 20 ms wait leads to
+429.5 ms of extra powered ground time. The baseline first returned
+for pitch at 13.5245 s. Rule four first returned from the rate wait at
+14.4695 s. At seed 2503333, the first inversion return moved from
+14.0045 s to 15.3245 s, with 375.5 ms more powered ground time.
+
+### Load interventions
+
+The interventions use the 1,919 rule-four residual cases and an
+unselected systematic sample consisting of every 100th seed within
+each block. Of 480 sampled flights, 464 had no residual wrong-cut
+label. The last column counts new wrong labels among these 464.
+A removed label can mean a different flight outcome or a different
+recovery classification.
+
+| Intervention | Wrong label removed | Persists | Introduced in control |
+|---|---:|---:|---:|
+| Gust and wind zero | 764 | 1155 | 7 |
+| Vibration zero | 657 | 1262 | 6 |
+| Sticks zero | 836 | 1083 | 9 |
+| Linear knock zero | 788 | 1131 | 3 |
+| Angular knock zero | 1878 | 41 | 2 |
+| Both knock components halved | 1816 | 103 | 2 |
+| Motor effectiveness floor 0.9 | 1414 | 505 | 1 |
+| Gust, wind, vibration, sticks and knocks zero, motor floor 0.9 | 1919 | 0 | 0 |
+
+Angular knocks were necessary for 1,878 labels in these paired model
+realizations, including all 281 gentle residuals. The motor floor
+also changed many outcomes. Effects overlap because the load affects
+the closed-loop trajectory and the gates accumulate across it.
+Setting gentle sticks to zero again is a sham intervention. All 357
+selected gentle replay rows matched exactly. The simulator's load
+distribution and the frequency of these effects on hardware are not
+verified.
+
 ## Test 7
 
 The [takeoff evaluator](../src/takeoff.rs) counts one tick if a motor
@@ -67,14 +139,18 @@ extension. Recovery and collision checks after the baseline cut cannot
 subtract from its already counted ticks.
 
 Thus the paired difference is
+
 $$T_d - T_b = \Delta t \sum_{b \le k < d} I_k \ge 0.$$
+
 The same argument applies when the fixed 16 s horizon is used for both
 runs. Summing flights preserves the inequality. A zero baseline can at
 best stay zero. A strict reduction requires a change before a baseline
 cut, such as a separate detector that cuts earlier on ground crashes.
 This proof depends on an unchanged pre-cut plant and command sequence
 and the existing commanded-time metric. The executable prefix tests
-include guards, strict cut boundaries, and a finite follow-up.
+include guards, strict cut boundaries, and a finite follow-up. Across
+48,000 fresh healthy pairs, no pair shortened powered time at either
+horizon and no first termination moved earlier.
 
 ## Reproduction
 
@@ -127,9 +203,8 @@ diagnostic only.
 
 ## Decision for the owner
 
-Keep the existing test 7 if the next rule must reduce powered time on
-the ground. That requires an independently justified earlier cut path.
-I recommend preserving that requirement. If the owner wants to study
+I recommend preserving test 7's strict ground-time reduction. That
+requires an independently justified earlier cut path. If the owner wants to study
 a delay-only rule, they must explicitly choose a different objective,
 such as no increase in total ground time. That change would still leave the per-flight limits in tests 9 and
 10, the original wiring deadlines, and both recovery counts in force.
