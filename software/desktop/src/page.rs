@@ -172,8 +172,9 @@ impl Page {
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let settings_btn = egui::Button::new(egui::RichText::new(settings_label).size(14.5))
-                    .min_size(vec2(0.0, 40.0));
+                let settings_btn =
+                    egui::Button::new(egui::RichText::new(settings_label).size(14.5))
+                        .min_size(vec2(0.0, 40.0));
                 if ui.add(settings_btn).clicked() {
                     self.settings_hint = !self.settings_hint;
                 }
@@ -188,9 +189,13 @@ impl Page {
 }
 
 fn settings_hint_box(ui: &mut Ui, f: &Frame) {
-    let galley = ui
-        .painter()
-        .layout_job(job(SETTINGS_HINT, 14.0, f.pal.text, (f.inner - 24.0).max(1.0), Align::Min));
+    let galley = ui.painter().layout_job(job(
+        SETTINGS_HINT,
+        14.0,
+        f.pal.text,
+        (f.inner - 24.0).max(1.0),
+        Align::Min,
+    ));
     let (rect, _) = ui.allocate_exact_size(vec2(f.inner, galley.size().y + 20.0), Sense::hover());
     speak(ui, rect, "settings-hint", SETTINGS_HINT);
     let p = ui.painter();

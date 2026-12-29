@@ -382,7 +382,11 @@ fn settings_button_toggles_the_hint() {
     click(&mut window, "Settings");
     let open = texts(&window.paint(&view, vec![]));
     assert!(has(&open, hint));
-    assert_fits(&window.paint(&view, vec![]), [1000.0, 720.0], "settings hint");
+    assert_fits(
+        &window.paint(&view, vec![]),
+        [1000.0, 720.0],
+        "settings hint",
+    );
 
     click(&mut window, "Settings");
     let closed = texts(&window.paint(&view, vec![]));
@@ -405,9 +409,11 @@ fn drone_and_sticks_have_accessible_labels() {
             let mut out = ctx.run_ui(input, |ui| page.show(ui, v));
             out.textures_delta.clear();
             if let Some(u) = out.platform_output.accesskit_update {
-                labels.extend(u.nodes.into_iter().filter_map(|(_, n)| {
-                    n.label().or_else(|| n.value()).map(String::from)
-                }));
+                labels.extend(
+                    u.nodes
+                        .into_iter()
+                        .filter_map(|(_, n)| n.label().or_else(|| n.value()).map(String::from)),
+                );
             }
         }
         labels
