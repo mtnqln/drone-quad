@@ -119,7 +119,8 @@ failures can overlap, so their times cannot be added.
 Grand integer seed 2502434 shows how an initial 20 ms wait leads to
 429.5 ms of extra powered ground time. The baseline first returned
 for pitch at 13.5245 s. Rule four first returned from the rate wait at
-14.4695 s. At seed 2503333, the first inversion return moved from
+14.4695 s after a prior wait cancelled, with 700 ms spent below
+the required rate after the nominal wait across the flight. At seed 2503333, the first inversion return moved from
 14.0045 s to 15.3245 s, with 375.5 ms more powered ground time.
 
 ### Load interventions
@@ -150,6 +151,58 @@ Setting gentle sticks to zero again is a sham intervention. All 357
 selected gentle replay rows matched exactly. The simulator's load
 distribution and the frequency of these effects on hardware are not
 verified.
+
+
+## Fault controls
+
+| Drone | Kernel | Wiring misses per 18,000, each version | Paired cuts over +20 ms | Worst extra cut time |
+|---|---|---:|---:|---:|
+| Grand | f32 | 1537 | 2 | 295.0 ms |
+| Grand | Integer | 2103 | 2 | 80.0 ms |
+| Petit | f32 | 2232 | 1 | 22.5 ms |
+| Petit | Integer | 2301 | 1 | 1087.5 ms |
+
+The largest delay was petit integer seed 2551981 with a wrong
+propeller. The roll return at 3,969.5 ms after raised throttle became
+a rate-wait return at 5,057.0 ms. None of the wiring cuts disappeared. Five baseline cuts
+disappeared in the back-throw trials (three grand f32, two grand
+integer). Grand integer's powered-on-back p99 rose from 187.0 to
+210.5 ms. Eleven paired throws in that cell gained over 20 ms of
+powered-on-back time, by as much as 249.5 ms. Petit had no powered
+back contacts in this throw rig. The archived rule fails test 10.
+These controls use the fourth-study randomized rig. The separate
+issue #267 deadline matrix and Crossfire timing are not verified here.
+
+
+### Sensor holdout
+
+The selected cutoff in both kernels was opposing yaw-rate gain above
+the discovery boundary. A release would suppress the first safety
+alarm. These figures are diagnostic decisions at the cut tick.
+
+| Kernel | Cutoff (rad/s) | Set | Healthy release | Healthy cut retained | Fault release | Fault cut retained |
+|---|---:|---|---:|---:|---:|---:|
+| f32 | 6.89313 | Discovery | 21 | 366 | 0 | 18205 |
+| f32 | 6.89313 | Holdout | 17 | 390 | 1 | 18260 |
+| Integer | 7.567594 | Discovery | 22 | 529 | 0 | 17939 |
+| Integer | 7.567594 | Holdout | 20 | 554 | 1 | 17921 |
+
+Both holdout fault releases were grand-drone inverted-yaw-gyro cases,
+seeds 2526265 (f32) and 2527201 (integer). Both returned for flight yaw
+tumble. Releasing every roll/pitch-proven alarm would release all 981
+held-out wrong cuts and also 5,643 held-out fault cuts. Full
+confirmation alone would release 17 wrong cuts and 2,615 fault cuts.
+The tested thresholds therefore provide no safe release rule.
+
+The nearest f32 same-plant propeller-loss example shares the yaw-spin
+return with healthy seed 2506171. At the alarm, their yaw magnitudes
+are 11.78 and 11.52 rad/s, and their preceding mean braking values
+are 0.655 and 0.641 normalized drive × rad/s. Both have full roll/pitch
+proof and an open takeoff check. The wiring and actual inversion
+examples also share their return sites with healthy cases. These
+are empirical overlaps in measured features. They leave the limits
+of a richer observation history or a different sensor suite not
+verified. [Matched pre-cut traces](conflicts.tsv) and [full counts](results.json).
 
 ## Test 7
 
@@ -214,14 +267,18 @@ For the sensor comparison, each arithmetic kernel fits a strict
 one-feature threshold on even seeds. Both threshold directions are
 tried, with the most permissive boundary that still retains all
 discovery fault cuts. The threshold with the most discovery healthy
-releases wins. Odd seeds score healthy and fault releases. Proof and
-confirmation alone are separate controls. For each kind of fault, the
+releases wins. Odd seeds score healthy and fault releases. The wiring
+and propeller-loss cases index motors by seed modulo four, so the
+parity split also holds out motor positions. The inverted roll/pitch gyro line trains on roll and
+evaluates on pitch. Proof and confirmation alone are separate controls. For each kind of fault, the
 nearest held-out pair shares a drone, arithmetic kernel and return site.
 The distance is Euclidean after discovery standard deviation scaling,
 with a floor of one in each feature's units. Nearness shows overlap in
 the measured features. It cannot certify equality of full sensor histories.
 
-The closest pairs can be replayed as `build/conflicts.tsv`. An offset
+The closest pairs are published in [conflicts.tsv](conflicts.tsv).
+Reproduction writes `build/conflicts.tsv` and `build/summary.json`.
+An offset
 tick is 0.5 ms, with 0 the first cut. Each packed sample contains
 gyro XYZ in rad/s, acceleration XYZ in m/s², three pilot axes,
 estimated Euler angles in radians, four normalized motor commands and
@@ -236,8 +293,35 @@ diagnostic only.
 ## Decision for the owner
 
 I recommend preserving test 7's strict ground-time reduction. That
-requires an independently justified earlier cut path. If the owner wants to study
-a delay-only rule, they must explicitly choose a different objective,
-such as no increase in total ground time. That change would still leave the per-flight limits in tests 9 and
+requires an independently justified earlier cut path. If the owner
+wants to study a delay-only rule, they must explicitly choose a different objective,
+such as no increase in total ground time. The proof makes that
+equivalent to equality on every paired flight for a pure delay.
+That change would still leave the per-flight limits in tests 9 and
 10, the original wiring deadlines, and both recovery counts in force.
 A change to the acceptance language does not make the fourth rule pass.
+
+
+## Verification and limits
+
+Traced and untraced copies matched first returns, cut ticks, recovery
+labels, powered counts and flight fingerprints in 20,000 historical
+and 140,000 fresh replays per version. The focused native fixtures
+passed nine tests per arithmetic kernel plus two replay runner tests.
+Both K=0.9 negative controls failed their exact K=1 boundary test.
+Six Python diagnostic tests, 32 existing Python tests and the
+interface check passed.
+
+The full `cargo test --offline --release -p research --features shadow`
+run failed the existing `first_ground_contact_past_sixty_degrees_is_not_the_end`
+and `rolling_contact_has_three_distinct_times` assertions. The same
+failures reproduced on the untouched pinned archive. The rolling-contact
+case reported 112 ticks against 72 expected. The study retains the
+pinned evaluator that reproduced all archived tuning cells.
+
+A separate status lock was needed because the file was occupied at
+startup. Return-site coverage uses strict hook validation and replay
+parity. The native fixtures focus on hold boundaries, simultaneous
+roll/spiral alarms, cut precedence, proof, idle reset, cancellation and
+integer rounding. Real-board behavior and the full original acceptance
+matrix are not verified. No helpers were used for the safety study.

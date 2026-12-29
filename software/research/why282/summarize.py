@@ -143,8 +143,11 @@ def faults(pairs, load):
     stats = {}
     for scenario in sorted({b["scenario"] for _, b in pairs}):
         group = [(a, b) for a, b in pairs if b["scenario"] == scenario]
-        deltas = [float(b["relative_cut_ms"]) - float(a["relative_cut_ms"]) for a, b in group
-                  if float(a["relative_cut_ms"]) >= 0 and float(b["relative_cut_ms"]) >= 0]
+        timed = [(float(b["relative_cut_ms"]) - float(a["relative_cut_ms"]), a, b)
+                 for a, b in group if float(a["relative_cut_ms"]) >= 0
+                 and float(b["relative_cut_ms"]) >= 0]
+        deltas = [d for d, _, _ in timed]
+        worst = max(timed, key=lambda x: x[0], default=None)
         backs = [round(float(b["on_back_ms"]) - float(a["on_back_ms"]), 3) for a, b in group]
         if load == "wiring":
             times = [[float(r["relative_cut_ms"]) if float(r["relative_cut_ms"]) >= 0 else 9999.
@@ -162,6 +165,9 @@ def faults(pairs, load):
             dropped=sum(first_end(a) != math.inf and first_end(b) == math.inf for a, b in group),
             paired_over20=sum(d > 20 for d in deltas),
             max_paired_ms=max(deltas, default=None),
+            worst_late_seed=int(worst[1]["seed"]) if worst and worst[0] > 0 else None,
+            worst_late_sites=[r["obs_site"] for r in worst[1:]]
+            if worst and worst[0] > 0 else None,
             back_over20=sum(d > 20 for d in backs),
             max_back_ms=max(backs, default=None),
             late_base=sum(float(a["relative_cut_ms"]) > 1800 for a, _ in group) if load == "wiring" else None,
