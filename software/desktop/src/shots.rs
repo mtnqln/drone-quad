@@ -81,7 +81,11 @@ fn cases(drone: &'static ParamsDrone) -> Vec<Case> {
         action: Cow::Borrowed("Remove the propellers."),
     });
     let case = |name, size, light, details, view| {
-        let mut page = Page { light, details };
+        let mut page = Page {
+            light,
+            details,
+            ..Page::default()
+        };
         let paint: Paint = Box::new(move |ui| page.show(ui, &view));
         Case { name, size, paint }
     };
