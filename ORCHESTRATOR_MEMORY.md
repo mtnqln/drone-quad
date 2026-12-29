@@ -7,14 +7,13 @@ Where the work stopped and how to restart it. Rules and commands are in [`ORCHES
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
 1. Read this file, then check what really happened since: `gh pr list`, `gh issue list`, `git worktree list`, `python3 outils/canal.py etat`. GitHub wins over this file.
-2. Check the quotas (commands in `ORCHESTRATOR.md`). Move a task to another agent if one is short.
-3. Finish the open work first (next section).
-4. Start the wave: one worktree, one branch and one claimed issue per agent.
-5. Tell the user in 5 lines who does what. Review, test and merge each result, then update this file.
+2. Check the quotas (commands in `ORCHESTRATOR.md`), then finish the open work first (next section).
+3. Start the wave: one worktree, one branch and one claimed issue per agent.
+4. Tell the user in 5 lines who does what. Review, test and merge each result, then update this file.
 
 ## Open work to finish first
 If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
-- **29 December:** 14 pull requests merged (337 to 350 without 342, 345, 346), each after an `accept` review; many were rejected once first. Nothing is running.
+- **29 December:** 12 pull requests merged (333, 337 to 341, 343, 344, 347 to 350), each after an `accept` review; many were rejected once first. Nothing is running.
 - **#323, steady load:** four refused rounds. New study `software/research/STEADY_APPROACH.md`: an accelerometer offset calibration could remove 18 to 19 % of the error (simulation, against a pilot who never trims; the AT9 trims may do much of it). The gyro part was an artefact of flights starting airborne: start a flight on the ground with motors idle. PR 348 freed Crossfire cycles.
 - **#282:** of 41 late ground cuts, 27 come from braking (PR 343). The fourth rule is open.
 - **#278:** draft PR 286 and 295, do not merge.
@@ -42,8 +41,7 @@ The user wants the embedded flight software first. Start agents only on their re
 | accelerometer level calibration | strong | only after real measurements; design safety first |
 | #279 desktop program | any | parity done (PR 338). Next: real board, after its first test |
 | #304 backtest | any | holes listed in the reviews of PR 348, 349, 350 |
-
-Later: #250 settings on the Crossfire, after the first real test. #265 AI on board, after a prototype that flies. All waves: [roadmap](https://github.com/mtnqln/drone-quad/issues/82).
+Later: #250 (Crossfire settings, after the first real test), #265 (AI on board, after a flying prototype). All waves: [roadmap](https://github.com/mtnqln/drone-quad/issues/82).
 
 ## Waiting for the user
 - The user wants to reuse parts they own (25 December), nothing measured:
@@ -54,7 +52,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Crossfire motor on the printed test part: the 4 screws hold (27 December), the 16x19 mm holes fit. The body of the small drone may be printed once the motor turns freely with the screws tight. Still to get: length of a good screw, depth of the motor holes. Copper is visible behind them: no longer screw before that. Then update `chassis/motors/ares-crossfire-280-2204-2300kv.yaml` and run the bench.
 - Blade 350 QX2: its motors may serve the large drone (#297). Test before buying motors.
 - Crossfire: measure the thrust of a motor, then confirm the descent throttle 0.12, and accept that a knock over the gyro range is ignored for 50 ms (#257).
-- Smaller ones: the optional plate 3 may be printed; strength is only calculated, so print and test one arm of the large drone first (#155); link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
+- Smaller ones: strength is only calculated, so print and test one arm of the large drone first (#155); link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
 - New gains (#278): keep the rule? Advice given: no extra crash at all, and compare only with a classic controller that passes our safety tests.
 - Lost propeller (#264): stop at once, or descend slowed for a few seconds, then stop? Advice given: the second one, studied first.
 
