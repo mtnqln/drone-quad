@@ -7,10 +7,10 @@ use controle::{
     guard::{Mode, Request},
     Mesures, Profil, Sortie, Vol,
 };
+use port::trame;
 use port::transport::{
     cobs_decode, cobs_encode, SerialLink, DELIMITER, MAX_ENCODED, MAX_RAW, MAX_WIRE,
 };
-use port::{trame, BUDGET};
 
 const ASSIST_DATA: [u8; 16] = [
     0x00, 0x00, 0x00, 0x3E, // 0.125
@@ -49,12 +49,21 @@ fn cobs_roundtrip_nominal_and_boundaries() {
     for len in 1..=MAX_RAW {
         for pattern in [0x00u8, 0xFF, 0xAA] {
             let input: Vec<u8> = (0..len)
-                .map(|i| if pattern == 0xAA && i % 3 == 0 { 0 } else { pattern ^ (i as u8) })
+                .map(|i| {
+                    if pattern == 0xAA && i % 3 == 0 {
+                        0
+                    } else {
+                        pattern ^ (i as u8)
+                    }
+                })
                 .collect();
             let n = cobs_encode(&input, &mut enc).expect("encode");
             assert_eq!(n, len + 2);
             assert_eq!(enc[n - 1], DELIMITER);
-            assert!(!enc[..n - 1].contains(&DELIMITER), "no zero inside COBS body");
+            assert!(
+                !enc[..n - 1].contains(&DELIMITER),
+                "no zero inside COBS body"
+            );
             let m = cobs_decode(&enc[..n - 1], &mut dec).expect("decode");
             assert_eq!(&dec[..m], input.as_slice());
         }
@@ -144,7 +153,10 @@ fn single_byte_loss_and_bit_flip_then_clean_resync() {
             t += 125;
         }
         for _ in 0..6 {
-            assert!(link.step(t).is_none(), "corrupted f1 accepted at drop_idx={drop_idx}");
+            assert!(
+                link.step(t).is_none(),
+                "corrupted f1 accepted at drop_idx={drop_idx}"
+            );
             t += 125;
         }
         // Now deliver f2.
@@ -308,5 +320,4 @@ fn safety_port_never_arms_or_commands_motors_when_pilot_disarmed() {
         assert_eq!(s.moteurs, [0.0; 4]);
     }
     assert!(link.port().derniere().is_some());
-    assert!(BUDGET > 0);
 }
