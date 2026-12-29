@@ -78,7 +78,7 @@ pub struct FlightResult {
 }
 
 fn make_profil<const F: u32>(p: &ParamsDrone, angles: [f64; 3]) -> Profil {
-    let fraction = if p.nom == "grand-drone" { 0.746 } else { 0.744 };
+    let fraction = p.fraction_descente;
     Profil {
         gaz_descente: (p.commande_equilibre() * fraction) as f32,
         angles: angles.map(|x| x as f32),

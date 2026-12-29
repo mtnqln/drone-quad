@@ -4,3 +4,15 @@ hauteur_corps_m: 0.045
 position_esc_sur_bras: 0.55
 # Point d'essai historique du banc Rust
 essai_hz: 70
+# Descent throttle fraction of hover in the simulator (simulation assumption)
+fraction_descente: 0.746
+# 4-byte flash tag for boards that store per-drone settings
+flash_tag: GRND
+# 3S 2200 mAh low-battery thresholds (assumptions, not verified on hardware)
+batterie:
+  valid_min_v: 5.0
+  valid_max_v: 14.0
+  arm_min_v: 11.1
+  warn_v: 10.65
+  limit_v: 10.20
+  throttle_floor: 0.85

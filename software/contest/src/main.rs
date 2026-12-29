@@ -563,6 +563,7 @@ fn main() {
             FINAL_BASE ^ 0x202 ^ k as u64,
         );
         let verdict = evaluate_rule(
+            [drones[0].nom, drones[1].nom],
             &eval_2k[k],
             &eval_2k[0],
             Some(&eval_2k[3]),

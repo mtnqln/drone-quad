@@ -182,11 +182,13 @@ fn is_unstable(
 #[test]
 #[ignore]
 fn present_margins_hold() {
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
+    let petit = ParamsDrone::par_nom("petit-drone").unwrap();
     let expected = [
-        (TOUS[0], 400, 17.5, 11.4, 17.5, 9.2),
-        (TOUS[0], 8000, 19.0, 20.0, 19.5, 17.6),
-        (TOUS[1], 400, 5.0, 3.4, 7.5, 3.5),
-        (TOUS[1], 8000, 8.0, 6.1, 10.0, 7.8),
+        (grand, 400, 17.5, 11.4, 17.5, 9.2),
+        (grand, 8000, 19.0, 20.0, 19.5, 17.6),
+        (petit, 400, 5.0, 3.4, 7.5, 3.5),
+        (petit, 8000, 8.0, 6.1, 10.0, 7.8),
     ];
     for (drone, hz, nom_d, nom_k, all_d, all_k) in expected {
         let tick_ms = 1000.0 / f64::from(hz);

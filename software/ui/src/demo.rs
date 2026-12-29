@@ -56,11 +56,7 @@ impl FlightRig {
         let phases = Capteurs::phases(&mut alea);
         let capteurs = Capteurs::new(drone, ConfigCapteurs::nominale(drone), phases);
         let battery = Battery::new(Power::severe(0.85)).expect("demo battery power must be valid");
-        let fraction = if drone.nom == "grand-drone" {
-            0.746
-        } else {
-            0.744
-        };
+        let fraction = drone.fraction_descente;
         let kernel = Vol::<STEP_HZ>::initialiser(Profil {
             gaz_descente: (drone.commande_equilibre() * fraction) as f32,
             angles: [0.0; 3],

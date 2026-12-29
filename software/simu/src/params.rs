@@ -1,6 +1,10 @@
 //! Drone parameters. Values are in `params_generes.rs`, produced by
 //! `reference/generer_params.py` from `specs.py` and `partage/interfaces/`.
-use crate::{params_generes::GRAVITE_M_S2, V3};
+use crate::{
+    params_generes::{GRAVITE_M_S2, TOUS},
+    V3,
+};
+use controle::battery::BatteryLimits;
 
 pub struct ParamsDrone {
     pub nom: &'static str,
@@ -26,11 +30,19 @@ pub struct ParamsDrone {
     pub timeout_failsafe_radio_s: f64,
     pub timeout_superviseur_ia_s: f64,
     pub rotation_stationnaire_hz: [f64; 2],
+    /// Descent throttle fraction of hover in the simulator (simulation assumption).
+    pub fraction_descente: f64,
+    /// Per-drone low-battery voltage and throttle limits (assumptions, not verified on hardware).
+    pub batterie: BatteryLimits,
     /// Confidence status of each value (`hypothese`, `calcule`...).
     pub statuts: &'static [(&'static str, &'static str)],
 }
 
 impl ParamsDrone {
+    /// Look up a generated drone by name.
+    pub fn par_nom(nom: &str) -> Option<&'static ParamsDrone> {
+        TOUS.iter().copied().find(|d| d.nom == nom)
+    }
     pub fn poids_n(&self) -> f64 {
         self.masse_totale_kg * GRAVITE_M_S2
     }
