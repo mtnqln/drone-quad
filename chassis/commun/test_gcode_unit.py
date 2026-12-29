@@ -232,6 +232,71 @@ class GcodeChecks(unittest.TestCase):
         rows = self._run_controle(lines, colonnes=[])
         self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
 
+    def test_forged_high_layer_height_cannot_hide_missing_layer(self):
+        lines = _header(layer=0.2, first=0.2) + ['; max_layer_height = 0.28']
+        lines += self._var_layer(0.2, 0.2)
+        lines += self._var_layer(0.8, 5.0)
+        rows = self._run_controle(lines, colonnes=[])
+        self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
+        # Even if max_layer_height itself is forged, the nozzle limit (0.75 * 0.4 = 0.30) still refuses it.
+        forged_profile = _header(layer=0.2, first=0.2) + ['; max_layer_height = 5.0']
+        forged_profile += self._var_layer(0.2, 0.2)
+        forged_profile += self._var_layer(0.8, 5.0)
+        rows_forged = self._run_controle(forged_profile, colonnes=[])
+        self.assertIn('print.no_floating_islands', self._failed_limits(rows_forged), rows_forged)
+
+    def test_layer_height_above_profile_or_nozzle_max_refused(self):
+        # Above profile max_layer_height (0.28) even though below nozzle max (0.30).
+        lines = _header(layer=0.2, first=0.2) + ['; max_layer_height = 0.28']
+        lines += self._var_layer(0.2, 0.2)
+        lines += self._var_layer(0.49, 0.29)
+        rows = self._run_controle(lines, colonnes=[])
+        self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
+        # Without max_layer_height header, above nozzle limit (0.75 * 0.4 = 0.30) is refused.
+        lines_no_prof = _header(nozzle=0.4, layer=0.2, first=0.2)
+        lines_no_prof += self._var_layer(0.2, 0.2)
+        lines_no_prof += self._var_layer(0.55, 0.35)
+        rows_np = self._run_controle(lines_no_prof, colonnes=[])
+        self.assertIn('print.no_floating_islands', self._failed_limits(rows_np), rows_np)
+
+        # PrusaSlicer rounding slightly above 0.28 (seen in thrust_stand.gcode: 0.280003) stays valid.
+        ok = _header(layer=0.2, first=0.2) + ['; max_layer_height = 0.28']
+        ok += self._var_layer(0.2, 0.2)
+        ok += self._var_layer(0.48, 0.280003)
+        self.assertEqual(self._failed_limits(self._run_controle(ok, colonnes=[])), set())
+
+    def test_zero_negative_or_non_numeric_layer_height_refused(self):
+        for bad_h in ('0', '0.0', '-0.2', 'abc', 'nan', 'inf', ''):
+            with self.subTest(source='per_layer', bad_h=bad_h):
+                lines = _header(layer=0.2, first=0.2)
+                lines += self._var_layer(0.2, 0.2)
+                lines += [';LAYER_CHANGE', ';Z:0.4', f';HEIGHT:{bad_h}', *_square_layer(0.4)]
+                rows = self._run_controle(lines, colonnes=[])
+                self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
+        for key in ('first_layer_height', 'layer_height'):
+            for bad_h in ('0', '0.0', '-0.2', 'abc', 'nan', 'inf', ''):
+                with self.subTest(source=key, bad_h=bad_h):
+                    hdr = [f'; {key} = {bad_h}' if l.startswith(f'; {key} =') else l for l in _header()]
+                    lines = hdr + _square_layer(0.2) + _square_layer(0.4)
+                    rows = self._run_controle(lines, colonnes=[])
+                    self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
+        for bad_h in ('0', '0.0', '-0.2', 'abc', 'nan', 'inf', ''):
+            with self.subTest(source='max_layer_height', bad_h=bad_h):
+                lines = _header() + [f'; max_layer_height = {bad_h}'] + _square_layer(0.2) + _square_layer(0.4)
+                rows = self._run_controle(lines, colonnes=[])
+                self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
+        # Header layer_height above profile/nozzle maximum is also refused.
+        for hdr_extra in ([], ['; max_layer_height = 0.28']):
+            with self.subTest(source='header_above_max', hdr_extra=hdr_extra):
+                lines = _header(layer=0.35, first=0.2) + hdr_extra + _square_layer(0.2) + _square_layer(0.55)
+                rows = self._run_controle(lines, colonnes=[])
+                self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
 
 if __name__ == '__main__':
     unittest.main()
