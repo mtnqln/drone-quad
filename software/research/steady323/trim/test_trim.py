@@ -19,7 +19,7 @@ class PairsTest(TestCase):
         return run.pair(rows, self.expected, self.modes)
 
     def test_complete_pairs_keep_failed_flight(self):
-        failed = replace(self.records[1], crashed=1, fell=1, stopped=1, samples=0, angle=90)
+        failed = replace(self.records[1], crashed=1, fell=1, stopped=1, stop_us=400000, samples=0, angle=90)
         pairs = self.pair([self.row, failed, self.records[2]])
         self.assertEqual(pairs[self.row.key]["A"], failed)
 

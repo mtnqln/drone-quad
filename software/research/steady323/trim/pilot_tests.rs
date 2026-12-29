@@ -2,7 +2,12 @@ use super::*;
 use std::f64::consts::FRAC_PI_2;
 
 fn cmd(axes: [f64; 3]) -> Consigne {
-    Consigne { age_us: 0, active: true, axes, gaz: 0.37 }
+    Consigne {
+        age_us: 0,
+        active: true,
+        axes,
+        gaz: 0.37,
+    }
 }
 
 fn sight(position: [f64; 2], heading: f64) -> Option<Sight> {
@@ -75,23 +80,40 @@ fn saturation_and_reversal() {
 fn trims_only_roll_and_pitch_keep_held_frame_and_preserve_zero_trim() {
     let raw = cmd([0.30, -0.07, 0.823]);
     let mut plain = Pilot::new(None, [0; 2]);
-    assert_eq!(plain.radio(0, Some(raw), None, false).unwrap().axes, raw.axes);
+    assert_eq!(
+        plain.radio(0, Some(raw), None, false).unwrap().axes,
+        raw.axes
+    );
     let mut p = Pilot::new(None, [24, -24]);
     let first = p.radio(0, Some(raw), None, false).unwrap();
     assert!(first.axes[0] > raw.axes[0] && first.axes[1] < raw.axes[1]);
     assert_eq!((first.gaz, first.axes[2]), (raw.gaz, raw.axes[2]));
     p.trim = [-24, 24];
-    let held = Consigne { age_us: 1000, ..raw };
+    let held = Consigne {
+        age_us: 1000,
+        ..raw
+    };
     let again = p.radio(1000, Some(held), None, false).unwrap();
     assert_eq!((again.age_us, again.axes), (1000, first.axes));
-    assert_ne!(p.radio(20_000, Some(raw), None, false).unwrap().axes, first.axes);
+    assert_ne!(
+        p.radio(20_000, Some(raw), None, false).unwrap().axes,
+        first.axes
+    );
 }
 
 #[test]
 fn missing_disarmed_manoeuvring_and_deliberate_descent_break_observation() {
-    for pause in [None, Some(Consigne { active: false, ..cmd([0.0; 3]) }),
-                  Some(cmd([0.1, 0.0, 0.0])), Some(cmd([0.0, 0.2, 0.0])),
-                  Some(cmd([0.0, 0.0, 1.0])), Some(cmd([0.0; 3]))] {
+    for pause in [
+        None,
+        Some(Consigne {
+            active: false,
+            ..cmd([0.0; 3])
+        }),
+        Some(cmd([0.1, 0.0, 0.0])),
+        Some(cmd([0.0, 0.2, 0.0])),
+        Some(cmd([0.0, 0.0, 1.0])),
+        Some(cmd([0.0; 3])),
+    ] {
         let mut p = Pilot::new(Some(NOMINAL), [0; 2]);
         drift(&mut p, 0, 500_000, [1.0, 0.0], 0.0);
         let eligible = !pause.is_some_and(|c| c.active && c.axes == [0.0; 3]);
@@ -104,7 +126,10 @@ fn missing_disarmed_manoeuvring_and_deliberate_descent_break_observation() {
         assert_eq!(p.trim, [0; 2]);
     }
     let mut p = Pilot::new(None, [24, -24]);
-    let off = Consigne { active: false, ..cmd([0.0; 3]) };
+    let off = Consigne {
+        active: false,
+        ..cmd([0.0; 3])
+    };
     let got = p.radio(0, Some(off), None, false).unwrap();
     assert_eq!((got.active, got.axes), (false, [0.0; 3]));
     assert_eq!(p.trim, [24, -24]);
