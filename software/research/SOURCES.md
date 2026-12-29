@@ -667,6 +667,41 @@ added, per flight and not per percentile:
 If tuning shows no value that can pass tests 1, 9 and 10, the final seeds are
 not flown and the rule is refused.
 
+**Fourth result. Rejected at tuning.** The kernels are unchanged and the
+final seeds from 2450000 were not flown. [All values](rule4-tuning.tsv),
+3000 hard and 2000 gentle flights per drone, seeds as above. Six of the 18
+values were run, `W` and `U` together. The others delay less than the
+largest one and are assumed to remove fewer cuts.
+
+Wrong cuts in the air, continuous two-second test, baseline then the value
+with the fewest (`W` = `U` = 20 ms, `K` = 1.0):
+
+| Drone, kernel | Hard | Gentle |
+|---|---:|---:|
+| Grand f32 | 310→142 | 177→93 |
+| Grand integer | 388→220 | 254→156 |
+| Petit f32 | 124→42 | 27→20 |
+| Petit integer | 147→51 | 34→27 |
+
+- **Test 1 failed** for all six values: at best 66 % fewer in hard flights
+  (90 % needed) and 47 % in gentle ones (80 % needed). Most that remain
+  are WildTakeoff.
+- **Test 9 failed** for all six values, on `grand-drone` only: 2 to 12
+  flights with more than 20 ms of extra powered ground time per value, at
+  worst 241 ms. A short delay is not a bounded one: the wait is dropped, or
+  the rate stays under `K`, and a later detector stops the motors.
+- Tests 2 to 8 and 10 were not run. No cycle count: no kernel change.
+- **Not a candidate,** run after the result to size the idea: 100 ms for
+  `W` and `U` still leaves 38 to 218 wrong hard cuts. A longer wait alone
+  is not the lever. Whether the remaining cuts happen before the proof or
+  with the rate still high was not measured.
+
+**Reproduce.** `git apply software/research/rejected-rule4-282.patch` in a
+copy (kernels and their unit tests, values `W` = `U` = 20 ms, `K` = 0.9;
+change the constants for the others). Build with
+`cargo build --offline --release -p research --features shadow --bin takeoff`,
+then `takeoff audit` on the tuning seeds and `compare_takeoff.py`.
+
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
 | Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |

@@ -1,0 +1,576 @@
+diff --git i/software/fixed/src/safety.rs w/software/fixed/src/safety.rs
+index 574732f..d9b11ad 100644
+--- i/software/fixed/src/safety.rs
++++ w/software/fixed/src/safety.rs
+@@ -122,12 +122,22 @@ fn spinning(timer: &mut u32, peak: &mut i32, r: i32, dt: u32, limit: u32) -> boo
+     false
+ }
+ 
++/// The inversion doubt and the waiting wild takeoff of `vol` (issue 282). Rates are squared.
++const INVERTED_DOUBT_US: u32 = 20_000;
++const WAIT_US: u32 = 20_000;
++const WAIT_PERCENT2: i64 = 81;
++const WAIT_DROP_RATE2: i64 = 3_240_000;
++
+ #[derive(Default)]
+ pub(crate) struct Safety {
+     z: Option<i32>,
+     inverted: u32,
+     confirmed: bool,
+     healthy: u32,
++    proven: bool,
++    proof: u32,
++    wait: u32,
++    wait_rate2: i64,
+     axes: [Axis; 3],
+     blocked: u32,
+     diagonal: u32,
+@@ -181,7 +191,12 @@ impl Safety {
+             self.filter(z, dt);
+         }
+         let vertical = self.z.unwrap_or(0);
+-        if hold(&mut self.inverted, vertical < -3_500_000, dt, 80_000) {
++        if hold(&mut self.inverted, vertical < -3_500_000, dt, 80_000)
++            && (!(self.proven || self.confirmed)
++                || z < -700
++                || angles[0].abs().max(angles[1].abs()) >= 1_250_000
++                || self.inverted >= 80_000 + INVERTED_DOUBT_US)
++        {
+             return Some(UpsideDown);
+         }
+         if throttle <= 50_000 {
+@@ -190,6 +205,8 @@ impl Safety {
+                 inverted: self.inverted,
+                 confirmed: self.confirmed,
+                 healthy: self.healthy,
++                proven: self.proven,
++                proof: self.proof,
+                 ..Self::default()
+             };
+             return None;
+@@ -203,6 +220,19 @@ impl Safety {
+         for i in 0..3 {
+             (r[i], gain[i]) = self.axes[i].track(d[i], gyro[i], if i == 2 { 60000 } else { 80000 });
+         }
++        if self.wait_rate2 > 0 {
++            // Each square is below 129e6^2: the sum fits.
++            let square = |v: i32| i64::from(v) * i64::from(v);
++            let rate2 = div_u64_1m((square(gyro[0]) + square(gyro[1])) as u64) as i64;
++            if rate2 < WAIT_DROP_RATE2 {
++                self.wait_rate2 = 0;
++            } else {
++                self.wait = self.wait.saturating_add(dt);
++                if self.wait >= WAIT_US && rate2 * 100 >= self.wait_rate2 * WAIT_PERCENT2 {
++                    return Some(WildTakeoff);
++                }
++            }
++        }
+         if self.confirmed {
+             if hold(
+                 &mut self.spin,
+@@ -287,6 +317,20 @@ impl Safety {
+                 && gain[0] < 800000
+                 && gain[1] < 800000;
+             self.confirmed = hold(&mut self.healthy, healthy, dt, 1_500_000);
++            // The same without yaw: a weak motor keeps the check open, roll and pitch work.
++            if !self.proven {
++                let rp = throttle > 150000
++                    && vertical > 4_000_000
++                    && tilt < 750000
++                    && self.axes[0].runaway == 0
++                    && self.axes[1].runaway == 0
++                    && self.spiral == 0
++                    && self.corner == 0
++                    && self.blocked == 0
++                    && gain[0] < 800000
++                    && gain[1] < 800000;
++                self.proven = hold(&mut self.proof, rp, dt, 1_500_000);
++            }
+             if throttle > 120000 {
+                 // Products < 129e6 * 128e6. Squared rate in millionths < 33e9.
+                 let dot = |v: [i32; 3]| {
+@@ -302,6 +346,7 @@ impl Safety {
+                 }
+                 self.peak = self.peak.max(speed);
+                 let diverging = tilt >= 160000 && speed * 10 >= self.peak * 9;
++                let mut alarm = false;
+                 for i in 0..2 {
+                     let a = &mut self.axes[i];
+                     if (angles[i] - target[i]).signum() * gyro[i] > 0
+@@ -310,9 +355,7 @@ impl Safety {
+                         && r[i] * 2 >= 3 * a.min
+                     {
+                         a.runaway = a.runaway.saturating_add(dt);
+-                        if diverging && a.runaway >= 55000 {
+-                            return Some(WildTakeoff);
+-                        }
++                        alarm |= diverging && a.runaway >= 55000;
+                     } else {
+                         a.runaway = 0;
+                     }
+@@ -322,9 +365,7 @@ impl Safety {
+                     self.spiral_min = Some(min);
+                     if speed >= 4_840_000 && speed - min >= 4_000_000 && speed * 4 >= 9 * min {
+                         self.spiral = self.spiral.saturating_add(dt);
+-                        if diverging && self.spiral >= 55000 {
+-                            return Some(WildTakeoff);
+-                        }
++                        alarm |= diverging && self.spiral >= 55000;
+                     } else {
+                         self.spiral = 0;
+                     }
+@@ -332,6 +373,15 @@ impl Safety {
+                     self.spiral_min = None;
+                     self.spiral = 0;
+                 }
++                if alarm {
++                    if !self.proven {
++                        return Some(WildTakeoff);
++                    }
++                    if self.wait_rate2 == 0 {
++                        self.wait_rate2 = speed;
++                        self.wait = 0;
++                    }
++                }
+                 let a = &mut self.axes[2];
+                 if r[2] >= 1_200_000 && gain[2] >= 800000 && r[2] * 2 >= 3 * a.min {
+                     if spinning(&mut a.runaway, &mut self.yaw_peak, r[2], dt, 60000) {
+@@ -440,3 +490,122 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod fourth_rule {
++    use super::*;
++
++    /// One 2.5 ms tick: the motors push against a roll of `rate`, rolled by `tilt`.
++    fn tick(s: &mut Safety, rate: i32, tilt: i32, z: i32) -> Option<CutReason> {
++        s.check(
++            [0; 3],
++            [tilt, 0, 0],
++            [rate, 0, 0],
++            z,
++            &Drive {
++                axes: [-200_000, 0, 0],
++                motors: [0; 4],
++                error: [0; 3],
++            },
++            [2500, 500_000],
++        )
++    }
++
++    fn roll(proven: bool) -> Safety {
++        Safety {
++            proven,
++            ..Default::default()
++        }
++    }
++
++    fn rate(i: i32) -> i32 {
++        1_000_000 + 200_000 * i
++    }
++
++    /// The tick at which an unproven drone is cut for a growing roll.
++    fn alarm_tick() -> i32 {
++        let mut s = roll(false);
++        (0..200)
++            .find(|&i| tick(&mut s, rate(i), 300_000, 2000).is_some())
++            .expect("no cut")
++    }
++
++    fn diverge(s: &mut Safety, ticks: i32) -> i32 {
++        for i in 0..ticks {
++            assert_eq!(tick(s, rate(i), 300_000, 2000), None, "tick {i}");
++        }
++        rate(ticks - 1)
++    }
++
++    #[test]
++    fn a_growing_roll_cuts_20_ms_later_once_proven() {
++        let first = alarm_tick();
++        let mut s = roll(true);
++        let last = diverge(&mut s, first + 8);
++        assert_eq!(
++            tick(&mut s, last + 200_000, 300_000, 2000),
++            Some(CutReason::WildTakeoff)
++        );
++    }
++
++    #[test]
++    fn a_braked_roll_does_not_cut_until_it_returns() {
++        let first = alarm_tick();
++        let mut s = roll(true);
++        let peak = diverge(&mut s, first + 1);
++        for _ in 0..40 {
++            assert_eq!(tick(&mut s, peak / 10 * 8, 300_000, 2000), None);
++        }
++        assert_eq!(
++            tick(&mut s, peak, 300_000, 2000),
++            Some(CutReason::WildTakeoff)
++        );
++        let mut s = roll(true);
++        let peak = diverge(&mut s, first + 1);
++        for _ in 0..10 {
++            assert_eq!(tick(&mut s, peak / 10 * 8, 300_000, 2000), None);
++        }
++        assert_eq!(tick(&mut s, 500_000, 300_000, 2000), None);
++        for _ in 0..10 {
++            assert_eq!(tick(&mut s, peak, 300_000, 2000), None);
++        }
++    }
++
++    #[test]
++    fn roll_and_pitch_are_proven_with_a_slow_turn() {
++        let mut s = roll(false);
++        let level = Drive {
++            axes: [0; 3],
++            motors: [0; 4],
++            error: [0; 3],
++        };
++        let hover = |s: &mut Safety| {
++            s.check([0; 3], [0; 3], [0, 0, 200_000], 2000, &level, [2500, 500_000])
++        };
++        for _ in 0..599 {
++            assert_eq!(hover(&mut s), None);
++        }
++        assert!(!s.proven);
++        assert_eq!(hover(&mut s), None);
++        assert!(s.proven && !s.confirmed);
++        s.idle(Some(2000), 2500);
++        assert!(!s.proven);
++        assert_eq!(s.proof, 0);
++    }
++
++    fn inverted(proven: bool, tilt: i32, z: i32) -> u32 {
++        let mut s = roll(proven);
++        s.arm(-200_000);
++        (1..100)
++            .find(|_| tick(&mut s, 0, tilt, z) == Some(CutReason::UpsideDown))
++            .expect("no cut")
++    }
++
++    #[test]
++    fn a_doubtful_inversion_waits_20_ms_once_proven() {
++        assert_eq!(inverted(false, 0, 2000), 32);
++        assert_eq!(inverted(true, 0, 2000), 40);
++        assert_eq!(inverted(true, 0, -2000), 32);
++        assert_eq!(inverted(true, 1_250_000, 2000), 32);
++    }
++}
+diff --git i/software/vol/src/safety.rs w/software/vol/src/safety.rs
+index c4a0937..93e51ca 100644
+--- i/software/vol/src/safety.rs
++++ w/software/vol/src/safety.rs
+@@ -33,6 +33,14 @@ const ARM_MIN_ACCEL_Z: f32 = -2.0;
+ /// Sustained inverted accel_z (m/s^2) and persistence (us) to cut while armed.
+ const INVERTED_ACCEL_Z: f32 = -3.5;
+ const INVERTED_HOLD_US: u32 = 80_000;
++/// Once roll and pitch are proven, a cut for an inversion that neither the raw acceleration nor
++/// the estimated angles show waits this much longer (issue 282).
++const INVERTED_DOUBT_US: u32 = 20_000;
++/// Once roll and pitch are proven, a roll or pitch wild takeoff waits this long, then cuts when
++/// the rate is at least this part of the rate at the first alarm. Below the drop rate it is over.
++const WAIT_US: u32 = 20_000;
++const WAIT_PART: f32 = 0.9;
++const WAIT_DROP_RATE: f32 = 1.8;
+ 
+ /// Wild takeoff opposing-rate gain check (roll/pitch, then yaw).
+ const RP_DRIVE_MIN: f32 = 0.08;
+@@ -83,12 +91,17 @@ const FLIGHT_YAW_HOLD_US: u32 = 80_000;
+ pub(crate) struct Safety {
+     armed: bool,
+     takeoff_confirmed: bool,
++    /// Roll and pitch were healthy for the whole healthy time, whatever yaw did.
++    proven: bool,
+     accel_ready: bool,
+     spiral_active: bool,
+     opp_sign: [i8; 3],
+     reason: Option<CutReason>,
+     accel_filt: [f32; 3],
+     healthy_us: u32,
++    proof_us: u32,
++    wait_us: u32,
++    wait_rate2: f32,
+     inverted_us: u32,
+     spiral_us: u32,
+     blocked_us: u32,
+@@ -110,6 +123,10 @@ impl Default for Safety {
+         Self {
+             armed: false,
+             takeoff_confirmed: false,
++            proven: false,
++            proof_us: 0,
++            wait_us: 0,
++            wait_rate2: 0.,
+             accel_ready: false,
+             accel_filt: [0.; 3],
+             opp_sign: [0; 3],
+@@ -214,6 +231,9 @@ impl Safety {
+     pub(crate) fn idle(&mut self, accel: [f32; 3], imu_valid: bool, dt: f32) {
+         self.armed = false;
+         self.takeoff_confirmed = false;
++        self.proven = false;
++        self.proof_us = 0;
++        self.wait_rate2 = 0.;
+         self.spiral_active = false;
+         self.opp_sign = [0; 3];
+         self.healthy_us = 0;
+@@ -271,7 +291,13 @@ impl Safety {
+         // 1. Sustained upside-down accelerometer reading while armed (even at low throttle).
+         if self.accel_filt[2] < INVERTED_ACCEL_Z {
+             self.inverted_us = self.inverted_us.saturating_add(dt_us);
+-            if self.inverted_us >= INVERTED_HOLD_US {
++            // A short push leaves the filter negative after the force is gone.
++            if self.inverted_us >= INVERTED_HOLD_US
++                && (!(self.proven || self.takeoff_confirmed)
++                    || accel[2] < INVERTED_ACCEL_Z
++                    || angles[0].abs().max(angles[1].abs()) >= FLIGHT_FLIP_RAD
++                    || self.inverted_us >= INVERTED_HOLD_US + INVERTED_DOUBT_US)
++            {
+                 return self.trip(CutReason::UpsideDown);
+             }
+         } else {
+@@ -281,6 +307,7 @@ impl Safety {
+         // Below LOW_THROTTLE the pilot is idling on the ground: skip flight/takeoff checks.
+         if throttle <= LOW_THROTTLE {
+             self.opp_sign = [0; 3];
++            self.wait_rate2 = 0.;
+             self.corner_us = 0;
+             self.spiral_active = false;
+             self.runaway_us = [0; 3];
+@@ -356,6 +383,19 @@ impl Safety {
+             self.spin_us = 0;
+         }
+ 
++        // A waiting roll or pitch alarm: cut unless the motors brought the rate down.
++        if self.wait_rate2 > 0. {
++            let rate2 = gyro[0] * gyro[0] + gyro[1] * gyro[1];
++            if rate2 < WAIT_DROP_RATE * WAIT_DROP_RATE {
++                self.wait_rate2 = 0.;
++            } else {
++                self.wait_us = self.wait_us.saturating_add(dt_us);
++                if self.wait_us >= WAIT_US && rate2 >= WAIT_PART * WAIT_PART * self.wait_rate2 {
++                    return self.trip(CutReason::WildTakeoff);
++                }
++            }
++        }
++
+         // 3. Takeoff window: sensitive runaway checks while wiring/orientation are not yet proven.
+         if !self.takeoff_confirmed {
+             // One corner held down: both axes drift against near-full
+@@ -408,6 +448,26 @@ impl Safety {
+                 && no_timers
+                 && og0 < 0.8
+                 && og1 < 0.8;
++            // The same without yaw: a weak motor keeps the check open, roll and pitch work.
++            if !self.proven {
++                let rp = throttle > 0.15
++                    && self.accel_filt[2] > 4.0
++                    && max_tilt < 0.75
++                    && (self.runaway_us[0]
++                        | self.runaway_us[1]
++                        | self.spiral_us
++                        | self.corner_us
++                        | self.blocked_us)
++                        == 0
++                    && og0 < 0.8
++                    && og1 < 0.8;
++                if rp {
++                    self.proof_us = self.proof_us.saturating_add(dt_us);
++                    self.proven = self.proof_us >= HEALTHY_FLIGHT_US;
++                } else {
++                    self.proof_us = self.proof_us.saturating_sub(dt2);
++                }
++            }
+             if healthy {
+                 self.healthy_us = self.healthy_us.saturating_add(dt_us);
+                 if self.healthy_us >= HEALTHY_FLIGHT_US {
+@@ -429,6 +489,7 @@ impl Safety {
+                 }
+                 self.rp_peak2 = self.rp_peak2.max(rp_rate2);
+                 let diverging = max_tilt >= RP_TILT_MIN && rp_rate2 >= 0.9 * self.rp_peak2;
++                let mut alarm = false;
+                 let e0 = angles[0] - target[0];
+                 let e1 = angles[1] - target[1];
+                 // 3a. Roll and pitch accelerating away from target against motor drive.
+@@ -438,9 +499,7 @@ impl Safety {
+                     && or0 >= 1.5 * self.opp_min[0]
+                 {
+                     self.runaway_us[0] = self.runaway_us[0].saturating_add(dt_us);
+-                    if diverging && self.runaway_us[0] >= RP_OPP_HOLD_US {
+-                        return self.trip(CutReason::WildTakeoff);
+-                    }
++                    alarm |= diverging && self.runaway_us[0] >= RP_OPP_HOLD_US;
+                 } else {
+                     self.runaway_us[0] = 0;
+                 }
+@@ -450,9 +509,7 @@ impl Safety {
+                     && or1 >= 1.5 * self.opp_min[1]
+                 {
+                     self.runaway_us[1] = self.runaway_us[1].saturating_add(dt_us);
+-                    if diverging && self.runaway_us[1] >= RP_OPP_HOLD_US {
+-                        return self.trip(CutReason::WildTakeoff);
+-                    }
++                    alarm |= diverging && self.runaway_us[1] >= RP_OPP_HOLD_US;
+                 } else {
+                     self.runaway_us[1] = 0;
+                 }
+@@ -471,9 +528,7 @@ impl Safety {
+                         && rp_rate2 >= 2.25 * self.spiral_min2
+                     {
+                         self.spiral_us = self.spiral_us.saturating_add(dt_us);
+-                        if diverging && self.spiral_us >= SPIRAL_HOLD_US {
+-                            return self.trip(CutReason::WildTakeoff);
+-                        }
++                        alarm |= diverging && self.spiral_us >= SPIRAL_HOLD_US;
+                     } else {
+                         self.spiral_us = 0;
+                     }
+@@ -483,6 +538,16 @@ impl Safety {
+                     self.spiral_us = 0;
+                 }
+ 
++                if alarm {
++                    if !self.proven {
++                        return self.trip(CutReason::WildTakeoff);
++                    }
++                    if self.wait_rate2 == 0. {
++                        self.wait_rate2 = rp_rate2;
++                        self.wait_us = 0;
++                    }
++                }
++
+                 // 3c. Yaw runaway (all-4 reversed props / motor swap).
+                 if or2 >= YAW_OPP_RATE && og2 >= YAW_OPP_GAIN && or2 >= 1.5 * self.opp_min[2] {
+                     if spinning(
+@@ -587,3 +652,129 @@ impl Safety {
+         Some(reason)
+     }
+ }
++
++#[cfg(test)]
++mod fourth_rule {
++    use super::*;
++
++    /// One 2.5 ms tick: the motors push against a roll of `rate`, rolled by `tilt`.
++    fn tick(s: &mut Safety, rate: f32, tilt: f32, z: f32) -> Option<CutReason> {
++        s.step(
++            [0.; 3],
++            [tilt, 0., 0.],
++            [rate, 0., 0.],
++            [0., 0., z],
++            [0.7, 0.7, 0.3, 0.3],
++            0.5,
++            2500,
++            0.0025,
++        )
++    }
++
++    fn roll(proven: bool) -> Safety {
++        Safety {
++            proven,
++            ..Default::default()
++        }
++    }
++
++    /// A growing roll, until the tick before the cut of an unproven drone. Returns the rate.
++    fn diverge(s: &mut Safety, ticks: u32) -> f32 {
++        let mut rate = 1.;
++        for i in 0..ticks {
++            rate = 1. + 0.2 * i as f32;
++            assert_eq!(tick(s, rate, 0.3, 10.), None, "tick {i}");
++        }
++        rate
++    }
++
++    /// The tick at which an unproven drone is cut for this roll.
++    fn alarm_tick() -> u32 {
++        let mut s = roll(false);
++        for i in 0..200 {
++            if tick(&mut s, 1. + 0.2 * i as f32, 0.3, 10.).is_some() {
++                return i;
++            }
++        }
++        panic!("no cut");
++    }
++
++    #[test]
++    fn a_growing_roll_cuts_20_ms_later_once_proven() {
++        let first = alarm_tick();
++        let mut s = roll(true);
++        let rate = diverge(&mut s, first + 8);
++        assert_eq!(
++            tick(&mut s, rate + 0.2, 0.3, 10.),
++            Some(CutReason::WildTakeoff)
++        );
++    }
++
++    #[test]
++    fn a_braked_roll_does_not_cut_until_it_returns() {
++        let first = alarm_tick();
++        let mut s = roll(true);
++        let peak = diverge(&mut s, first + 1);
++        // The motors brake: under 0.9 times the rate at the alarm.
++        for _ in 0..40 {
++            assert_eq!(tick(&mut s, 0.8 * peak, 0.3, 10.), None);
++        }
++        assert_eq!(tick(&mut s, peak, 0.3, 10.), Some(CutReason::WildTakeoff));
++        let mut s = roll(true);
++        let peak = diverge(&mut s, first + 1);
++        for _ in 0..10 {
++            assert_eq!(tick(&mut s, 0.8 * peak, 0.3, 10.), None);
++        }
++        // Stopped: the alarm is over, and the same rate alone does not cut.
++        assert_eq!(tick(&mut s, 0.5, 0.3, 10.), None);
++        for _ in 0..10 {
++            assert_eq!(tick(&mut s, peak, 0.3, 10.), None);
++        }
++    }
++
++    #[test]
++    fn roll_and_pitch_are_proven_with_a_slow_turn() {
++        let mut s = roll(false);
++        let mut hover = |s: &mut Safety, rate: f32| {
++            s.step(
++                [0.; 3],
++                [0.; 3],
++                [0., rate, 0.2],
++                [0., 0., 10.],
++                [0.5; 4],
++                0.5,
++                2500,
++                0.0025,
++            )
++        };
++        for _ in 0..599 {
++            assert_eq!(hover(&mut s, 0.), None);
++        }
++        assert!(!s.proven);
++        assert_eq!(hover(&mut s, 0.), None);
++        assert!(s.proven && !s.takeoff_confirmed);
++        s.idle([0., 0., 10.], true, 0.0025);
++        assert!(!s.proven);
++        assert_eq!(s.proof_us, 0);
++    }
++
++    /// Ticks until the inversion cut, with a filter left far below after a push.
++    fn inverted(proven: bool, tilt: f32, z: f32) -> u32 {
++        let mut s = roll(proven);
++        s.on_arm([0., 0., -1000.], true);
++        for i in 1..100 {
++            if tick(&mut s, 0., tilt, z) == Some(CutReason::UpsideDown) {
++                return i;
++            }
++        }
++        panic!("no cut");
++    }
++
++    #[test]
++    fn a_doubtful_inversion_waits_20_ms_once_proven() {
++        assert_eq!(inverted(false, 0., 10.), 32);
++        assert_eq!(inverted(true, 0., 10.), 40);
++        assert_eq!(inverted(true, 0., -10.), 32);
++        assert_eq!(inverted(true, 1.25, 10.), 32);
++    }
++}
