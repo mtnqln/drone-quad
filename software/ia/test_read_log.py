@@ -87,6 +87,52 @@ class ReadLog(unittest.TestCase):
         self.assertEqual(dates, [-100, 25, 400, 525])
         self.assertIn("0.001 s", text)
 
+    def test_hostile_valid_crc_headers(self):
+        """Every header with a correct CRC follows the documented rule."""
+        rng = random.Random(0x0334)
+        for magic in [b"FLOG", b"FLOH", b"\0\0\0\0"]:
+            for version in [0, 1, 2, 3, 255]:
+                for count in [0, 1, 2, 6, 7, 38, 255]:
+                    block = bytearray(rng.randbytes(256))
+                    block[:4] = magic
+                    block[4] = version
+                    block[5] = count
+                    block[12:16] = struct.pack(
+                        "<I", zlib.crc32(block[:12], zlib.crc32(block[16:]))
+                    )
+                    parsed = read_log.parse(bytes(block), 0)
+                    expected = (
+                        magic == b"FLOG"
+                        and version == 1
+                        and 1 <= count <= 6
+                    )
+                    self.assertEqual(parsed is not None, expected,
+                                     (magic, version, count))
+                    if parsed is not None:
+                        self.assertEqual(len(parsed[2]), count)
+        for _ in range(2000):
+            raw = rng.randbytes(40)
+            record = read_log.decode(raw)
+            self.assertEqual(record[0], struct.unpack_from("<I", raw)[0])
+            self.assertEqual(record[-4], raw[33])
+            self.assertEqual(record[-3], struct.unpack_from("<H", raw, 34)[0])
+            self.assertEqual(record[-1], struct.unpack_from("<H", raw, 38)[0])
+
+    def test_bad_crc_is_refused(self):
+        good = block(0)
+        self.assertIsNotNone(read_log.parse(good, 0))
+        for index in [0, 6, 12, 13, 14, 15, 16, 50, 255]:
+            bad = bytearray(good)
+            bad[index] ^= 1
+            self.assertIsNone(read_log.parse(bytes(bad), 0), index)
+            self.assertEqual(read_log.read(bytes(bad))[0], [], index)
+        body_only = bytearray(good)
+        struct.pack_into("<I", body_only, 12, zlib.crc32(bytes(body_only[16:])))
+        self.assertIsNone(read_log.parse(bytes(body_only), 0))
+        header_only = bytearray(good)
+        struct.pack_into("<I", header_only, 12, zlib.crc32(bytes(header_only[:12])))
+        self.assertIsNone(read_log.parse(bytes(header_only), 0))
+
     def test_random_bytes(self):
         rng = random.Random(62)
         for _ in range(300):
