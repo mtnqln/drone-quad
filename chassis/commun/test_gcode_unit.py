@@ -190,6 +190,48 @@ class GcodeChecks(unittest.TestCase):
         rows = self._run_controle(lines, colonnes=colonnes)
         self.assertIn('strength.screw_column_fill', self._failed_limits(rows), rows)
 
+    def _var_layer(self, z, h, extra=()):
+        return [';LAYER_CHANGE', f';Z:{z:g}', f';HEIGHT:{h:g}', *extra, *_square_layer(z)]
+
+    def test_missing_layer_height_lines_refused_clearly(self):
+        for drop in (('layer_height', 'first_layer_height'), ('layer_height',), ('first_layer_height',)):
+            with self.subTest(drop=drop):
+                hdr = [l for l in _header() if not any(l.startswith(f'; {k} =') for k in drop)]
+                rows = self._run_controle(hdr + _square_layer(0.2) + _square_layer(0.4), colonnes=[])
+                failed = [r for r in rows if r['ok'] is False]
+                self.assertIn('print.no_floating_islands', {r['limit'] for r in failed}, rows)
+                msg = ' '.join(r['detail'] for r in failed if r['limit'] == 'print.no_floating_islands')
+                for k in drop:
+                    self.assertIn(k, msg, failed)
+
+    def test_variable_thick_layer_accepted(self):
+        lines = _header(layer=0.2, first=0.2)
+        lines += self._var_layer(0.2, 0.2)
+        lines += self._var_layer(0.48, 0.28)
+        lines += self._var_layer(0.76, 0.28)
+        rows = self._run_controle(lines, colonnes=[])
+        self.assertEqual(self._failed_limits(rows), set(), rows)
+
+    def test_variable_missing_thin_layer_rejected(self):
+        good = _header(layer=0.2, first=0.2)
+        good += self._var_layer(0.2, 0.2)
+        good += self._var_layer(0.3, 0.1)
+        self.assertEqual(self._failed_limits(self._run_controle(good, colonnes=[])), set())
+
+        bad = _header(layer=0.2, first=0.2)
+        bad += self._var_layer(0.2, 0.2)
+        bad += self._var_layer(0.4, 0.1)
+        rows = self._run_controle(bad, colonnes=[])
+        self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
+    def test_bridge_height_comment_does_not_override_layer_height(self):
+        lines = _header(layer=0.2, first=0.2)
+        lines += self._var_layer(0.2, 0.2)
+        # Missing layer at z=0.4; bridge infill emits ;HEIGHT:0.4 which is NOT a layer height.
+        lines += self._var_layer(0.6, 0.2, extra=[';TYPE:Bridge infill', ';HEIGHT:0.4'])
+        rows = self._run_controle(lines, colonnes=[])
+        self.assertIn('print.no_floating_islands', self._failed_limits(rows), rows)
+
 
 if __name__ == '__main__':
     unittest.main()
