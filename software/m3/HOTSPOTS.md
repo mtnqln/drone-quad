@@ -71,3 +71,62 @@ cargo run --release -p m3 -- build/m3/integer-2 build/gusts.txt --setup setup --
 ```
 
 `parts` instead of `operations` gives the split. It needs `llvm-objdump` and `llvm-symbolizer`.
+
+## Issue 345: bit-identical cycle reductions
+
+Pure safe Rust optimizations in `software/fixed/` (`#![forbid(unsafe_code)]`, no assembler, no behaviour change, no safety checks removed or delayed). Verified bit-identical across all 79 `fixed` tests (including the new `bit_identity` regression suite covering all 6 rates, adversarial math, restart/gravity recovery, 14 fault stops, and 3 split batch sizes), all `m3` proof tests (with 9 newly emitted Thumb-2 variants added to `probe/proof.rs` and `tests/proof-{3,s}`), `simu --test crossfire`, and `board-f103 --test flight`.
+
+**PC estimates only; hardware unverified.** All counts give low to high bounds.
+
+### Standalone kernel (`m3`, `Kernel::step`, worst seen)
+
+Opt-level 3 (`integer-3`):
+
+| Workload | 1 kHz before | 1 kHz after | High delta | 2 kHz before | 2 kHz after | High delta |
+|---|---:|---:|---:|---:|---:|---:|
+| Calm | 7,905 to 10,993 | 5,898 to 8,497 | -22.7 % | 7,711 to 10,665 | 5,869 to 8,512 | -20.2 % |
+| Gusts | 7,918 to 11,031 | 5,900 to 8,520 | -22.8 % | 7,718 to 10,690 | 5,878 to 8,529 | -20.2 % |
+| Loss | 8,874 to 12,588 | 6,023 to 8,692 | -30.9 % | 8,659 to 12,235 | 6,021 to 8,737 | -28.6 % |
+| Late | 8,599 to 11,902 | 6,742 to 9,769 | -17.9 % | 9,682 to 13,347 | 7,797 to 11,244 | -15.8 % |
+| Random | 8,770 to 12,303 | 7,111 to 10,422 | -15.3 % | 9,294 to 13,010 | 7,485 to 10,850 | -16.6 % |
+| **Readme** | **10,025 to 14,179** | **7,461 to 10,916** | **-23.0 %** | **11,119 to 15,615** | **8,297 to 12,048** | **-22.8 %** |
+
+Standalone stack usage fell from 872 B to 648 B (-224 B).
+
+Opt-level 2 (`integer-2`):
+
+| Workload | 1 kHz before | 1 kHz after | High delta | 2 kHz before | 2 kHz after | High delta |
+|---|---:|---:|---:|---:|---:|---:|
+| Calm | 8,031 to 11,165 | 5,932 to 8,533 | -23.6 % | 7,821 to 10,834 | 5,897 to 8,549 | -21.1 % |
+| Gusts | 8,043 to 11,204 | 5,936 to 8,548 | -23.7 % | 7,826 to 10,861 | 5,903 to 8,559 | -21.2 % |
+| Loss | 8,965 to 12,705 | 6,078 to 8,789 | -30.8 % | 8,731 to 12,354 | 6,077 to 8,846 | -28.4 % |
+| Late | 8,823 to 12,165 | 6,956 to 10,006 | -17.7 % | 10,078 to 13,810 | 8,219 to 11,712 | -15.2 % |
+| Random | 8,994 to 12,587 | 7,349 to 10,687 | -15.1 % | 9,695 to 13,485 | 7,926 to 11,353 | -15.8 % |
+| **Readme** | **10,218 to 14,373** | **7,667 to 11,164** | **-22.3 %** | **11,493 to 16,015** | **8,711 to 12,530** | **-21.8 %** |
+
+### Step-by-step progression (`integer-3` 1 kHz `readme` and linked board peak)
+
+| Step | Change | `readme` 1 kHz (low..high) | Board `Delayed 4111000` (low..high) | Flash `text` |
+|---|---|---:|---:|---:|
+| Baseline (`fed86ab`) | Unmodified | 10,025 to 14,179 | 17,230 to 24,938 | 60,600 B |
+| Step 2 (`bac443b`) | Remove 64-bit divisions in `power.rs` and `safety.rs` | 8,550 to 11,984 | 17,150 to 24,972 | 60,600 B |
+| Step 3 (`8500bc7`) | `narrow`, proven `Q::mul_fit`, fast `wrap`, unchecked `trig` | 8,083 to 11,465 | 16,649 to 24,456 | 58,556 B |
+| Step 4 (`27500a1`) | Unrolled `div_u64_u32_fit`, `q_accel`, cached angles/bias, inline `trig`, cold `rest_update` | 7,670 to 11,089 | 15,919 to 23,541 | 57,744 B |
+| Step 5 (`1c6878e`) | Uniform-period `i32` gyro window, in-place `previous` borrow, `Guard::request` by ref, cold rare paths | 7,492 to 10,898 | 15,481 to 22,973 | 57,440 B |
+| Step 6 (`29a846b`) | Fast `integrate`/`derivative`, `.max().min()` dropping `panic_fmt`, unsigned `mix` | 7,461 to 10,916 | 15,420 to 22,883 | 57,564 B |
+
+A sequential `Filter::step` refactor was also benchmarked and reverted because it regressed both `readme` 1 kHz (10,916 to 11,081) and board `Delayed` (22,883 to 23,200).
+
+### Linked Crossfire motor image (`board-f103 --features motors`, 6 flights, 89,996 ticks)
+
+| Metric | Before (`fed86ab`) | After (`29a846b`) | High delta |
+|---|---:|---:|---:|
+| Mean (89,996 ticks) | 8,090.2 to 12,936.4 | 7,594.0 to 12,328.0 | -4.7 % |
+| Calm / Silence / LateTicks(1) peak | 14,269 to 22,303 | 12,491 to 20,170 | -9.6 % |
+| Gust peak | 14,279 to 22,319 | 12,502 to 20,169 | -9.6 % |
+| LateTicks(3) peak | 16,008 to 24,061 | 14,491 to 22,323 | -7.2 % |
+| **Delayed 4111000 peak (budget 25,200)** | **17,230 to 24,938** | **15,420 to 22,883** | **-8.2 %** |
+| Flash (`text` / `data` / `bss`) | 60,600 / 1,056 / 172 B | 57,564 / 1,048 / 172 B | -3,036 B text |
+| Simulated stack depth | 5,232 B | 5,240 B | +8 B |
+
+`__aeabi_ldivmod` and `core::panicking::panic_fmt` are completely eliminated from `fixed::*`; only cold `Kernel::gravity_recover` calls `__aeabi_uldivmod` (from `u64::isqrt`). Both baseline and final board replays matched `lines 30` (`75` on `Silence`) by updating `Line::next` in the host replay script.
