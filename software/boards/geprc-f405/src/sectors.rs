@@ -10,12 +10,7 @@ use settings::{Flash, RECORD};
 
 /// One tag per drone, written right after the settings record so a board moved between
 /// drones refuses to arm until settings are checked and saved again.
-pub const GRAND_TAG: u32 = u32::from_le_bytes(*b"GRND");
-pub const PETIT_TAG: u32 = u32::from_le_bytes(*b"PETT");
-#[cfg(feature = "grand-drone")]
-pub const DRONE_TAG: u32 = GRAND_TAG;
-#[cfg(not(feature = "grand-drone"))]
-pub const DRONE_TAG: u32 = PETIT_TAG;
+pub use crate::profile::DRONE_TAG;
 
 const _: () = assert!(RECORD.is_multiple_of(4));
 

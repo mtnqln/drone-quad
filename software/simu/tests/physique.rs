@@ -59,7 +59,7 @@ fn pas_de_la_physique_suffisant() {
 
 #[test]
 fn chute_libre_et_vitesse_limite() {
-    let p = TOUS[0];
+    let p = simu::params::ParamsDrone::par_nom("grand-drone").unwrap();
     let mut physique = ParamsPhysique::nominal(p);
     physique.trainee = 0.0;
     let mut depart = Etat::stationnaire(p, 100.0, [0.0; 3]);
@@ -86,7 +86,7 @@ fn chute_libre_et_vitesse_limite() {
 
 #[test]
 fn entrees_invalides_refusees() {
-    let p = TOUS[1];
+    let p = simu::params::ParamsDrone::par_nom("petit-drone").unwrap();
     let bon = ParamsPhysique::nominal(p);
     let e = Etat::default();
     for dt in [0.0, -0.001, f64::NAN, f64::INFINITY] {
@@ -132,7 +132,7 @@ fn entrees_invalides_refusees() {
 
 #[test]
 fn retard_et_capteur_lent() {
-    let p = TOUS[0];
+    let p = simu::params::ParamsDrone::par_nom("grand-drone").unwrap();
     // Maximum command delayed by 10 loops: zero thrust for exactly 10 loops.
     let mut essai = Essai::new(p, Etat::default(), 50_000, 1);
     essai.retard = 10;
@@ -160,7 +160,7 @@ fn retard_et_capteur_lent() {
 
 #[test]
 fn raie_des_rotors_visible() {
-    let p = TOUS[1];
+    let p = simu::params::ParamsDrone::par_nom("petit-drone").unwrap();
     let mut essai = Essai::new(p, Etat::stationnaire(p, 2.0, [0.0; 3]), 1_000_000, 3);
     essai.capteurs = ConfigCapteurs {
         // The chassis mode is far away: only the line at 200 Hz must dominate.
@@ -181,7 +181,7 @@ fn raie_des_rotors_visible() {
 
 #[test]
 fn diagnostic_refuse_un_mauvais_signal() {
-    let p = TOUS[0];
+    let p = simu::params::ParamsDrone::par_nom("grand-drone").unwrap();
     assert!(analyser(p, &[0.0; 63], 400.0).is_none());
     assert!(analyser(p, &[0.0; 64], 400.0).is_some());
     for fs in [20.0, 0.0, f64::NAN] {

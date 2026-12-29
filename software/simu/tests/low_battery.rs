@@ -20,11 +20,7 @@ const RATES: &[u32] = if cfg!(debug_assertions) {
 };
 
 fn limits_for(drone: &ParamsDrone) -> BatteryLimits {
-    if drone.nom == "grand-drone" {
-        BatteryLimits::GRAND_DRONE
-    } else {
-        BatteryLimits::PETIT_DRONE
-    }
+    drone.batterie
 }
 
 /// Aggressive / climbing pilot that wants to climb to 10 m, unless it sees a battery warning
