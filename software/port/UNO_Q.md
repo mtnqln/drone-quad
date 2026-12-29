@@ -17,8 +17,8 @@ The UNO Q has **two separate processors and two different logic-voltage domains*
 |---|---|---|---|---|---|
 | `JDIGITAL` (`JDIGITAL1`) | `D0` (`PB7`, `USART1_RX`), `D1` (`PB6`, `USART1_TX`), `GND` | STM32U585 **MCU** | **3.3 V** | **No** (via MCU + Arduino Bridge RPC, §7 p. 17) | Standard UNO UART pins (§9.6 p. 28). |
 | `JCTL` (`JCTL1`, 10-pin) | Pin 4 `SOC_SE4_TX`, Pin 6 `SOC_SE4_RX`, Pins 1/7 `GND`, Pin 9 `+1V8 OUT` | QRB2210 **MPU** (Linux) | **1.8 V** | Yes (system console TTY) | **Do not repurpose for user I/O** (§9 p. 22: *"SE4 UART is the system console (shell UART). It is separate from application UARTs and should not be repurposed for user I/O."*). |
-| `JMISC` (`JMISC1`, 60-pin bottom header) | `SOC_GPIO_0_SE0`..`3_SE0` (pins 37, 39, 41, 43), `SOC_GPIO_86_SE0` (45), `SOC_GPIO_82_SE0` (47), `GND` (44, 58) | QRB2210 **MPU** (Linux) | **1.8 V** (mixed header: MCU pins on same header are 3.3 V) | Potentially via SE0 QUP serial engine — **not verified** in default Linux device tree | §9.1 p. 24: *"SoC GPIO lines on JMISC are interface-dedicated (not maker GPIO)."* Requires a carrier/breakout and a **1.8 V ↔ 3.3 V level shifter**. |
-| `USB-C` (`JUSB1`) | USB 3.1 Host / OTG | QRB2210 **MPU** (Linux) | USB 5 V (host via `5V_SYS` / `VIN`) | **Yes** (`/dev/ttyUSB*` or `/dev/ttyACM*` via a 3.3 V USB-to-UART adapter) | §2.2.2 p. 7, §3.1 p. 10, §10 p. 30. |
+| `JMISC` (`JMISC1`, 60-pin bottom header) | `SOC_GPIO_0_SE0`..`3_SE0` (pins 37, 39, 41, 43), `SOC_GPIO_86_SE0` (45), `SOC_GPIO_82_SE0` (47), `GND` (44, 58) | QRB2210 **MPU** (Linux) | **1.8 V** (mixed header: MCU pins on same header are 3.3 V) | **Not verified** (no UART function or TX/RX mapping in datasheet; Linux device tree **not verified**) | §9.1 p. 24: *"SoC GPIO lines on JMISC are interface-dedicated (not maker GPIO)."* Datasheet does not document a UART function or TX/RX pinout for `SE0`. Any direct 1.8 V MPU connection requires a carrier/breakout and a **1.8 V ↔ 3.3 V level shifter**. |
+| `USB-C` (`JUSB1`) | USB 3.1 Host / OTG | QRB2210 **MPU** (Linux) | USB 5 V (power sink; datasheet advises a powered USB-C dongle/hub for USB peripherals) | **Yes** (USB host; `/dev/ttyUSB*` / `/dev/ttyACM*` adapter kernel drivers are not in the datasheet — **not verified**) | §2.2.2 p. 7, §3.1 p. 10, §10 p. 30; external 5 V / 3 A powered USB-C dongle/hub advised for peripherals (Apple USB-C dongles incompatible). |
 
 **Voltage safety warning:** Never connect a 3.3 V (or 5 V) flight-board UART directly to any **1.8 V MPU pin** (`JCTL` or `JMISC` SoC pins). Use a 1.8 V ↔ 3.3 V level shifter for any direct MPU pin connection (§7 p. 17).
 
@@ -26,14 +26,14 @@ The UNO Q has **two separate processors and two different logic-voltage domains*
 
 All three options below carry the exact same COBS-framed `software/port` byte stream. The human chooses the physical link in #29:
 
-1. **Option A (Recommended starting option — USB-C host + 3.3 V USB-UART adapter):**
-   - Power UNO Q via `VIN` (7–24 V) or `5V_SYS` (regulated 5 V / 3 A, §3.1 p. 10) and attach a 3.3 V USB-to-UART adapter to `USB-C` in host mode.
-   - Wire `TX → RX`, `RX → TX`, `GND ↔ GND` (3.3 V logic) to a free 3.3 V UART on the flight board.
-   - Avoids 1.8 V level shifting, avoids a `JMISC` carrier board, and avoids custom MCU Bridge firmware.
+1. **Option A (Candidate starting option — USB-C host + powered USB-C dongle + 3.3 V USB-UART adapter):**
+   - Official Arduino documentation advises a **powered USB-C dongle/hub** (external 5 V / 3 A power delivery; Apple USB-C dongles are documented as incompatible) when attaching USB peripherals to `JUSB1`, because `JUSB1` acts as a 5 V power sink (§3.1 p. 10, §10 p. 30). Powering via `VIN` (7–24 V) or `5V_SYS` (5 V / 3 A) is also documented (§3.1 p. 10), but USB host VBUS capability for a direct unpowered adapter is **not verified**.
+   - Attach a 3.3 V USB-to-UART adapter to the powered USB-C hub and wire `TX → RX`, `RX → TX`, `GND ↔ GND` (3.3 V logic) to a free 3.3 V UART on the flight board.
+   - Avoids 1.8 V level shifting, avoids a `JMISC` carrier board, and avoids custom MCU Bridge firmware. However, USB-to-UART kernel driver availability (`/dev/ttyUSB*` or `/dev/ttyACM*`) in the UNO Q Debian image is **not in the datasheet (not verified)** and must be checked on hardware before choosing this option.
    - *Note:* Do **not** use USB-to-USB into the GEPRC F405's USB OTG FS port for flight: F405 USB disconnects while armed (`software/boards/geprc-f405/README.md`).
-2. **Option B (Direct 1.8 V MPU UART on `JMISC` SE0):**
-   - Wire `JMISC` SE0 UART pins (1.8 V) through a **1.8 V ↔ 3.3 V level shifter** to a free 3.3 V flight-board UART, plus common `GND`.
-   - Requires a `JMISC` carrier/breakout and confirming that the UNO Q Debian device tree enables SE0 as a `/dev/tty*` device (**not verified**). Do not use `JCTL` SE4 (system console).
+2. **Option B (Direct 1.8 V MPU pins on `JMISC` `SE0` — not verified):**
+   - The datasheet lists `SOC_GPIO_*_SE0` (1.8 V) on `JMISC1` (§9.1 p. 24), but documents **no UART function and no TX/RX pin mapping** for `SE0`, and Debian device-tree availability as a `/dev/tty*` device is **not verified**.
+   - If a verified schematic/carrier exposes an application UART on `JMISC1`, it would require a `JMISC` carrier/breakout and a **1.8 V ↔ 3.3 V level shifter** plus common `GND`. Do not use `JCTL` SE4 (system console).
 3. **Option C (Via UNO Q MCU `JDIGITAL` `D0`/`D1` + Arduino Bridge):**
    - Wire flight-board 3.3 V UART directly to `D0` (`PB7` RX), `D1` (`PB6` TX), and `GND` (same 3.3 V domain, no level shifter).
    - Forward frames between the STM32U585 MCU and Debian Linux through Arduino Bridge (`arduino-router`). Adds an MCU hop, sketch maintenance, and RPC latency (**not verified**).
@@ -69,7 +69,7 @@ Facts below come strictly from each board's `README.md` (and the pin tables cite
 - **Generic `no_std` transport:** [`src/transport.rs`](src/transport.rs) (`port::transport::SerialLink`, `#![no_std]`, `#![forbid(unsafe_code)]`, zero board names) wraps each `port::Trame` in **COBS + `0x00` delimiter** (at most `MAX_WIRE = 47` bytes).
   - Because `0x00` never appears inside an encoded frame, any lost byte, bit flip, false `AA 55` header in noise, buffer overflow, or UART line error (`on_line_error`) resynchronizes cleanly at the next `0x00` delimiter.
   - Senders may prepend a leading `0x00` (ignored when idle) to flush preceding line noise.
-  - `SerialLink` keeps at most one decoded receive frame (newest wins) and flushes `Port::fin()` after every complete COBS frame so a truncated frame can never swallow the first byte of the next frame.
+  - `SerialLink` records each frame's arrival timestamp in `push_rx` (so delayed frames cannot receive a fresh TTL), validates `Port` sync/length/CRC before queueing (so COBS junk cannot overwrite valid frames), finishes draining the active frame before switching (preventing starvation at 115,200 baud with 1 kHz or 500 Hz ticks), buffers distinct waiting commands (`RX_QUEUE_CAP = 4`) while coalescing consecutive waiting assist frames, ignores UART line errors while idle without discarding the next clean frame, and flushes `Port::fin()` after every complete frame.
   - Outgoing replies (`Port::reponse`, `Port::etat`) are queued with `queue_tx` and drained non-blockingly via `poll_tx`.
 - **Safety invariant preserved:** `SerialLink` only delegates to `Port` and returns `Option<controle::guard::Request>`. The port **cannot arm the drone, command motors, or cancel a stop**.
 - **Linux-side Python sender (simulated):** [`examples/uno_q_sender.py`](examples/uno_q_sender.py) (pure Python stdlib; **never opens a serial port**).
