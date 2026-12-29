@@ -1,5 +1,8 @@
 //! Host-only paired interventions through the existing evaluation path.
 use super::*;
+use core::f64::consts::TAU;
+use simu::alea::{melanger, Alea};
+use simu::capteurs::Capteurs;
 use simu::controleur::Noyau;
 
 #[derive(Default)]
@@ -35,6 +38,119 @@ fn requested_tilt(demand: f64, estimate: f64, truth: f64) -> (f64, bool) {
     let raw = demand + (estimate - truth);
     let bounded = raw.clamp(-PILOT_TILT_RAD, PILOT_TILT_RAD);
     (bounded, raw != bounded)
+}
+
+/// Ground time before the flight on the "ground" start: still with motors off, then armed idle.
+const STILL_US: u64 = 5_000_000;
+const IDLE_US: u64 = 1_000_000;
+
+/// Lets the kernel sit on the ground before the unchanged flight. The flight keeps its own
+/// seed and random draws; only the kernel clock is shifted by the ground time.
+struct Warm<C> {
+    inner: C,
+    essai: Essai,
+    hz: u32,
+    ground_us: [u64; 2],
+    volts: Option<f64>,
+    done: bool,
+}
+
+impl<C: Controleur> Warm<C> {
+    fn new(inner: C, essai: Essai, hz: u32, ground: bool) -> Self {
+        Self {
+            inner,
+            essai,
+            hz,
+            ground_us: if ground { [STILL_US, IDLE_US] } else { [0; 2] },
+            volts: None,
+            done: false,
+        }
+    }
+
+    fn sit(&mut self) {
+        let e = &self.essai;
+        let periode = u64::from(1_000_000 / self.hz);
+        let diviseur = u64::from((self.hz / e.imu_hz).max(1));
+        let [still, idle] = self.ground_us;
+        // Separate random stream: the flight's own draws stay paired with the air start.
+        let mut alea = Alea::new(melanger(e.graine ^ 0x4752_4f55_4e44));
+        let phases = Capteurs::phases(&mut alea);
+        let capteurs = Capteurs::new(e.drone, e.capteurs, phases);
+        let mut ground = Etat::default();
+        let (mut rotor, mut imu, mut date, mut frame) = (0.0, None, 0, 0);
+        for k in 0..(still + idle) / periode {
+            let t = k * periode;
+            let thrust: f64 = ground.poussees.iter().sum();
+            let tours = e.rotor_hz * (thrust / e.drone.poids_n()).sqrt();
+            rotor = (rotor + TAU * tours / f64::from(self.hz)) % TAU;
+            if k % diviseur == 0 {
+                imu = Some(capteurs.mesurer(
+                    t as f64 * 1e-6,
+                    &ground,
+                    [0.0, 0.0, 9.81],
+                    rotor,
+                    &alea.bruit(),
+                ));
+                date = t;
+            }
+            let lue = imu.expect("first tick reads the sensor");
+            if t % e.periode_us == 0 {
+                frame = t;
+            }
+            let armed = frame >= still;
+            self.inner.tension(self.volts);
+            let out = self.inner.pas(
+                &SimMesures {
+                    temps_us: t,
+                    imu_us: date,
+                    gyro: lue.gyro,
+                    accel: lue.accel,
+                    regime: Some(tours * 60.0),
+                    aide_demandee: false,
+                },
+                Some(Consigne {
+                    age_us: (t - frame) as i64,
+                    active: armed,
+                    axes: [0.0; 3],
+                    gaz: 0.02,
+                }),
+                None,
+            );
+            let want = if armed { Mode::Pilote } else { Mode::Repos };
+            assert_eq!(out.mode, want, "ground phase at {t} us");
+            ground.poussees = out.moteurs.map(|m| m * e.physique.poussee_max_moteur);
+        }
+        self.inner.tension(self.volts);
+    }
+}
+
+impl<C: Controleur> Controleur for Warm<C> {
+    fn etat(&mut self, time: u64, state: &Etat) {
+        self.inner.etat(time, state);
+    }
+
+    fn tension(&mut self, volts: Option<f64>) {
+        self.volts = volts;
+        self.inner.tension(volts);
+    }
+
+    fn cut_reason(&self) -> Option<controle::safety::CutReason> {
+        self.inner.cut_reason()
+    }
+
+    fn pas(&mut self, imu: &SimMesures, radio: Option<Consigne>, aide: Option<Consigne>) -> Sortie {
+        let offset = self.ground_us[0] + self.ground_us[1];
+        if !self.done {
+            self.done = true;
+            if offset > 0 {
+                self.sit();
+            }
+        }
+        let mut shifted = *imu;
+        shifted.temps_us += offset;
+        shifted.imu_us += offset;
+        self.inner.pas(&shifted, radio, aide)
+    }
 }
 
 #[derive(Default)]
@@ -156,6 +272,7 @@ fn fly<C: Controleur>(
     spec: &FlightSpec,
     hz: u32,
     mode: &str,
+    ground: bool,
     fixed: bool,
     inner: C,
     stats: &mut Intervention,
@@ -164,7 +281,7 @@ fn fly<C: Controleur>(
         spec,
         hz,
         TruthProxy {
-            inner,
+            inner: Warm::new(inner, spec.essai, hz, ground),
             fixed,
             enabled: matches!(mode, "oracle" | "frame_oracle"),
             frame_held: mode == "frame_oracle",
@@ -180,6 +297,7 @@ fn fly<C: Controleur>(
 fn float_flight<const HZ: u32>(
     spec: &FlightSpec,
     mode: &str,
+    ground: bool,
     stats: &mut Intervention,
 ) -> FlightResult {
     let p = spec.essai.drone;
@@ -189,7 +307,7 @@ fn float_flight<const HZ: u32>(
         None => Noyau::<HZ>::new(p, a),
     }
     .expect("valid kernel profile");
-    fly(spec, HZ, mode, false, kernel, stats)
+    fly(spec, HZ, mode, ground, false, kernel, stats)
 }
 
 pub fn run(args: &[String]) {
@@ -198,10 +316,15 @@ pub fn run(args: &[String]) {
     let hz = [1000, 2000][cell % 2];
     let base = args[1].parse().unwrap();
     let count = args[2].parse().unwrap();
+    let ground = match args[3].as_str() {
+        "air" => false,
+        "ground" => true,
+        other => panic!("unknown start {other}"),
+    };
     for group in GROUPS_7 {
         for index in 0..count {
             let sampled = FlightSpec::sample(drone, base, group, index, hz);
-            for mode in &args[3..] {
+            for mode in &args[4..] {
                 let mut spec = sampled;
                 match mode.as_str() {
                     "baseline" | "oracle" | "frame_oracle" => {}
@@ -222,12 +345,13 @@ pub fn run(args: &[String]) {
                             &spec,
                             hz,
                             mode,
+                            ground,
                             true,
                             sim_eval::FixedCtrl::new(drone, hz, spec.battery_limits.is_some()),
                             &mut stats,
                         ),
-                        (_, 1000) => float_flight::<1000>(&spec, mode, &mut stats),
-                        _ => float_flight::<2000>(&spec, mode, &mut stats),
+                        (_, 1000) => float_flight::<1000>(&spec, mode, ground, &mut stats),
+                        _ => float_flight::<2000>(&spec, mode, ground, &mut stats),
                     };
                     let moments = MOMENTS.take();
                     if moments.samples > 0 {
@@ -237,6 +361,7 @@ pub fn run(args: &[String]) {
                     if mode == "baseline" {
                         // This second evaluation uses an untouched copy of sim_eval.rs.
                         let original = match (kernel, hz) {
+                            _ if ground => original_on_ground(&spec, hz, kernel),
                             ("fixed", _) => original_eval::run_fixed_real(&spec, hz),
                             (_, 1000) => original_eval::run_vol_real::<1000>(&spec),
                             _ => original_eval::run_vol_real::<2000>(&spec),
@@ -253,6 +378,31 @@ pub fn run(args: &[String]) {
                 }
             }
         }
+    }
+}
+
+/// The untouched evaluator on the same ground start, with the same kernel construction.
+fn original_on_ground(spec: &FlightSpec, hz: u32, kernel: &str) -> original_eval::FlightResult {
+    fn go<C: Controleur>(spec: &FlightSpec, hz: u32, inner: C) -> original_eval::FlightResult {
+        original_eval::run_ctrl_flight(spec, hz, Warm::new(inner, spec.essai, hz, true))
+    }
+    fn float<const HZ: u32>(spec: &FlightSpec) -> original_eval::FlightResult {
+        let p = spec.essai.drone;
+        let a = spec.essai.depart.angles();
+        let inner = match spec.battery_limits {
+            Some(limits) => Noyau::<HZ>::with_battery(p, a, limits),
+            None => Noyau::<HZ>::new(p, a),
+        };
+        go(spec, HZ, inner.expect("valid kernel profile"))
+    }
+    match (kernel, hz) {
+        ("fixed", _) => go(
+            spec,
+            hz,
+            original_eval::FixedCtrl::new(spec.essai.drone, hz, spec.battery_limits.is_some()),
+        ),
+        (_, 1000) => float::<1000>(spec),
+        _ => float::<2000>(spec),
     }
 }
 
@@ -383,5 +533,57 @@ mod frame_tests {
         proxy.airborne = Some((22_000, [0.0; 3]));
         proxy.pas(&imu, Some(radio), None);
         assert_eq!(proxy.inner.0, [1e-5, 0.0, 0.0]);
+    }
+}
+
+#[cfg(test)]
+mod ground_tests {
+    use super::*;
+
+    /// Roll and pitch error after 2 s of still armed flight input with only a gyro offset.
+    fn drift<C: Controleur>(inner: C, essai: Essai, ground: bool) -> f64 {
+        let mut warm = Warm::new(inner, essai, 1000, ground);
+        let mut out = [0.0; 3];
+        for k in 0..2000u64 {
+            out = warm
+                .pas(
+                    &SimMesures {
+                        temps_us: k * 1000,
+                        imu_us: k * 1000,
+                        gyro: [0.01 + 1e-4 * (k % 2) as f64, -0.01, 0.0],
+                        accel: [0.0, 0.0, 9.81],
+                        regime: None,
+                        aide_demandee: false,
+                    },
+                    Some(Consigne {
+                        age_us: (k % 20) as i64 * 1000,
+                        active: true,
+                        axes: [0.0; 3],
+                        gaz: 0.02,
+                    }),
+                    None,
+                )
+                .angles;
+        }
+        out[0].abs() + out[1].abs()
+    }
+
+    #[test]
+    fn both_kernels_learn_the_gyro_offset_only_on_the_ground_start() {
+        for drone in [&GRAND_DRONE, &PETIT_DRONE] {
+            let depart = Etat::stationnaire(drone, 3.0, [0.0; 3]);
+            let mut essai = Essai::new(drone, depart, 1_000_000, 7);
+            essai.capteurs.biais_gyro = [0.01, -0.01, 0.0];
+            essai.capteurs.part_rotor = 0.0;
+            let float = || Noyau::<1000>::new(drone, [0.0; 3]).unwrap();
+            let fixed = || sim_eval::FixedCtrl::new(drone, 1000, false);
+            let pairs = [
+                (drift(float(), essai, false), drift(float(), essai, true)),
+                (drift(fixed(), essai, false), drift(fixed(), essai, true)),
+            ];
+            for (air, ground) in pairs {
+                assert!(ground < 0.5 * air, "air {air} ground {ground}");
+            }
+        }
     }
 }

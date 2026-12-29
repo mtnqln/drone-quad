@@ -6,6 +6,7 @@ from dataclasses import dataclass, fields, replace
 import gzip
 from io import StringIO
 from itertools import product
+import lzma
 import math
 from pathlib import Path
 import random
@@ -20,13 +21,18 @@ OUT = ROOT / "build/steady-approach"
 BASELINE = "baseline"
 MODES = (BASELINE, "gyro", "accel", "both", "torque", "oracle")
 CONFIRM_MODES = (BASELINE, "both", "torque", "oracle")
+START_MODES = (BASELINE, "gyro", "accel", "both", "torque", "frame_oracle")
+# Seed base, indices per cell, interventions, start of the flight.
 CAMPAIGNS = {
     # Smoke uses disjoint seeds and stays out of the committed archives.
-    "smoke": (2299900, 1, (*MODES, "frame_oracle")),
-    "measure": (2300000, 32, MODES),
-    "confirm": (2350000, 200, CONFIRM_MODES),
-    "proxy-measure": (2300000, 32, (BASELINE, "frame_oracle")),
-    "proxy-confirm": (2351000, 200, (BASELINE, "frame_oracle")),
+    "smoke": (2299900, 1, (*MODES, "frame_oracle"), "air"),
+    "smoke-ground": (2299900, 1, START_MODES, "ground"),
+    "measure": (2300000, 32, MODES, "air"),
+    "confirm": (2350000, 200, CONFIRM_MODES, "air"),
+    "proxy-measure": (2300000, 32, (BASELINE, "frame_oracle"), "air"),
+    "proxy-confirm": (2351000, 200, (BASELINE, "frame_oracle"), "air"),
+    "start-air": (2360000, 200, START_MODES, "air"),
+    "start-ground": (2360000, 200, START_MODES, "ground"),
 }
 DRONES = ("grand-drone", "petit-drone")
 RATES = (1000, 2000)
@@ -217,14 +223,14 @@ def edit(path, old, new):
     path.write_text(data.replace(old, new))
 
 
-def collect(base, count, modes, *, test):
+def collect(base, count, modes, start, *, test):
     OUT.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=OUT) as work:
         exe = build(Path(work), test=test)
 
         def cell(i):
             return subprocess.check_output(
-                [exe, "approach", str(i), str(base), str(count), *modes], text=True,
+                [exe, "approach", str(i), str(base), str(count), start, *modes], text=True,
             )
 
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -308,36 +314,52 @@ def summaries(paired, count, modes):
     return tsv(cells), tsv(primary)
 
 
+def archive(name):
+    return HERE / f"{name}.tsv.{'xz' if name.startswith('start-') else 'gz'}"
+
+
 def campaign(name):
-    base, count, modes = CAMPAIGNS[name]
-    if name != "smoke" and (HERE / f"{name}.tsv.gz").exists():
+    base, count, modes, start = CAMPAIGNS[name]
+    smoke = name.startswith("smoke")
+    if not smoke and archive(name).exists():
         raise FileExistsError(f"{name} already archived")
-    raw = collect(base, count, modes, test=name == "smoke")
+    raw = collect(base, count, modes, start, test=smoke)
     paired = checked_rows(raw, count, modes)
     print(f"{name}: {len(paired)} baseline pairs, {len(paired) * (len(modes) + 1)} records")
-    if name != "smoke":
+    if not smoke:
         cells, primary = summaries(paired, count, modes)
-        (HERE / f"{name}.tsv.gz").write_bytes(gzip.compress(raw.encode(), mtime=0))
+        data = raw.encode()
+        archive(name).write_bytes(lzma.compress(data) if name.startswith("start-")
+                                  else gzip.compress(data, mtime=0))
         (HERE / f"{name}-cells.tsv").write_text(cells)
         (HERE / f"{name}-primary.tsv").write_text(primary)
         print(primary, end="")
 
 
+ARCHIVES = ("measure", "confirm", "proxy-measure", "proxy-confirm", "start-air",
+            "start-ground")
+
+
 def audit():
     seen = {}
-    for name in ("measure", "confirm", "proxy-measure", "proxy-confirm"):
-        base, count, modes = CAMPAIGNS[name]
-        raw = gzip.decompress((HERE / f"{name}.tsv.gz").read_bytes()).decode()
+    for name in ARCHIVES:
+        base, count, modes, start = CAMPAIGNS[name]
+        opener = lzma if name.startswith("start-") else gzip
+        raw = opener.decompress(archive(name).read_bytes()).decode()
         paired = checked_rows(raw, count, modes)
         baseline = {k: p[BASELINE] for k, p in paired.items()}
-        if base in seen:
-            if baseline != seen[base]:
+        if (base, start) in seen:
+            if baseline != seen[base, start]:
                 raise ValueError("repeated diagnostic baseline differs")
         else:
             seeds = {r.seed for r in baseline.values()}
-            if any(seeds & {r.seed for r in old.values()} for old in seen.values()):
+            if any(seeds & {r.seed for r in old.values()}
+                   for (other, _), old in seen.items() if other != base):
                 raise ValueError("diagnostic and confirmation seeds overlap")
-            seen[base] = baseline
+            if any(seeds != {r.seed for r in old.values()}
+                   for (other, _), old in seen.items() if other == base and count == 200):
+                raise ValueError("the two starts are not paired")
+            seen[base, start] = baseline
         for kind, data in zip(("cells", "primary"), summaries(paired, count, modes)):
             if (HERE / f"{name}-{kind}.tsv").read_text() != data:
                 raise ValueError(f"summary mismatch: {name}-{kind}")

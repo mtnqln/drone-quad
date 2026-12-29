@@ -2,14 +2,65 @@
 
 Part of #323.
 
-**The 10% gust and real-descent target is reachable in simulation if the
-sampled constant IMU offsets are known. With the installed IMU and the
-current acceptance rules, safe reachability is not verified.** Perfect
-offset removal improved the held-out target by **20.0% on grand-drone and
-17.8% on petit-drone**. The principal effect on the 32-index diagnostic
-was gyro offset. Removing the sampled constant parasitic torque yielded
-25.8% and 26.4% on the holdout, with two cells failing the individual
-stick-delay rule. The 30% weak-motor criterion binds both interventions.
+**With a ground start, perfect gyro calibration gains nothing (0.1% on
+grand-drone, 0.0% on petit-drone). The remaining gain from knowing the
+IMU offsets is 17.7% and 19.0%, almost all of it from the accelerometer
+offset.** This is simulation only. It rests on the simulator's assumed
+±0.15 m/s² offset, a level ground and a 4.5 s flight. No real offset was
+measured, and safe reachability is not verified. The first version of
+this study started every flight airborne. Both kernels learn the gyro
+offset only while disarmed and still, so its 20.0% and 17.8% were mostly
+an artefact of that start.
+
+## Start of the flight
+
+`rest` in the observer is true only in the idle (disarmed) state. The
+kernels then learn the roll and pitch gyro offset and take the tilt from
+the accelerometer, with a 0.5 s time constant. They do not learn it at
+armed idle. The original harness arms in the air after no disarmed time.
+The **ground start** adds, before each unchanged flight, 5 s disarmed and
+still on level ground, then 1 s of armed idle on the ground. The same
+sampled IMU offsets and noise levels apply, with a separate noise stream.
+The flight keeps its seed, random draws and events. It then begins at
+hover altitude as before, so the climb itself is **not simulated**.
+[Ground phase](steady323/approach/study.rs)
+
+Seeds 2360000, 200 indices per cell, both kernels and loop rates. Both
+starts fly the same sampled flights. Each reduction is against the
+baseline of the same start. Mean gust and real-descent roll/pitch RMS,
+with 95% intervals:
+
+| Intervention | Grand, airborne start | Grand, ground start | Petit, airborne start | Petit, ground start |
+|---|---:|---:|---:|---:|
+| Baseline | 1.871° | 1.509° | 1.841° | 1.464° |
+| Perfect gyro offsets | 19.9% [17.0, 22.7] | **0.1%** [0.0, 0.3] | 19.9% [17.3, 22.2] | **0.0%** [−0.2, 0.2] |
+| Perfect accelerometer offsets | 0.3% [−0.1, 0.7] | 17.6% [15.0, 20.4] | 0.2% [−0.2, 0.6] | 19.1% [16.5, 21.6] |
+| Both offsets removed | 20.3% [17.5, 23.1] | **17.7%** [15.0, 20.4] | 20.3% [17.8, 22.6] | **19.0%** [16.4, 21.5] |
+| Constant parasitic torque removed | 26.8% [24.2, 29.3] | 42.0% [39.2, 44.6] | 26.4% [23.6, 29.0] | 42.2% [39.3, 44.8] |
+| True-angle probe, each radio frame | 33.3% [30.5, 36.0] | 18.0% [15.4, 20.7] | 35.6% [33.0, 37.9] | 19.7% [17.0, 22.3] |
+
+- **The baseline was pessimistic.** The ground start alone lowers it by
+  19% on grand and 20% on petit.
+- **Accelerometer offset.** On the ground the kernel takes the offset as
+  a tilt, up to about 0.9° per axis, and keeps that error in the scored
+  flight. The airborne start gave the estimator the true angles, which
+  hid it. A tilted ground or a tilted board mount would act similarly.
+  Longer flights are **not verified**.
+- **Per cell, ground start.** Both offsets removed: all 56 cells improve.
+  Gust cells gain 18.4–34.6%, descent cells 10.5–13.3% and weak-motor
+  cells 4.1–6.6%. Gyro alone ranges from −0.6% to +1.3%.
+- **Stick, ground start.** Both offsets removed: mean halfway +0.05% at
+  most, worst single flight +11.75 ms. Torque removed: mean halfway up to
+  +1.34% and one step +20.5 ms. Probe: mean halfway up to +1.33%. The last
+  two miss the +1% ceiling.
+- No variant adds a crash, fall, stop, impact or shake in either start.
+  Single flights can get worse: petit fixed 1 kHz weak-motor index 152
+  goes from 0.84° to 3.26° with both offsets removed.
+
+[Ground cells](steady323/approach/start-ground-cells.tsv) ·
+[Ground scores](steady323/approach/start-ground-primary.tsv) ·
+[Airborne cells](steady323/approach/start-air-cells.tsv) ·
+[Airborne scores](steady323/approach/start-air-primary.tsv)
 
 ## Measurements
 
@@ -43,24 +94,10 @@ for the relative reduction within the simulator population. The
 original mixer reuses two gust seeds across drones. Per-drone
 inference and the paired comparisons preserve the mixer.
 
-| Intervention | Sample | Grand baseline → variant | Grand reduction | Petit baseline → variant | Petit reduction |
-|---|---|---:|---:|---:|---:|
-| Perfect gyro calibration | 2300000, 32/cell | 1.683° → 1.364° | 18.9% [12.8, 24.4] | 1.868° → 1.510° | 19.2% [13.0, 24.9] |
-| Perfect accelerometer calibration | same diagnostic | 1.683° → 1.675° | 0.4% [−0.6, 1.4] | 1.868° → 1.862° | 0.3% [−0.7, 1.3] |
-| Both offsets removed | 2350000, 200/cell | 1.859° → 1.487° | 20.0% [16.8, 22.8] | 1.804° → 1.482° | 17.8% [14.8, 20.8] |
-| Constant parasitic torque removed | same holdout | 1.859° → 1.379° | 25.8% [23.2, 28.4] | 1.804° → 1.328° | 26.4% [23.7, 29.1] |
-
-Combined calibration improved the mean score in all 56 held-out cells.
-The largest mean stick slowdown was 0.20% and the largest individual
-slowdown was 13.5 ms. Removing torque improved all angle means but
-delayed one step by up to 19.0 ms. Both interventions had zero new cuts,
-falls, crashes or impacts in these seven groups. Individual angle
-scores could worsen. The worst paired increase for perfect calibration
-was 3.942° → 5.485° for grand fixed 1 kHz weak-motor index 63. Removing
-torque changed 3.387° → 6.775° for grand float 1 kHz weak-motor index 115.
-Calibration improved weak-motor means by 5.0–12.9%. Removing constant
-torque improved them by 17.9–21.4%. These are paired diagnostics
-with no dedicated fault campaign.
+The earlier campaigns (2300000, 2350000, 2351000) used the airborne
+start only. Their numbers agree with the airborne columns above and are
+superseded for any conclusion about the calibration gain. Their archives
+remain for audit.
 [Diagnostic cells](steady323/approach/measure-cells.tsv) · [Holdout cells](steady323/approach/confirm-cells.tsv)
 
 ### Frozen-trajectory decomposition
@@ -71,23 +108,21 @@ The harness checks the identity and independently recomputes the original
 angle score within `1e-7°` on each nonempty flight. The cross term reduces the total when the errors oppose each other. The table averages RMS **after** taking each flight's square
 root, so the displayed means cannot be combined with the identity.
 
-| Baseline on 2350000 | Observed RMS | E if control residual were zero | C if estimate residual were zero | Mean E·C (°²) |
+| Baseline, ground start | Observed RMS | E if control residual were zero | C if estimate residual were zero | Mean E·C (°²) |
 |---|---:|---:|---:|---:|
-| Grand gust | 1.684° | 1.355° | 0.927° | −0.010 |
-| Grand real descent | 2.033° | 1.305° | 1.488° | −0.006 |
-| Grand weak motor | 3.815° | 1.389° | 3.503° | −0.355 |
-| Petit gust | 1.643° | 1.352° | 0.870° | −0.020 |
-| Petit real descent | 1.966° | 1.292° | 1.495° | −0.111 |
-| Petit weak motor | 2.568° | 1.344° | 2.067° | +0.137 |
+| Grand gust | 1.243° | 0.795° | 0.924° | −0.012 |
+| Grand real descent | 1.776° | 0.758° | 1.554° | +0.117 |
+| Grand weak motor | 3.525° | 0.801° | 3.364° | +0.044 |
+| Petit gust | 1.294° | 0.809° | 0.898° | +0.066 |
+| Petit real descent | 1.635° | 0.786° | 1.455° | −0.040 |
+| Petit weak motor | 2.435° | 0.815° | 2.289° | −0.079 |
 
 Holding each other residual fixed, the primary score would fall about
-28%/27% with zero control residual or 35%/34% with zero estimate
-residual, grand/petit. These are frozen-trajectory reference values.
-Each residual changes in closed loop, so neither number bounds every
-controller. Torque removal chiefly reduced the control residual.
-Offset removal chiefly reduced the estimate residual. This explains
-why the two interventions can each exceed 10% without making their
-gains additive. [Holdout cells](steady323/approach/confirm-cells.tsv)
+49%/46% with zero control residual, grand/petit, and 18%/20% with zero
+estimate residual. These are frozen-trajectory reference values. Each
+residual changes in closed loop, so neither number bounds a controller.
+With a ground start the control residual is the larger part.
+[Ground cells](steady323/approach/start-ground-cells.tsv)
 
 ### Closed-loop privileged attitude probe
 
@@ -108,24 +143,21 @@ airborne state and active radio. The requested axes are limited to
 throttle, frame age and enable bit. Scoring uses the unmodified radio
 demand. At the new frame the truth sample is 1.0 or 0.5 ms old at
 1 or 2 kHz. A held correction reached 20 ms of age. Across 2,508,800
-recomputed frames on the new holdout, the largest absolute correction
+recomputed frames on 2351000, the largest absolute correction
 was below 0.09264 rad, no axis clipped, and fixed input rounding was at most
 0.0005 rad. All flights had a score and there were zero new cuts.
 
-| True-angle proxy | Grand baseline → variant | Grand reduction | Petit baseline → variant | Petit reduction |
-|---|---:|---:|---:|---:|
-| 2300000, same 32 indices/cell | 1.683° → 1.032° | 38.7% [34.3, 43.1] | 1.868° → 1.243° | 33.5% [27.4, 39.7] |
-| 2351000, fresh 200 indices/cell | 1.775° → 1.182° | 33.4% [30.7, 36.1] | 1.927° → 1.238° | 35.8% [33.4, 38.0] |
+The earlier airborne runs gave 38.7%/33.5% on the 2300000 sample and
+33.4%/35.8% on 2351000. With the ground start on 2360000 the gain is
+18.0%/19.7%, close to the 17.7%/19.0% of ideal offset removal. No axis
+clipped and the largest correction was 0.112 rad. All eight weak-motor
+cells miss 30%.
 
-These reductions estimate headroom with a perfect external attitude
-reference at the tested cadence. The same proxy improved gust cells
-by 35.0–48.0% and descent cells by 26.3–30.1% on 2351000. Three
-step cells still missed the +1% mean-halfway ceiling and the worst
-paired halfway increase was 23.625 ms. All eight weak-motor cells
-missed 30%. The proxy has simulator-only access to true attitude
-and airborne state. A tighter universal bound on attainable tracking
-with the actual IMU is **not verified**.
-[Proxy cells](steady323/approach/proxy-confirm-cells.tsv) · [Proxy primary scores](steady323/approach/proxy-confirm-primary.tsv)
+**The probe is not a bound.** It is one controller change with
+simulator-only access to true attitude and airborne state. Another
+controller could do better or worse. This study establishes no bound on
+the tracking attainable with the actual IMU.
+[Probe scores](steady323/approach/start-ground-primary.tsv)
 
 ## What binds
 
@@ -161,8 +193,9 @@ with the actual IMU is **not verified**.
   14 #313 failures, eight weak-motor cells and six relative overshoot
   cells. I's largest overshoot increase was 0.173 percentage points,
   or 15.37% relative in that cell. On the new holdout, ideal combined
-  calibration passed the measured #323 angle and stick limits. Its
-  weak-motor gains remained below 30% in all eight cells. No intervention
+  calibration passed the measured #323 angle and stick limits, and does
+  so again on the ground start. Its weak-motor gains remain below 30% in
+  all eight cells. No intervention
   was evaluated for release. [#323 judge](steady323/judge.py#L79-L139) · [#313 judge](integral_judge.py#L48-L68) · [Round-three rule](SOURCES.md#round-3-final-rule-recorded-before-flight)
 
 **Two decisions for the human.**
@@ -192,19 +225,17 @@ remain **not verified** for either design below.
 
 ## Two designs worth measuring
 
-1. **Stationary gyro calibration.** Characterize residual offset versus
-   temperature and time using a known still fixture, then evaluate a
-   bounded, fixed startup offset from a verified stationary interval.
-   Independent stillness comes from the fixture during the measurement.
-   Reject uncertain calibration and retain the current behavior.
-   Avoid learning from an armed, restrained craft or storing any flight
-   trim. The safety argument is that the design adds neither a motor
-   command nor in-flight authority and relies on a condition that can be
-   independently checked. Correcting a sensor input can move a stop
-   decision, so the both-clock validation remains essential. Measure
-   repeatability and the attainable residual before predicting gain.
-   The single-axis-class diagnostic isolates a gyro opportunity.
-   The 200-index confirmation tested combined offsets.
+1. **Accelerometer level calibration.** Measure the two horizontal
+   offsets once, on a fixture verified level, and apply a bounded fixed
+   correction. Reject uncertain values. No level calibration was found in
+   `vol`, `fixed`, the drivers or the GEPRC board. It adds no motor command
+   and learns nothing in flight. A wrong stored value tilts the drone, and
+   correcting a sensor input can move a stop decision or the arming check,
+   so both-clock validation is needed. First measure real offsets, their
+   repeatability and temperature drift: the gain scales with them.
+   A stationary **gyro** calibration already exists: both kernels do it
+   while disarmed and still. The simulator shows no further gain from it.
+   Gyro drift with temperature is not modelled.
 2. **Reduce real steady parasitic torque at the source.** Measure
    repeatable body torque and correct verified assembly or component
    asymmetry through human bench work. Distinguish steady asymmetry from
@@ -213,8 +244,8 @@ remain **not verified** for either design below.
    signatures used by safety checks, including weak-corner and knock
    behavior. A measured change must pass the same safety campaign.
    Removing all sampled constant torque is an optimistic simulation
-   intervention, and the 19.0 ms individual delay already rules out
-   taking its measured result as a passing design.
+   intervention. Its single-flight delay of up to 20.5 ms and mean
+   halfway of +1.34% rule out taking its result as a passing design.
 
 ## Reproduction and departures from the plan
 
@@ -223,7 +254,10 @@ offline Cargo and four build jobs. For replay from archives use
 `nice python3 -B research/steady323/approach/run.py audit`. The harness
 checks complete mode pairs, paired seeds and unchanged repeated
 baselines, disjoint holdouts, finite scores, the residual identity and
-the summaries. The full archives include the worst paired cases,
+the summaries, for the earlier campaigns and for `start-air` and
+`start-ground` (xz archives, paired seeds across the two starts). To
+redo a campaign, remove its archive and run `run.py start-ground`. The
+full archives include the worst paired cases,
 hold and quantization accounting, and the no-score flags. The only
 exclusions from residual means are flights with zero scored ticks.
 The primary score always retains the standard sentinel for these flights.
@@ -235,8 +269,13 @@ results from the rejected run were used to select an intervention.
 The frozen 2350000 holdout covers combined calibration, the torque
 intervention and the failed tick-wise probe. The frame-held probe
 was tested on the same diagnostic sample for a direct comparison
-and confirmed once on separate base 2351000. The archive audit uses
-all four campaigns without rerunning retired seeds. Dedicated fault
+and confirmed once on separate base 2351000. The ground and airborne
+starts were added after review on base 2360000. The archive audit uses
+all six campaigns without rerunning retired seeds.
+[Ground raw](steady323/approach/start-ground.tsv.xz) · [Airborne raw](steady323/approach/start-air.tsv.xz)
+
+The airborne start also underlies the earlier steady-load candidates of
+#323. Their gains on a ground start are **not verified**. Dedicated fault
 and linked-board timing comparisons, temperature and bias drift,
 actual torque, attitude reference availability and flight behavior
 are **not verified** in this study.

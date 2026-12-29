@@ -1595,3 +1595,16 @@ and simu, including 56 fault and mutant tests. The two ignored simu
 tests passed separately. The parameter generator needs PYTHONPATH set
 to the repository root in an isolated copy. No board, sensor noise,
 real motor or flight was validated.
+
+### Steady load, approach study: start of the flight (issue 323)
+
+Simulation only, no kernel change. The flights of rounds 1–3 and of the
+first [approach study](STEADY_APPROACH.md) start airborne, without the
+disarmed, still time in which [`vol`](../vol/src/observer.rs) and
+[`fixed`](../fixed/src/observer.rs) learn the roll and pitch gyro offset.
+On seeds 2360000, a ground start (5 s disarmed, 1 s armed idle) lowers
+the baseline gust and descent error by 19–20%. The ideal gyro gain falls
+from 19.9% to 0.1% or less. The ideal accelerometer gain rises from
+0.3% or less to 17.6% on grand and 19.1% on petit. Offsets are the
+simulator's assumption. The climb is not simulated. Gains of the earlier
+candidates on a ground start are not verified.
