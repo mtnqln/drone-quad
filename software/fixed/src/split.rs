@@ -9,7 +9,7 @@ pub const MAX_AGE: u64 = 2500;
 pub(super) struct Setpoint {
     pub rates: [i32; 3],
     pub throttle: i32,
-    bias: [i32; 3],
+    bias: [i32; 2],
     mode: Mode,
     flown: bool,
     failed: bool,
@@ -75,7 +75,7 @@ impl Slow {
         plan.mode = output.mode;
         plan.flown = self.kernel.guard.flown;
         plan.failed = self.kernel.failed;
-        plan.bias = self.kernel.observer.unbias([0; 3]);
+        plan.bias = self.kernel.observer.bias_urad();
         Some(Decision {
             seq: job.seq,
             time: job.sample.time_us,
@@ -225,7 +225,11 @@ impl Fast {
             self.pid = Controller::default();
             return ([0; 4], job);
         }
-        let gyro = core::array::from_fn(|i| filtered[i] + self.plan.bias[i]);
+        let gyro = [
+            filtered[0] - self.plan.bias[0],
+            filtered[1] - self.plan.bias[1],
+            filtered[2],
+        ];
         let mut rates = self.plan.rates;
         if self.plan.mode == Mode::Pilot && self.plan.throttle > 50000 {
             for (r, d) in rates.iter_mut().zip(delta) {

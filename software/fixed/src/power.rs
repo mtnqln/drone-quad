@@ -17,7 +17,7 @@ fn scale_us(d: i32, dt: u32) -> i32 {
             let us = dt as i32;
             (q * us + r * us / 10_000) / 100
         }
-        _ => (i64::from(d) * i64::from(dt) / 1_000_000) as i32,
+        _ => observer::divide_i32(i64::from(d) * i64::from(dt), 1_000_000),
     }
 }
 
