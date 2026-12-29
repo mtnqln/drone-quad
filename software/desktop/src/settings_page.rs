@@ -315,11 +315,7 @@ impl SettingsPage {
             values(ui, f, line, columns);
         }
         let revision = snapshot.values_known.then_some(snapshot.revision);
-        let main_enabled = if to_save {
-            snapshot.can_save
-        } else {
-            snapshot.can_confirm
-        };
+        let main_enabled = review_main_enabled(to_save, snapshot);
         ui.add_space(12.0);
         let pressed = actions_enabled(
             ui,
@@ -658,9 +654,17 @@ fn button_width(ui: &Ui, label: &str) -> f32 {
     galley.size().x + 36.0
 }
 
+fn review_main_enabled(to_save: bool, snapshot: &Snapshot) -> bool {
+    if to_save {
+        snapshot.can_save
+    } else {
+        snapshot.can_confirm
+    }
+}
+
 /// A button with an id that does not depend on the rest of the page, so the keyboard stays on it.
 fn button(ui: &Ui, f: &Frame, id: &str, label: &str, rect: Rect, main: bool) -> Response {
-    button_enabled(ui, f, id, label, rect, main, ui.is_enabled())
+    button_enabled(ui, f, id, label, rect, main, true)
 }
 
 fn button_enabled(
@@ -672,28 +676,30 @@ fn button_enabled(
     main: bool,
     enabled: bool,
 ) -> Response {
-    let sense = if enabled {
+    let interactive = enabled && ui.is_enabled();
+    let sense = if interactive {
         Sense::click()
     } else {
         Sense::hover()
     };
     let response = ui.interact(rect, Id::unique(id), sense);
-    let enabled = enabled && ui.is_enabled();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
-    if enabled {
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, interactive, label));
+    if interactive {
         show_focus(&response);
     }
-    let (fill, text) = match (main, enabled && response.hovered()) {
+    let (fill, text) = match (main, interactive && response.hovered()) {
         (true, _) => (f.accent, f.pal.on_accent),
         (false, true) => (f.pal.button_hover, f.pal.text),
         (false, false) => (f.pal.button, f.pal.text),
     };
+    // Only buttons explicitly disabled by the page (can_confirm / can_save) use custom dimming;
+    // when ui.disable() is active (busy), egui's disabled_alpha handles it.
     let alpha = if enabled { 1.0 } else { 0.45 };
     let fill = fill.gamma_multiply(alpha);
     let text = text.gamma_multiply(alpha);
-    let line = if enabled && response.has_focus() {
+    let line = if interactive && response.has_focus() {
         Stroke::new(3.0, f.pal.text)
-    } else if enabled && response.hovered() {
+    } else if interactive && response.hovered() {
         Stroke::new(1.0, f.pal.muted)
     } else if main {
         Stroke::new(1.0, f.accent.gamma_multiply(alpha))
@@ -766,4 +772,149 @@ fn actions_enabled(
         }
     }
     pressed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look;
+    use eframe::egui::{epaint::ClippedShape, Pos2, RawInput, Shape};
+
+    fn walk<'a>(shape: &'a Shape, see: &mut impl FnMut(&'a Shape)) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, see)),
+            shape => see(shape),
+        }
+    }
+
+    fn rect_fill(shapes: &[ClippedShape], rect: Rect) -> Color32 {
+        let mut found = None;
+        for clipped in shapes {
+            walk(&clipped.shape, &mut |shape| {
+                if let Shape::Rect(r) = shape {
+                    if r.rect.contains(rect.center()) {
+                        found = Some(r.fill);
+                    }
+                }
+            });
+        }
+        found.expect("button rect not painted")
+    }
+
+    #[test]
+    fn review_main_enabled_follows_can_confirm_and_can_save() {
+        let mut snap = SettingsService::unsupported("test")
+            .unwrap()
+            .busy_reply()
+            .snapshot;
+        for (can_confirm, can_save) in [(false, false), (true, false), (false, true), (true, true)]
+        {
+            snap.can_confirm = can_confirm;
+            snap.can_save = can_save;
+            assert_eq!(review_main_enabled(false, &snap), can_confirm);
+            assert_eq!(review_main_enabled(true, &snap), can_save);
+        }
+    }
+
+    #[test]
+    fn button_does_not_stack_custom_dimming_when_ui_is_disabled() {
+        let ctx = egui::Context::default();
+        look::install(&ctx);
+        let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(180.0, 48.0));
+        let paint = |disabled: bool, disabled_alpha: f32| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 200.0))),
+                ..RawInput::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let pal = &look::DARK;
+                let frame = Frame {
+                    pal,
+                    accent: pal.settings,
+                    window: vec2(800.0, 200.0),
+                    inner: 760.0,
+                    gap: 16.0,
+                };
+                if disabled {
+                    ui.visuals_mut().disabled_alpha = disabled_alpha;
+                    ui.disable();
+                }
+                button(ui, &frame, "b", "Confirm values", rect, true);
+            });
+            out.textures_delta.clear();
+            rect_fill(&out.shapes, rect)
+        };
+
+        let enabled = paint(false, 1.0);
+        let busy_early = paint(true, 1.0);
+        let busy_late = paint(true, 0.5);
+        assert_eq!(busy_early, enabled, "must not dim before TELL_BUSY");
+        assert_eq!(
+            busy_late,
+            enabled.gamma_multiply(0.5),
+            "must dim only by disabled_alpha, not 0.45 * 0.5"
+        );
+    }
+
+    #[test]
+    fn actions_enabled_disables_confirm_and_save_when_false() {
+        for (id, label) in [
+            ("confirm", "Confirm values"),
+            ("save", "Save to board memory"),
+        ] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            look::install(&ctx);
+            let run = |main_enabled: bool| {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 200.0))),
+                    ..RawInput::default()
+                };
+                let mut main_fill = None;
+                let mut out = ctx.run_ui(input, |ui| {
+                    let pal = &look::DARK;
+                    let frame = Frame {
+                        pal,
+                        accent: pal.settings,
+                        window: vec2(800.0, 200.0),
+                        inner: 760.0,
+                        gap: 16.0,
+                    };
+                    let _ = actions_enabled(
+                        ui,
+                        &frame,
+                        &[("review-back", "Back to questions")],
+                        (id, label),
+                        main_enabled,
+                    );
+                    main_fill = Some(pal.settings);
+                });
+                out.textures_delta.clear();
+                let nodes = out
+                    .platform_output
+                    .accesskit_update
+                    .map(|u| u.nodes)
+                    .unwrap_or_default();
+                let button_enabled = nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .map(|(_, n)| !n.is_disabled());
+                let back_enabled = nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some("Back to questions"))
+                    .map(|(_, n)| !n.is_disabled());
+                let right = Rect::from_min_size(Pos2::new(400.0, 0.0), vec2(200.0, 48.0));
+                let fill = rect_fill(&out.shapes, right);
+                (button_enabled, back_enabled, fill, main_fill.unwrap())
+            };
+
+            let (on_state, _, on_fill, _) = run(true);
+            let (off_state, back_state, off_fill, accent) = run(false);
+            assert_eq!(on_state, Some(true), "{label}");
+            assert_eq!(off_state, Some(false), "{label}");
+            assert_eq!(back_state, Some(true), "{label}: Back stays enabled");
+            assert_eq!(off_fill, accent.gamma_multiply(0.45), "{label}");
+            assert_ne!(off_fill, on_fill, "{label}");
+        }
+    }
 }

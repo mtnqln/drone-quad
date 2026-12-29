@@ -795,10 +795,7 @@ fn saved_without_message_and_message_fallbacks_are_shown() {
 }
 
 #[test]
-fn confirm_and_save_buttons_respect_can_confirm_and_can_save() {
-    // Exercise SettingsPage with a Snapshot that has can_confirm=false on Review.
-    let mut w = Window::new(HIGH);
-    w.review();
+fn confirm_button_is_enabled_on_normal_review() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     look::install(&ctx);
@@ -809,46 +806,139 @@ fn confirm_and_save_buttons_respect_can_confirm_and_can_save() {
     )
     .unwrap();
     let mut page = SettingsPage::new(service);
-    let run = |page: &mut SettingsPage| {
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HIGH.into())),
-            ..RawInput::default()
-        };
-        let mut out = ctx.run_ui(input, |ui| page.show(ui));
-        out.textures_delta.clear();
-        out.platform_output
-            .accesskit_update
-            .map(|u| u.nodes)
-            .unwrap_or_default()
-    };
-    let start = Instant::now();
-    loop {
-        page.editor.tick(Instant::now());
-        if !page.editor.is_busy() {
-            break;
+    let wait_idle = |page: &mut SettingsPage| {
+        let start = Instant::now();
+        loop {
+            page.editor.tick(Instant::now());
+            if !page.editor.is_busy() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10));
+            thread::sleep(Duration::from_millis(1));
         }
-        assert!(start.elapsed() < Duration::from_secs(10));
-        thread::sleep(Duration::from_millis(1));
-    }
+    };
+    wait_idle(&mut page);
     page.editor.answers[0] = "lively".into();
     for _ in 0..4 {
         page.editor.next();
     }
-    let start = Instant::now();
-    loop {
-        page.editor.tick(Instant::now());
-        if !page.editor.is_busy() {
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(10));
-        thread::sleep(Duration::from_millis(1));
-    }
+    wait_idle(&mut page);
     assert_eq!(page.editor.screen(), Screen::Review);
-    // Normal Review: Confirm values is enabled.
-    let nodes = run(&mut page);
-    let confirm = nodes
+    assert!(page.editor.snapshot().unwrap().can_confirm);
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HIGH.into())),
+        ..RawInput::default()
+    };
+    let mut out = ctx.run_ui(input, |ui| page.show(ui));
+    out.textures_delta.clear();
+    let nodes = out
+        .platform_output
+        .accesskit_update
+        .map(|u| u.nodes)
+        .unwrap_or_default();
+    let confirm_enabled = nodes
         .iter()
         .find(|(_, n)| n.label() == Some("Confirm values"))
         .map(|(_, n)| !n.is_disabled());
-    assert_eq!(confirm, Some(true));
+    assert_eq!(confirm_enabled, Some(true));
+}
+
+#[test]
+fn busy_before_tell_busy_does_not_dim_buttons() {
+    let rect_fill_at = |shapes: &[ClippedShape], pos: Pos2| {
+        let mut found = None;
+        for clipped in shapes {
+            walk(&clipped.shape, &mut |shape| {
+                if let Shape::Rect(r) = shape {
+                    if r.rect.contains(pos) && r.rect.height() >= 40.0 && r.rect.height() <= 60.0 {
+                        found = Some(r.fill);
+                    }
+                }
+            });
+        }
+        found
+    };
+    let mut w = Window::new(HIGH);
+    w.review();
+    let back_pos = w.place("Back to questions");
+    let confirm_pos = w.place("Confirm values");
+    let idle_shapes = w.paint();
+    let idle_back_fill = rect_fill_at(&idle_shapes, back_pos).unwrap();
+    let idle_confirm_fill = rect_fill_at(&idle_shapes, confirm_pos).unwrap();
+
+    let (go, wait) = mpsc::channel();
+    w.plan.lock().unwrap().hold = Some(("confirm", wait));
+    w.press(confirm_pos, 1.0);
+    assert!(w.page.editor.is_busy());
+    // Immediately after clicking (well before TELL_BUSY = 200 ms), buttons must NOT dim.
+    let busy_shapes = w.paint_at(vec![], 0.01);
+    let busy_back_fill = rect_fill_at(&busy_shapes, back_pos).unwrap();
+    let busy_confirm_fill = rect_fill_at(&busy_shapes, confirm_pos).unwrap();
+    assert_eq!(
+        busy_back_fill, idle_back_fill,
+        "Back button dimmed before TELL_BUSY"
+    );
+    assert_eq!(
+        busy_confirm_fill, idle_confirm_fill,
+        "Confirm button dimmed before TELL_BUSY"
+    );
+    go.send(()).unwrap();
+    w.settle();
+}
+
+#[test]
+fn copied_web_strings_match_index_html() {
+    let index = include_str!("../../ui/src/index.html");
+    let mut snapshot = SettingsService::unsupported("test")
+        .unwrap()
+        .busy_reply()
+        .snapshot;
+    snapshot.supported = true;
+    snapshot.ok = true;
+    snapshot.values_known = true;
+    snapshot.phase = Phase::Saved;
+    snapshot.saved = true;
+    snapshot.confirmed = true;
+    snapshot.message = None;
+    snapshot.error = None;
+    let saved_note = desktop::editor::status_note(&snapshot).unwrap().text;
+    assert!(
+        index.contains(&saved_note),
+        "saved fallback note drifted from index.html: {saved_note:?}"
+    );
+
+    let plan = Arc::new(Mutex::new(Plan::default()));
+    let board = TestBoard {
+        sim: SimBoard::with_saved_defaults(),
+        plan: Arc::clone(&plan),
+    };
+    let service = SettingsService::spawn(
+        Box::new(board),
+        BoardKind::SerialUnverified,
+        SettingsLimits::default(),
+    )
+    .unwrap();
+    let ctx = egui::Context::default();
+    look::install(&ctx);
+    let mut w = Window {
+        ctx,
+        page: SettingsPage::new(service),
+        size: HIGH,
+        plan,
+        time: 0.0,
+    };
+    w.settle();
+    let banner = "Serial settings path — not verified on real hardware.";
+    assert!(w.sees(banner), "banner missing in desktop");
+    assert!(
+        index.contains(banner),
+        "unverified banner drifted from index.html: {banner:?}"
+    );
+    let suffix = " — serial settings path, not verified on hardware.";
+    let board_line = format!("Board: Test board{suffix}");
+    assert!(w.sees(&board_line), "board line missing in desktop");
+    assert!(
+        index.contains(suffix),
+        "unverified board suffix drifted from index.html: {suffix:?}"
+    );
 }
