@@ -122,10 +122,12 @@ class StrengthDefects(unittest.TestCase):
         """Defect 2: clamping contact area must match exact CAD geometry within 1% for round holes, slots, M2, and oversized holes."""
         got = {name: (f, detail) for name, f, detail, _ in ts.clamping(self.M, self.R)}
         # Exact areas in mm2 and forces in N
+        frame_t = self.R.limit('assembly.frame_screw_torque')
+        motor_t = self.R.limit('assembly.motor_screw_torque')
         expected = [
-            ('clamping, hole 3.4', math.pi * (2.75**2 - 1.7**2), 0.2 * 1000 / (0.2 * 3)),
-            ('clamping, hole 3.5', math.pi * (2.75**2 - 1.75**2), 0.12 * 1000 / (0.2 * 3)),
-            ('clamping, slot 3.5', 10.064, 0.12 * 1000 / (0.2 * 3)),
+            ('clamping, hole 3.4', math.pi * (2.75**2 - 1.7**2), frame_t * 1000 / (0.2 * 3)),
+            ('clamping, hole 3.5', math.pi * (2.75**2 - 1.75**2), motor_t * 1000 / (0.2 * 3)),
+            ('clamping, slot 3.5', 10.064, motor_t * 1000 / (0.2 * 3)),
             ('clamping, m2 hole 2.4', math.pi * (1.9**2 - 1.2**2), 0.05 * 1000 / (0.2 * 2)),
         ]
         for key, area_ex, force in expected:
@@ -135,6 +137,27 @@ class StrengthDefects(unittest.TestCase):
             self.assertLess(rel_err, 0.01, f'{key}: got SF={sf_got:.3f} vs exact {sf_ex:.3f} ({rel_err*100:.1f}% err, {got[key][1]})')
         # Oversized hole (hole 6.0 > head 5.5): zero contact area, SF must be 0
         self.assertAlmostEqual(got['clamping, oversized 6.0'][0], 0.0, places=3)
+
+    def test_declared_torque_over_limit_rejected(self):
+        """Declared torque above the limit must yield SF=0; negative or NaN torque must not pass."""
+        frame_lim = self.R.limit('assembly.frame_screw_torque')
+        motor_lim = self.R.limit('assembly.motor_screw_torque')
+        orig_clamps = list(self.M.s['clamps'])
+        try:
+            for ident, lim, bad_val in (
+                ('assembly.frame_screw_torque', frame_lim, frame_lim + 0.05),
+                ('assembly.motor_screw_torque', motor_lim, motor_lim + 0.05),
+                ('assembly.frame_screw_torque', frame_lim, -0.1),
+                ('assembly.motor_screw_torque', motor_lim, float('nan')),
+            ):
+                self.M.s['clamps'] = [dict(name='bad torque', part='body', z=4.0, at=[(0, 0)], screw=3, head=5.5, torque=bad_val, limit=ident)]
+                rows = list(ts.clamping(self.M, self.R))
+                self.assertEqual(len(rows), 1)
+                _, sf, _, got_lim = rows[0]
+                self.assertEqual(got_lim, ident)
+                self.assertFalse(math.isfinite(sf) and sf >= 1.0, f'{ident} torque={bad_val} unexpectedly yielded SF={sf}')
+        finally:
+            self.M.s['clamps'] = orig_clamps
 
     def test_safe_floor_rounding(self):
         """Defect 3: reported safety factors must never round UP across a >= threshold."""

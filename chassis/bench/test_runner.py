@@ -113,9 +113,133 @@ class Examples(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=base) as d:
             r=run.bench(BENCH/'examples/good_no_camera.py',out=Path(d),say=lambda s:None)
             self.assertTrue(r['accepted'],r['failures']); self.assertIn('clearance.camera_ground',r['not_judged'])
+class Print(unittest.TestCase):
+    def test_unit(self):
+        p=subprocess.run([sys.executable,'-B',str(BENCH/'print/unit.py')],capture_output=True,text=True); self.assertEqual(p.returncode,0,p.stdout+p.stderr)
+class Gcode(unittest.TestCase):
+    def test_unit(self):
+        p=subprocess.run([sys.executable,'-B',str(BENCH.parent/'commun/test_gcode_unit.py')],capture_output=True,text=True); self.assertEqual(p.returncode,0,p.stdout+p.stderr)
 class Strength(unittest.TestCase):
+    def test_unit(self):
+        p=subprocess.run([sys.executable,'-B',str(BENCH/'strength/unit.py')],capture_output=True,text=True); print(p.stdout,file=sys.stderr); self.assertEqual(p.returncode,0,p.stdout+p.stderr)
     def test_known_beams(self):
         p=subprocess.run([sys.executable,'-B',str(BENCH/'strength/verify.py'),'3'],capture_output=True,text=True); print(p.stdout,file=sys.stderr); self.assertEqual(p.returncode,0,p.stdout+p.stderr)
+class CheckHoles(unittest.TestCase):
+    """Non-limit checks (limit=None) and multi-path limit branches missed by examples/ and tests/."""
+    def _run(self, body, only, real_plate=False):
+        base=BENCH/'build'; base.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as d:
+            d=Path(d)
+            (d/'adapter.py').write_text(f'import sys\nsys.path.insert(0,{str(BENCH/"examples")!r})\n'+body)
+            common={k:run.COMMON[k] for k in only}
+            if real_plate:
+                return run.bench(d/'adapter.py',out=d/'out',jobs=1,common=common,say=lambda s:None)
+            stub=d/'stub_plate.py'; stub.write_text(GOOD)
+            with mock.patch.object(run,'PLATE',stub),mock.patch.object(run,'GCODE',['print.max_flow']):
+                return run.bench(d/'adapter.py',out=d/'out',jobs=1,common=common,say=lambda s:None)
+    def _flat(self, patch='', shift='(112.5, 112.5, 0)', build_extra='', real_plate=False):
+        return (
+            "import json\nfrom flat import adapter as _a, frame as _f, BASE, POST, HOLE\n"
+            f"_c = dict(BASE)\n"
+            "def _build():\n"
+            "    import cadquery as cq\n"
+            f"    w = _f(_c)\n{build_extra}"
+            f"    cq.exporters.export(w.translate({shift}), 'plateau_1.stl', tolerance=.02, angularTolerance=.1)\n"
+            "    json.dump({1: [(112.5+x, 112.5+y, 6, POST, HOLE/2) for x in (-35,35) for y in (-35,35)]}, open('mods.json','w'))\n"
+            "if __name__ == '__main__':\n"
+            "    _build()\n"
+            "else:\n"
+            "    _b = _a()\n"
+            "    _d0 = _b['design']\n"
+            "    def _design():\n"
+            "        import cadquery as cq\n"
+            "        from common import Part\n"
+            "        d = _d0()\n"
+            f"{patch}\n"
+            "        return d\n"
+            "    DRONE='petit-drone'; PLATES={1:1}; BUILD=[['adapter.py']]; design=_design\n"
+        )
+    def _expect_fail(self, r, name_sub=None, limit=None):
+        self.assertFalse(r['accepted'], f'unexpectedly accepted: {r}')
+        matches=[f for f in r['failures'] if (name_sub is None or name_sub in f['name']) and (limit is None or f.get('limit')==limit)]
+        self.assertTrue(matches, f'expected failure name~{name_sub!r} limit={limit!r}, got {r["failures"]}')
+    def test_base_control_passes_parts_and_fit(self):
+        r=self._run(self._flat(), ['parts','fit'])
+        self.assertTrue(r['accepted'], r['failures'])
+    def test_part_not_lying_on_bed(self):
+        r=self._run(self._flat("        s=d.parts['frame'].shape.translate((0,0,0.5)); d.parts['frame'].shape=s"), ['parts'])
+        self._expect_fail(r, 'lies on the bed')
+    def test_part_multiple_solids(self):
+        r=self._run(self._flat("        s=d.parts['frame'].shape.union(cq.Workplane('XY',origin=(150,0,0)).box(10,10,10,centered=(True,True,False))); d.parts['frame'].shape=s"), ['parts'])
+        self._expect_fail(r, 'one closed solid')
+    def test_plate_shifted_off_bed(self):
+        r=self._run(self._flat(shift='(40.0, 112.5, 0)'), ['parts'])
+        self._expect_fail(r, 'inside the bed', 'print.bed_xy')
+    def test_part_module_interference(self):
+        r=self._run(self._flat("        b=cq.Workplane('XY').box(20,20,4,centered=(True,True,False)); d.modules['bad']=Part(b,[b])"), ['fit'])
+        self._expect_fail(r, 'frame / bad', 'clearance.interference_volume')
+    def test_propeller_frame_interference(self):
+        r=self._run(self._flat("        f=d.parts['frame'].shape.union(cq.Workplane('XY',origin=(100,80,5.8)).box(6,6,20,centered=(True,True,False))); d.parts['frame']=Part(f,[f])"), ['fit'])
+        self._expect_fail(r, 'propeller', 'clearance.interference_volume')
+    def test_propeller_battery_interference(self):
+        r=self._run(self._flat("        d.battery=lambda l,w,h:cq.Workplane('XY').box(l,w,h,centered=(True,True,False)).translate((-80,-80,22))"), ['fit'])
+        self._expect_fail(r, 'propellers / battery', 'clearance.interference_volume')
+    def test_motor_physical_obstacle(self):
+        r=self._run(self._flat("        f=d.parts['frame'].shape.union(cq.Workplane('XY',origin=(-80+13.5,-80,5.8)).circle(0.8).extrude(10)); d.parts['frame']=Part(f,[f])"), ['fit'])
+        self._expect_fail(r, 'motor 1 of 29 mm fits', 'assembly.motor_max_diameter')
+    def test_motor_floating_no_seat(self):
+        r=self._run(self._flat("        d.motors=[(d.motors[0][0],d.motors[0][1],d.motors[0][2]+2.0)]+list(d.motors[1:])"), ['fit'])
+        self._expect_fail(r, 'motor 1 sits on a part')
+    def test_motor_screw_head_blocked_underneath(self):
+        patch="        ring=cq.Workplane('XY',origin=(-80,-80,-8)).circle(6.2).circle(5.5).extrude(4)\n        d.modules['blk']=Part(ring,[ring])"
+        r=self._run(self._flat(patch), ['fit'])
+        self._expect_fail(r, 'motor 1: M3 holes', 'assembly.motor_hole_patterns')
+    def test_module_hole_closed(self):
+        patch="        plug=cq.Workplane('XY',origin=(-35,-35,0)).circle(1.7).extrude(POST)\n        f=d.parts['frame'].shape.union(plug); d.parts['frame']=Part(f,[f])"
+        r=self._run(self._flat(patch), ['fit'])
+        self._expect_fail(r, 'module holes are open')
+    def test_single_solid_floating_island(self):
+        tab="    w = w.union(cq.Workplane('XY',origin=(44.0,-1.5,4.0)).box(8.0,3.0,1.8,centered=(False,False,False))).union(cq.Workplane('XY',origin=(49.0,-1.5,2.0)).box(3.0,3.0,2.0,centered=(False,False,False)))\n"
+        patch="        s=d.parts['frame'].shape.union(cq.Workplane('XY',origin=(44.0,-1.5,4.0)).box(8.0,3.0,1.8,centered=(False,False,False))).union(cq.Workplane('XY',origin=(49.0,-1.5,2.0)).box(3.0,3.0,2.0,centered=(False,False,False)))\n        d.parts['frame']=Part(s,[s])"
+        r=self._run(self._flat(patch, build_extra=tab), ['parts'], real_plate=True)
+        self.assertFalse(r['accepted'], r)
+        failed_limits={l['id'] for l in r['limits'] if l['state']=='failed'}
+        self.assertEqual(failed_limits, {'print.no_floating_islands'}, r['failures'])
+    def test_disconnected_multipart_vibration(self):
+        body = (
+            "import json\n"
+            "def _a():\n"
+            "    import cadquery as cq\n"
+            "    return cq.Workplane('XY').box(80,20,6,centered=(True,True,False))\n"
+            "def _b():\n"
+            "    import cadquery as cq\n"
+            "    return cq.Workplane('XY').box(80,20,6,centered=(True,True,False))\n"
+            "if __name__ == '__main__':\n"
+            "    import cadquery as cq\n"
+            "    p = _a().translate((112.5,80,0)).union(_b().translate((112.5,140,0)))\n"
+            "    cq.exporters.export(p,'plateau_1.stl',tolerance=.02,angularTolerance=.1)\n"
+            "    json.dump({'1':[]},open('mods.json','w'))\n"
+            "else:\n"
+            "    def design():\n"
+            "        import cadquery as cq\n"
+            "        from common import Design,Part\n"
+            "        a,b=_a(),_b()\n"
+            "        seats=[(-30,0,6),(30,0,6),(-30,60,6),(30,60,6)]\n"
+            "        st=dict(parts=['a','b'],size=10.,motor_part='a',motors=seats[:2],foot_part='a',feet=[(x,y,0,4) for x,y,_ in seats[:2]],\n"
+            "                motor_ring=(2.,5.),joints=[],\n"
+            "                carried=dict(stack=dict(part='a',z=6,at=[(0,0)],size=(10,10),centre=(0,0,16)),\n"
+            "                             battery=dict(part='a',z=6,at=[(0,0)],size=(10,10),centre=(0,0,20)),\n"
+            "                             centre=dict(part='a',z=6,at=[(0,0)],size=(10,10),centre=(0,0,25)),\n"
+            "                             front=dict(part='b',z=6,at=[(0,60)],size=(10,10),centre=(0,60,16))),\n"
+            "                centre_with_front=150,clamps=[])\n"
+            "        return Design(parts=dict(a=Part(a,[a]),b=Part(b,[b.translate((0,60,0))])),modules={},mounts=[],\n"
+            "                      motors=seats,motor_height=16,propeller_z=(22,32),motor_screws=[(9.5,6)],propeller=127,\n"
+            "                      battery=lambda l,w,h:cq.Workplane('XY').box(l,w,h),stack=(0,0,-20),front_module_x=0,\n"
+            "                      thrust=(500,'test'),masses=dict(components=(200,'test')),columns={1:[]},loads={},structure=st)\n"
+            "    DRONE='petit-drone'; PLATES={1:1}; BUILD=[['adapter.py']]\n"
+        )
+        r=self._run(body, ['vibration'])
+        self._expect_fail(r, 'connected frame')
 class Vibration(unittest.TestCase):
     def test_unit(self):
         p=subprocess.run([sys.executable,'-B',str(BENCH/'vibration/unit.py')],capture_output=True,text=True); self.assertEqual(p.returncode,0,p.stdout+p.stderr)

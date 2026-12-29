@@ -43,6 +43,8 @@ class Pair:
     want: frozenset
     note: str = ''
     patch_limit: tuple = None   # optional (limit_id, {drone: val}) to test an a_definir limit
+    drone: str = 'petit-drone'  # 'petit-drone' (base.py) or 'grand-drone' (base_grand.py)
+    label: str = ''             # optional suffix for output dir name
 
 
 FLOW_BASE = ['--perimeter-speed', '200', '--infill-speed', '200',
@@ -140,5 +142,75 @@ PAIRS = [
          note='factor ~1.5 vs ~2.2 (limit >= 2)'),
 ]
 
+# Every active limit whose grand-drone value differs from petit-drone gets a grand-drone pair.
+GRAND_PAIRS = [
+    Pair('clearance.camera_ground',
+         bad=dict(camera_z=14.9), good=dict(camera_z=15.1),
+         want=frozenset({'clearance.camera_ground'}), drone='grand-drone',
+         note='grand-drone 14.9 vs 15.1 mm camera clearance (limit >= 15 mm)'),
+    Pair('clearance.propeller_diameter',
+         bad=dict(prop=255.0), good=dict(prop=254.0),
+         want=frozenset({'clearance.propeller_diameter'}), drone='grand-drone',
+         note='grand-drone 255 vs 254 mm propeller (limit <= 254 mm)'),
+    Pair('modules.hole_pattern',
+         bad=dict(hole_span=40.0), good=dict(hole_span=70.0),
+         want=frozenset({'modules.hole_pattern'}), drone='grand-drone',
+         note='grand-drone 40 mm (valid on petit) vs 70 mm hole pair (limit in [70])'),
+    Pair('modules.front_cog_x',
+         bad=dict(front_x=101.0), good=dict(front_x=100.0),
+         want=frozenset({'modules.front_cog_x'}), drone='grand-drone',
+         note='grand-drone 101 vs 100 mm front module CoG X (limit <= 100 mm)'),
+    Pair('assembly.motor_hole_patterns',
+         bad=dict(motor_pat=[16, 16]), good=dict(motor_pat=[16, 19]),
+         want=frozenset({'assembly.motor_hole_patterns'}), drone='grand-drone',
+         note='grand-drone [16,16] (valid on petit) vs [16,19] pattern (limit in [[16,19]])'),
+    Pair('assembly.motor_max_diameter',
+         bad=dict(motor_dia=36.5), good=dict(motor_dia=36.0),
+         want=frozenset({'assembly.motor_max_diameter'}), drone='grand-drone',
+         note='grand-drone 36.5 vs 36.0 mm motor diameter (limit <= 36 mm)'),
+    Pair('assembly.frame_screw_torque',
+         bad=dict(post_torque=0.26), good=dict(post_torque=0.25),
+         want=frozenset({'assembly.frame_screw_torque', 'strength.min_safety_factor'}), drone='grand-drone',
+         note='grand-drone declared arm-bolt torque 0.26 vs 0.25 N.m (limit <= 0.25)'),
+    Pair('assembly.battery_envelopes',
+         bad=dict(bay=46.0), good=dict(bay=50.0),
+         want=frozenset({'assembly.battery_envelopes'}), drone='grand-drone',
+         note='grand-drone 46 mm bay refuses 155x48x24 battery; 50 mm accepts all 3'),
+    Pair('mass.thrust_to_weight',
+         bad=dict(components=850.0), good=dict(components=650.0),
+         want=frozenset({'mass.thrust_to_weight'}), drone='grand-drone',
+         note='grand-drone heavy vs lighter components on 376+275 g payload (limit >= 2)'),
+    Pair('strength.min_safety_factor',
+         bad=dict(arm_w=12.0, arm_t=4.0, stack_z=-27.5), good=dict(arm_w=40.0, arm_t=22.0),
+         want=frozenset({'strength.min_safety_factor', 'landing.design_load_factor',
+                         'mass.max_battery_mass', 'modules.center_max_mass', 'modules.front_max_mass'}),
+         drone='grand-drone',
+         note='grand-drone thin arms fail landing and safety factor; baseline passes all'),
+]
+
+# End-to-end motor-version override pairs (all 3 VERSION_LIMITS in check_limits.py).
+VERSION_PAIRS = [
+    Pair('assembly.motor_hole_patterns',
+         bad=dict(version='28xx', motor_pat=[16, 19]), good=dict(version='28xx', motor_pat=[19, 19]),
+         want=frozenset({'assembly.motor_hole_patterns'}), drone='grand-drone', label='v28xx',
+         note='grand-drone/28xx: [16,19] refused, [19,19] accepted'),
+    Pair('assembly.motor_max_diameter',
+         bad=dict(version='25xx', motor_dia=32.5), good=dict(version='25xx', motor_dia=32.0),
+         want=frozenset({'assembly.motor_max_diameter'}), drone='petit-drone', label='v25xx',
+         note='petit-drone/25xx: 32.5 mm refused, 32.0 mm accepted'),
+    Pair('assembly.motor_screw_torque',
+         bad=dict(version='20xx', motor_dia=25.0, motor_pat=[12, 12], motor_screw=2, motor_head=3.8, motor_torque=0.06),
+         good=dict(version='20xx', motor_dia=25.0, motor_pat=[12, 12], motor_screw=2, motor_head=3.8, motor_torque=0.05),
+         want=frozenset({'assembly.motor_screw_torque', 'strength.min_safety_factor'}), drone='petit-drone', label='v20xx',
+         note='petit-drone/20xx: M2 torque 0.06 refused, 0.05 accepted (limit <= 0.05)'),
+]
+
 # Limits without a value yet can be tried here with a patched limits.yaml (patch_limit).
-PATCHED_PAIRS = []
+PATCHED_PAIRS = [
+    Pair('vibration.min_mode_separation',
+         bad=dict(arm_w=40.0, arm_t=10.0, stack_z=-27.5), good=dict(arm_w=40.0, arm_t=22.0),
+         want=frozenset({'vibration.min_mode_separation'}),
+         patch_limit=('vibration.min_mode_separation', {'grand-drone': 2, 'petit-drone': 10}),
+         drone='grand-drone', label='grand',
+         note='grand-drone resonant arms (~70 Hz overlapping 66-80 Hz band) vs stiff arms (2.1 Hz sep) with patched 2 Hz mode separation'),
+]

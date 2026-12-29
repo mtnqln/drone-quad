@@ -11,6 +11,8 @@ BASE = dict(
     camera_z=8.1, prop=127.0, stack_z=-27.5, front_x=0.0,
     engage=3.5, components=200.0, thrust=500.0, motor_thrust=12.0,
     post_head=5.5, motor_head=5.5,
+    motor_dia=28, motor_pat=[16, 19], motor_screw=3,
+    version='',                 # optional motor version ('25xx', '20xx')
     post_torque=None,           # declared torque for post screws (None: not declared, use the limit)
     motor_torque=None,          # declared torque for motor screws (None: not declared, use the limit)
     mount_margin=None,          # front M3 pair: distance from hole edge to +X plate edge
@@ -57,10 +59,15 @@ def frame(c):
         w = w.cut(cq.Workplane('XY').pushPoints(pts).circle(HOLE / 2).extrude(T))
     for x in (-X, X):
         for y in (-Y, Y):
-            for r in (8, 9.5):
-                for a in ((0, 180) if r == 9.5 else (0, 90, 180, 270)):
-                    cx, cy = x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a))
-                    w = w.cut(cq.Workplane('XY').center(cx, cy).circle(1.75).extrude(T))
+            if c['version'] == '20xx':
+                pts_m = [(x + 6.0, y), (x - 6.0, y), (x, y + 6.0), (x, y - 6.0)]
+                r_hole = 1.2
+            else:
+                pts_m = [(x + r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)))
+                         for r in (8, 9.5) for a in ((0, 180) if r == 9.5 else (0, 90, 180, 270))]
+                r_hole = 1.75
+            for cx, cy in pts_m:
+                w = w.cut(cq.Workplane('XY').center(cx, cy).circle(r_hole).extrude(T))
     return w
 
 
@@ -96,8 +103,8 @@ def adapter(**change):
                      head=c['post_head'], limit='assembly.frame_screw_torque',
                      **({'torque': c['post_torque']} if c['post_torque'] is not None else {})),
                 dict(name='motor screws', part='frame', z=0,
-                     at=[(x + a, y + b) for x, y, _ in seats for a, b in ((8, 0), (-8, 0), (0, 8), (0, -8))],
-                     screw=3, head=c['motor_head'], limit='assembly.motor_screw_torque',
+                     at=[(x + a, y + b) for x, y, _ in seats for a, b in (((6, 0), (-6, 0), (0, 6), (0, -6)) if c['version'] == '20xx' else ((8, 0), (-8, 0), (0, 8), (0, -8)))],
+                     screw=c['motor_screw'], head=c['motor_head'], limit='assembly.motor_screw_torque',
                      **({'torque': c['motor_torque']} if c['motor_torque'] is not None else {})),
             ],
         )
@@ -114,7 +121,7 @@ def adapter(**change):
             mounts=[Mount('frame', pairs, HOLE)],
             motors=seats, motor_height=16, propeller_z=(T + 16, T + 26),
             motor_screws=[(T + c['engage'], T)],
-            motor=dict(diameter=28, pattern=[16, 19], screw=3, head=c['motor_head']),
+            motor=dict(diameter=c['motor_dia'], pattern=c['motor_pat'], screw=c['motor_screw'], head=c['motor_head']),
             propeller=c['prop'],
             battery=lambda l, w, h: cq.Workplane('XY').box(l, w, h, centered=(True, True, False)).translate((0, 0, T)),
             stack=(0, 0, c['stack_z']), front_module_x=c['front_x'],
@@ -125,7 +132,10 @@ def adapter(**change):
             structure=structure,
         )
 
-    return dict(DRONE='petit-drone', BUILD=[[str(HERE), json.dumps(c)]], PLATES=plates, SLICER=list(c['slicer']), design=design)
+    out = dict(DRONE='petit-drone', BUILD=[[str(HERE), json.dumps(c)]], PLATES=plates, SLICER=list(c['slicer']), design=design)
+    if c['version']:
+        out['VERSION'] = c['version']
+    return out
 
 
 if __name__ == '__main__':
