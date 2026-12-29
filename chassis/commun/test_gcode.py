@@ -11,7 +11,8 @@ def lire(f):
     for l in open(f):
         if l.startswith(';TYPE:'): typ=l[6:].strip()
         l=l.split(';')[0]
-        if re.match(r'M1(04|09|40|90) ',l): temp.append((l[:4],float(re.search(r'S(\d+)',l)[1])))
+        if re.match(r'M1(04|09|40|90) ',l):
+            for m in re.findall(r'[SR]([\d.]+)',l): temp.append((l[:4],float(m)))
         if l[:3] not in('G1 ','G0 '): continue
         d={c[0]:float(c[1:]) for c in l.split()[1:]};q={**p,**{k:v for k,v in d.items() if k in p}}
         S.append((p['X'],p['Y'],q['X'],q['Y'],q['Z'],d.get('E',0),q['F'],typ!='Custom'));p=q
@@ -31,13 +32,14 @@ def controle(f,R,colonnes=None):
     L=np.hypot(S[:,2]-S[:,0],S[:,3]-S[:,1]);P=S[(S[:,5]>0)&(L>0)&(S[:,7]>0)];L=np.hypot(P[:,2]-P[:,0],P[:,3]-P[:,1]);k=L>.5
     q=(P[k,5]*A_FIL/L[k]*P[k,6]/60).max();R.measure('print.max_flow',float(q),f'{nom} flow')
     # islands: component of a layer that does not touch the previous layer (dilated by 0.4 mm)
-    prec=None;vide=[];rond=ndimage.generate_binary_structure(2,1)
+    prec=None;prev_z=None;vide=[];rond=ndimage.generate_binary_structure(2,1)
     for z in np.unique(P[:,4]):
         x,y,_=points(P[P[:,4]==z],PAS/2);g=np.zeros((N,N),bool);g[np.clip((x/PAS).astype(int),0,N-1),np.clip((y/PAS).astype(int),0,N-1)]=1
         g=ndimage.binary_dilation(g,rond)
         if prec is not None:
-            lab,n=ndimage.label(g);touche=np.unique(lab[prec&g]);vide+=[(round(float(z),1),i) for i in range(1,n+1) if i not in touche]
-        prec=ndimage.binary_dilation(g,rond)
+            prec_layer=np.zeros((N,N),bool) if float(z)-prev_z>0.5 else prec
+            lab,n=ndimage.label(g);touche=np.unique(lab[prec_layer&g]);vide+=[(round(float(z),1),i) for i in range(1,n+1) if i not in touche]
+        prec=ndimage.binary_dilation(g,rond);prev_z=float(z)
     R.measure('print.no_floating_islands',len(vide),f'{nom} islands in free air (z, number) {vide[:5] or str()}')
     # solid columns in mods.json that carry a hole radius: material between the hole and the column edge
     p=pathlib.Path(f);r=[]
