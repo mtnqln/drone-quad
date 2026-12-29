@@ -277,4 +277,5 @@ def summarize(*, rerun_ablation=False):
         results[f"{drone}/{load}/ablations"] = ablate(block, rerun=rerun_ablation)
     (BUILD / "summary.json").write_text(json.dumps({
         "historical": verification, "flights": results, "discrimination": discrimination,
+        "residual_pooled": attribution([row for _, row in examples]),
     }, sort_keys=True, indent=2) + "\n")

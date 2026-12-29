@@ -74,8 +74,40 @@ timer, and a 99% peak-rate recheck after 100 ms. Yaw runaway instead
 uses yaw opposing the commanded torque, a rising opposing rate and a
 60 ms hold. Neither route uses the roll/pitch proof wait.
 
-All 1,331 grand hard residuals had roll/pitch proof. Yaw spin accounted
-for 505/528 f32 and 758/803 integer cases. At those spin cuts the
+
+All 1,919 residual cuts had roll/pitch proof. Of these, 1,890 still
+had the full takeoff check open. Yaw won 1,840 returns (95.9%).
+
+| First return | Count |
+|---|---:|
+| Yaw spin | 1740 |
+| Yaw runaway | 100 |
+| Inversion | 48 |
+| Roll/pitch rate wait | 16 |
+| Corner blockage | 8 |
+| Flight flip | 3 |
+| Diagonal blockage | 2 |
+| Pitch tumble | 2 |
+
+On open checks, the median time with only yaw gates failing was
+3.204 s. The median full confirmation high-water mark was 815 ms
+across the residuals, below the required 1.5 s. The yaw-rate gate
+failed at least once on all 1,890 open checks, with a median total
+failure time of 2.620 s and a longest observed uninterrupted failure
+of 8.528 s. The median true tilt at cut was 23.6° and 1,204 cuts were
+within 150 ms of the last knock's start.
+
+The 16 waits were initiated by pitch alone (11), roll alone (2),
+spiral alone (2), and pitch plus spiral together (1). Five waits
+passed the 20 ms mark below the reference and cut once the rate met
+it. The longest took 60 ms. Earlier rate cancellations occurred in 32 residual
+flights, and repeated alarms during a wait in 62. Among the 48
+inversions, 43 won on the expired doubt timer and five on estimated
+angle. Missing proof and raw Z won none. Simultaneous conditions are
+recorded among gates that the kernel evaluated before returning.
+
+In grand hard flights, yaw spin accounted for 505/528 f32 and
+758/803 integer residuals. At those spin cuts the
 respective median absolute yaw rates were 10.22 and 10.58 rad/s, and
 median true tilts were 24.1° and 28.4°. All of those cuts occurred
 with the takeoff check still open. Among grand hard residuals whose
