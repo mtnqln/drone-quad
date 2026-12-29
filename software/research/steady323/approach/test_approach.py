@@ -1,8 +1,11 @@
 """Known-answer and rejection tests for the isolated simulator study."""
+from dataclasses import astuple
+from itertools import product
 import unittest
 
 from run import (
-    BASELINE, MODES, Row, gain, matches_baseline, moments,
+    BASELINE, DRONES, GROUPS, KERNELS, MODES, RATES, Row, checked_rows, gain,
+    header, matches_baseline, moments,
     pair, thresholds,
 )
 
@@ -44,6 +47,19 @@ class ApproachTests(unittest.TestCase):
                     [*good[:-1], row(mode=MODES[-1], index=1, seed=99)]):
             with self.subTest(bad=bad[-1]), self.assertRaises(ValueError):
                 pair(bad, expected, MODES)
+
+    def test_rate_seeds_pair_and_cross_drone_seeds_may_coincide(self):
+        rows = [row(mode, drone=drone, hz=hz, kernel=kernel, group=group, seed=10 + i)
+                for drone, hz, kernel, (i, group), mode in
+                product(DRONES, RATES, KERNELS, enumerate(GROUPS), (BASELINE, "original"))]
+
+        def records(data):
+            return header() + "".join("\t".join(map(str, astuple(r))) + "\n" for r in data)
+
+        self.assertEqual(len(checked_rows(records(rows), 1, (BASELINE,))), 56)
+        rows[:2] = [row(mode, seed=99) for mode in (BASELINE, "original")]
+        with self.assertRaisesRegex(ValueError, "unpaired rates or kernels"):
+            checked_rows(records(rows), 1, (BASELINE,))
 
     def test_nonfinite_cannot_pass(self):
         for bad in (row(angle=float("nan")), row(cross=float("inf")),

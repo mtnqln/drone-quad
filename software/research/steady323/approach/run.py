@@ -159,8 +159,12 @@ def checked_rows(raw, count, modes):
                  for hz, kernel in product(RATES, KERNELS)}
         if len(seeds) != 1:
             raise ValueError(f"unpaired rates or kernels: {drone} {group} {index}")
-    if len({p[BASELINE].seed for p in paired.values()}) != len(DRONES) * len(GROUPS) * count:
-        raise ValueError("duplicate sampled seed")
+    for drone in DRONES:
+        # The original mixer can emit the same seed across drones. Per-drone
+        # estimates and bootstraps do not assume independence between drones.
+        seeds = {p[BASELINE].seed for key, p in paired.items() if key[0] == drone}
+        if len(seeds) != len(GROUPS) * count:
+            raise ValueError(f"duplicate sampled seed within {drone}")
     return paired
 
 
@@ -315,10 +319,15 @@ def campaign(name):
 
 
 def audit():
+    seen = set()
     for name in ("measure", "confirm"):
         _, count, modes = CAMPAIGNS[name]
         raw = gzip.decompress((HERE / f"{name}.tsv.gz").read_bytes()).decode()
         paired = checked_rows(raw, count, modes)
+        seeds = {p[BASELINE].seed for p in paired.values()}
+        if seen & seeds:
+            raise ValueError("diagnostic and confirmation seeds overlap")
+        seen.update(seeds)
         for kind, data in zip(("cells", "primary"), summaries(paired, count, modes)):
             if (HERE / f"{name}-{kind}.tsv").read_text() != data:
                 raise ValueError(f"summary mismatch: {name}-{kind}")
