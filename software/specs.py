@@ -102,9 +102,46 @@ class ModeleSpecs:
     provenance: dict[str, tuple[str, str]]
 
 
+class _StrictYamlLoader(yaml.SafeLoader):
+    """YAML SafeLoader that rejects duplicate mapping keys instead of silently overwriting."""
+
+
+def _construct_mapping_no_dups(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False):
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in mapping:
+            raise ValueError(f"Duplicate YAML key: {key!r}")
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_StrictYamlLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_no_dups,
+)
+
+
+def _charger_yaml_strict(texte: str, *, verifier_cles: bool = False) -> dict:
+    if verifier_cles:
+        for lineno, raw in enumerate(texte.splitlines(), 1):
+            line = raw.split("#", 1)[0]
+            if not line.strip():
+                continue
+            if ":" not in line:
+                raise ValueError(f"Malformed profil.yaml line {lineno}: {raw!r}")
+            raw_key = line.split(":", 1)[0]
+            if raw_key.lstrip() != raw_key.strip():
+                raise ValueError(f"Malformed YAML key (space before ':') at line {lineno}: {raw!r}")
+    data = yaml.load(texte, Loader=_StrictYamlLoader)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a YAML mapping")
+    return data
+
+
 def _charger_yaml(racine: Path, partie: str) -> dict:
     chemin = racine / "partage" / "interfaces" / f"{partie}.yaml"
-    return yaml.safe_load(chemin.read_text(encoding="utf-8"))["specs"]
+    return _charger_yaml_strict(chemin.read_text(encoding="utf-8"))["specs"]
 
 
 def _calculer_inertie_quad_x(
@@ -148,11 +185,35 @@ def drone_cli() -> str:
 
 
 def _profil(drone: str, racine: Path | None = None) -> dict:
-    if racine is not None:
-        local = racine / "software" / drone / "profil.yaml"
-        if local.is_file():
-            return yaml.safe_load(local.read_text(encoding="utf-8"))
-    return yaml.safe_load((Path(__file__).parent / drone / "profil.yaml").read_text(encoding="utf-8"))
+    chemin = (
+        racine / "software" / drone / "profil.yaml"
+        if racine is not None
+        else Path(__file__).parent / drone / "profil.yaml"
+    )
+    return _charger_yaml_strict(chemin.read_text(encoding="utf-8"), verifier_cles=True)
+
+
+def _valider_flash_tag(drone: str, profil: dict) -> str:
+    tag = profil.get("flash_tag")
+    if not isinstance(tag, str) or len(tag) != 4 or not all(0x21 <= ord(c) <= 0x7E for c in tag):
+        raise ValueError(
+            f"Invalid or missing flash_tag for {drone}: expected 4 printable ASCII bytes, got {tag!r}"
+        )
+    return tag
+
+
+def verifier_flash_tags(racine: Path) -> dict[str, str]:
+    """Validate every drone's flash_tag and ensure no two drones share the same tag."""
+    drones = find_drones(racine)
+    seen: dict[str, str] = {}
+    tags: dict[str, str] = {}
+    for d in drones:
+        tag = _valider_flash_tag(d, _profil(d, racine))
+        if tag in seen:
+            raise ValueError(f"Duplicate flash_tag {tag!r} shared by {seen[tag]!r} and {d!r}")
+        seen[tag] = d
+        tags[d] = tag
+    return tags
 
 
 def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None) -> ModeleSpecs:
@@ -163,11 +224,12 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
     drones = find_drones(base) if racine is not None else DRONES
     if drone not in drones:
         raise ValueError(f"Drone inconnu : {drone}")
+    verifier_flash_tags(base)
     prefixe = "" if drone == drones[0] else f"{drone}/"
     ch = _charger_yaml(base, prefixe + "chassis")
     el = _charger_yaml(base, prefixe + "electronique")
     sw = _charger_yaml(base, prefixe + "software")
-    profil = _profil(drone, racine)
+    profil = _profil(drone, base)
     # Délais communs du contrôleur V1 tant que le profil ne les spécialise pas.
     commun = _charger_yaml(base, "software") if prefixe else sw
     radio = sw["vol"].get("timeout_failsafe_radio", commun["vol"]["timeout_failsafe_radio"])

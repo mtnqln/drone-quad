@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -162,67 +163,120 @@ fn strip_comment(line: &str) -> &str {
     line.split('#').next().unwrap_or("")
 }
 
-fn profile_scalar<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    for raw in text.lines() {
-        let line = strip_comment(raw);
-        if line.starts_with(' ') || line.starts_with('\t') {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix(key).and_then(|r| r.strip_prefix(':')) {
-            let val = rest.trim();
-            if !val.is_empty() {
-                return Some(text_value(val));
-            }
-        }
-    }
-    None
+struct ProfileYaml {
+    top: BTreeMap<String, String>,
+    sections: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-fn profile_section_number(text: &str, section: &str, key: &str) -> f32 {
-    let mut in_section = false;
-    for raw in text.lines() {
+fn parse_profile_yaml(path: &Path, text: &str) -> ProfileYaml {
+    let mut top = BTreeMap::new();
+    let mut sections: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut current_section: Option<String> = None;
+
+    for (idx, raw) in text.lines().enumerate() {
+        let lineno = idx + 1;
         let line = strip_comment(raw);
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        if line.trim().is_empty() {
             continue;
         }
         let indented = line.starts_with(' ') || line.starts_with('\t');
+        let (raw_key, raw_val) = line
+            .split_once(':')
+            .unwrap_or_else(|| panic!("malformed line {lineno} in {}: {raw:?}", path.display()));
         if !indented {
-            in_section = trimmed == format!("{section}:");
-            continue;
-        }
-        if in_section {
-            if let Some(rest) = trimmed.strip_prefix(key).and_then(|r| r.strip_prefix(':')) {
-                return number(rest.trim());
+            assert_eq!(
+                raw_key,
+                raw_key.trim(),
+                "malformed key {raw_key:?} at line {lineno} in {}",
+                path.display()
+            );
+            assert!(
+                !raw_key.is_empty(),
+                "empty key at line {lineno} in {}",
+                path.display()
+            );
+            assert!(
+                !top.contains_key(raw_key) && !sections.contains_key(raw_key),
+                "duplicate key {raw_key:?} at line {lineno} in {}",
+                path.display()
+            );
+            let val = raw_val.trim();
+            if val.is_empty() {
+                sections.insert(raw_key.to_string(), BTreeMap::new());
+                current_section = Some(raw_key.to_string());
+            } else {
+                top.insert(raw_key.to_string(), val.to_string());
+                current_section = None;
             }
+        } else {
+            let sec_name = current_section.as_deref().unwrap_or_else(|| {
+                panic!(
+                    "indented entry without section at line {lineno} in {}",
+                    path.display()
+                )
+            });
+            let key = raw_key.trim_start();
+            assert_eq!(
+                key,
+                key.trim_end(),
+                "malformed key {raw_key:?} at line {lineno} in {}",
+                path.display()
+            );
+            assert!(
+                !key.is_empty(),
+                "empty key at line {lineno} in {}",
+                path.display()
+            );
+            let val = raw_val.trim();
+            assert!(
+                !val.is_empty(),
+                "empty value for {sec_name}.{key} at line {lineno} in {}",
+                path.display()
+            );
+            let sec = sections.get_mut(sec_name).unwrap();
+            assert!(
+                sec.insert(key.to_string(), val.to_string()).is_none(),
+                "duplicate key {sec_name}.{key} at line {lineno} in {}",
+                path.display()
+            );
         }
     }
-    panic!("missing {section}.{key} in profil.yaml");
+
+    ProfileYaml { top, sections }
 }
 
-fn drone_tag(drone: &str, profil_text: &str) -> u32 {
-    if let Some(tag) = profile_scalar(profil_text, "flash_tag") {
+impl ProfileYaml {
+    fn section_number(&self, path: &Path, section: &str, key: &str) -> f32 {
+        let sec = self
+            .sections
+            .get(section)
+            .unwrap_or_else(|| panic!("missing section {section} in {}", path.display()));
+        let raw = sec
+            .get(key)
+            .unwrap_or_else(|| panic!("missing {section}.{key} in {}", path.display()));
+        number(raw)
+    }
+
+    fn flash_tag(&self, drone: &str, path: &Path) -> u32 {
+        let raw = self.top.get("flash_tag").unwrap_or_else(|| {
+            panic!(
+                "missing or empty flash_tag for {drone} in {}",
+                path.display()
+            )
+        });
+        let tag = text_value(raw);
         let bytes = tag.as_bytes();
-        assert_eq!(
-            bytes.len(),
-            4,
-            "flash_tag for {drone} must be 4 ASCII bytes, got {tag:?}"
+        assert!(
+            bytes.len() == 4 && bytes.iter().all(|b| b.is_ascii_graphic()),
+            "flash_tag for {drone} must be 4 printable ASCII bytes, got {tag:?} in {}",
+            path.display()
         );
         let v = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         assert!(
             v != 0 && v != u32::MAX,
             "flash_tag for {drone} cannot be 0 or u32::MAX"
         );
-        return v;
-    }
-    let mut h = 0x811c_9dc5u32;
-    for b in drone.bytes() {
-        h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
-    }
-    if h == 0 || h == u32::MAX {
-        h ^ 0x5a5a_a5a5
-    } else {
-        h
+        v
     }
 }
 
@@ -260,19 +314,36 @@ fn main() {
 
     let sw_text = fs::read_to_string(&sw_path)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", sw_path.display()));
-    let profil_text = fs::read_to_string(&profil_path)
-        .unwrap_or_else(|e| panic!("cannot read {}: {e}", profil_path.display()));
+
+    // Parse and validate every drone's profil.yaml so flash_tag uniqueness is always enforced.
+    let mut seen_tags: BTreeMap<u32, String> = BTreeMap::new();
+    let mut selected_profile: Option<(ProfileYaml, u32)> = None;
+    for candidate in &drones {
+        let path = root.join("software").join(candidate).join("profil.yaml");
+        println!("cargo:rerun-if-changed={}", path.display());
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        let parsed = parse_profile_yaml(&path, &text);
+        let cand_tag = parsed.flash_tag(candidate, &path);
+        if let Some(other) = seen_tags.insert(cand_tag, candidate.clone()) {
+            panic!("duplicate flash_tag {cand_tag:#010x} shared by {other:?} and {candidate:?}");
+        }
+        if candidate == &drone {
+            selected_profile = Some((parsed, cand_tag));
+        }
+    }
+    let (profil, tag) = selected_profile.expect("selected drone profile must be loaded");
 
     let gaz_descente = number(field(inline_entry(&sw_text, "gaz_descente"), "valeur"));
     let drag = number(field(inline_entry(&sw_text, "drag_over_mass"), "valeur"));
     let frequence = frequency(&interfaces_dir, &sw_text);
 
-    let valid_min_v = profile_section_number(&profil_text, "batterie", "valid_min_v");
-    let valid_max_v = profile_section_number(&profil_text, "batterie", "valid_max_v");
-    let arm_min_v = profile_section_number(&profil_text, "batterie", "arm_min_v");
-    let warn_v = profile_section_number(&profil_text, "batterie", "warn_v");
-    let limit_v = profile_section_number(&profil_text, "batterie", "limit_v");
-    let throttle_floor = profile_section_number(&profil_text, "batterie", "throttle_floor");
+    let valid_min_v = profil.section_number(&profil_path, "batterie", "valid_min_v");
+    let valid_max_v = profil.section_number(&profil_path, "batterie", "valid_max_v");
+    let arm_min_v = profil.section_number(&profil_path, "batterie", "arm_min_v");
+    let warn_v = profil.section_number(&profil_path, "batterie", "warn_v");
+    let limit_v = profil.section_number(&profil_path, "batterie", "limit_v");
+    let throttle_floor = profil.section_number(&profil_path, "batterie", "throttle_floor");
     assert!(
         valid_min_v > 0.0
             && valid_min_v < limit_v
@@ -284,7 +355,6 @@ fn main() {
         "invalid battery limits for {drone}"
     );
 
-    let tag = drone_tag(&drone, &profil_text);
     let name_bytes = drone.as_bytes();
     let byte_list: Vec<String> = name_bytes.iter().map(|b| format!("{b}u8")).collect();
 
