@@ -123,18 +123,16 @@ impl Guard {
 
     fn validate(&mut self, s: &Sample, a: &mut [i32; 3], dt: u32) -> bool {
         // All gyro counts are within ±32 rad/s, below the 35 rad/s guard.
-        if a.iter().any(|v| v.abs() >= 31380) {
+        let valid = if a.iter().any(|v| v.abs() >= 31380) {
             self.rail = self.rail.saturating_add(dt);
             if self.flown {
                 *a = a.map(|x| x.clamp(-31400, 31400));
             }
+            s.gyro_valid && s.accel_valid && self.rail < 50000 && a.iter().all(|v| v.abs() <= 32000)
         } else {
             self.rail = 0;
-        }
-        let valid = s.gyro_valid
-            && s.accel_valid
-            && self.rail < 50000
-            && a.iter().all(|v| v.abs() <= 32000);
+            s.gyro_valid && s.accel_valid
+        };
         if !valid {
             let mode = if self.mode == Mode::Idle {
                 Mode::Idle
@@ -151,20 +149,21 @@ impl Guard {
 
     fn request(
         &mut self,
-        radio: Option<Command>,
+        radio: Option<&Command>,
         start: bool,
-        s: &Sample,
-        acc: [i32; 3],
-        cfg: Settings,
+        gyro: [i16; 3],
+        acc: &[i32; 3],
+        cfg: &Settings,
         dt: u32,
+        period: u32,
     ) -> Option<([i32; 3], i32)> {
         use Mode::*;
-        self.repeated = if self.previous == Some(s.gyro) {
+        self.repeated = if self.previous == Some(gyro) {
             self.repeated.saturating_add(dt)
         } else {
-            1_000_000 / cfg.hz.max(1)
+            period
         };
-        self.previous = Some(s.gyro);
+        self.previous = Some(gyro);
         if radio.is_some_and(|r| !r.enabled) {
             self.off(Idle);
         } else if matches!(self.mode, Cut | Stop) {
@@ -194,7 +193,7 @@ impl Guard {
                 }
                 let base = i32::from(cfg.descent) * 500;
                 let throttle = if cfg.soft_descent {
-                    self.descent.step(acc, dt, self.lost, base)
+                    self.descent.step(*acc, dt, self.lost, base)
                 } else {
                     (self.lost < 3_000_000).then_some(base)
                 };
@@ -230,6 +229,9 @@ pub struct Kernel {
     observer: Observer,
     tilted: bool,
     elapsed: u32,
+    raw_sum: [i32; 3],
+    samples: u8,
+    uniform: bool,
     sum: [i64; 3],
     pid: Controller,
 }
@@ -257,6 +259,9 @@ impl Kernel {
             observer: Observer::new(cfg.drag_milli),
             tilted: false,
             elapsed: 0,
+            raw_sum: [0; 3],
+            samples: 0,
+            uniform: true,
             sum: [0; 3],
             pid: Controller::default(),
         }
@@ -315,13 +320,90 @@ impl Kernel {
         radio
     }
 
+    fn reset_window(&mut self) {
+        self.elapsed = 0;
+        self.raw_sum = [0; 3];
+        self.samples = 0;
+        self.uniform = true;
+        self.sum = [0; 3];
+    }
+
     // Sums <= 127e6 µrad/s × 7500 µs. A missed slot extends the last gyro.
+    // Up to 16 uniform-period samples fit i32 (16 * 127e6 < i32::MAX).
     fn integrate(&mut self, g: [i16; 3], us: u32) -> [i32; 3] {
         let rate = self.filter.step(g);
-        for (sum, r) in self.sum.iter_mut().zip(rate) {
-            *sum += i64::from(r) * i64::from(us);
+        if self.uniform && us == self.period && self.samples < 16 {
+            for (sum, r) in self.raw_sum.iter_mut().zip(rate) {
+                *sum += r;
+            }
+            self.samples += 1;
+        } else {
+            if self.uniform {
+                let p = i64::from(self.period);
+                for (sum, r) in self.sum.iter_mut().zip(self.raw_sum) {
+                    *sum = i64::from(r) * p;
+                }
+                self.uniform = false;
+            }
+            for (sum, r) in self.sum.iter_mut().zip(rate) {
+                *sum += i64::from(r) * i64::from(us);
+            }
         }
         rate
+    }
+
+    fn window_rates(&self, window: u32) -> [i32; 3] {
+        if self.uniform {
+            match self.samples {
+                1 => self.raw_sum,
+                2 => self.raw_sum.map(|x| x / 2),
+                4 => self.raw_sum.map(|x| x / 4),
+                5 => self.raw_sum.map(|x| x / 5),
+                n => self.raw_sum.map(|x| x / i32::from(n)),
+            }
+        } else {
+            self.sum.map(|x| observer::average(x, window))
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn handle_restart(
+        &mut self,
+        state: Restart,
+        radio: Option<Command>,
+        s: &Sample,
+        a: &[i32; 3],
+    ) -> bool {
+        let frame =
+            radio.filter(|_| s.gyro_valid && s.accel_valid && a.iter().all(|x| x.abs() <= 32000));
+        let stamp = frame.and_then(|r| s.time_us.checked_sub(r.age_us as u64));
+        match (state, frame, stamp) {
+            (Restart::Off(t), Some(r), Some(u)) if !r.enabled && u > t => {
+                self.restart = Some(Restart::On(u))
+            }
+            (Restart::On(t), Some(r), Some(u)) if !r.enabled && u >= t => {
+                self.restart = Some(Restart::On(u))
+            }
+            (Restart::On(t), Some(r), Some(u)) if r.enabled && u > t => {
+                if r.throttle > 100 {
+                    self.restart = Some(Restart::Off(s.time_us));
+                }
+            }
+            _ => {
+                self.restart = Some(Restart::Off(s.time_us));
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn gravity_recover(&mut self, a: [i32; 3]) {
+        if self.observer.gravity(a, self.cfg.drag_milli) {
+            self.tilted = !self.small();
+        }
     }
 
     fn tick(
@@ -332,21 +414,19 @@ impl Kernel {
         plan: &mut Setpoint,
     ) -> Option<Output> {
         let p = self.period;
-        let old = self.previous.replace(*s);
-        let old_accel = core::mem::replace(&mut self.previous_accel, accel_us);
         let mut dt = p;
         // A held value may become invalid with age. It never becomes valid again on the same date.
         if s.time_us.checked_sub(s.imu_us)? > 2500 {
             return None;
         }
-        if let Some(prev) = old {
+        if let Some(prev) = &self.previous {
             let gap = s.time_us.checked_sub(prev.time_us)?;
             if gap < u64::from(p)
                 || s.imu_us < prev.imu_us
                 || (s.imu_us == prev.imu_us
                     && (prev.gyro != s.gyro || prev.gyro_valid != s.gyro_valid))
-                || accel_us < old_accel
-                || (accel_us == old_accel
+                || accel_us < self.previous_accel
+                || (accel_us == self.previous_accel
                     && (prev.accel != s.accel || (s.accel_valid && !prev.accel_valid)))
             {
                 return None;
@@ -356,8 +436,7 @@ impl Kernel {
                     return None;
                 }
                 self.restart = Some(Restart::Off(s.time_us));
-                self.sum = [0; 3];
-                self.elapsed = 0;
+                self.reset_window();
                 self.radio = None;
             } else {
                 dt = gap as u32;
@@ -366,34 +445,24 @@ impl Kernel {
         let mut a = s.accel.map(i32::from);
         let radio = radio.filter(|r| (0..=500000).contains(&r.age_us) && r.throttle <= 2000);
         if let Some(state) = self.restart.take() {
-            let frame = radio
-                .filter(|_| s.gyro_valid && s.accel_valid && a.iter().all(|x| x.abs() <= 32000));
-            let stamp = frame.and_then(|r| s.time_us.checked_sub(r.age_us as u64));
-            match (state, frame, stamp) {
-                (Restart::Off(t), Some(r), Some(u)) if !r.enabled && u > t => {
-                    self.restart = Some(Restart::On(u))
-                }
-                (Restart::On(t), Some(r), Some(u)) if !r.enabled && u >= t => {
-                    self.restart = Some(Restart::On(u))
-                }
-                (Restart::On(t), Some(r), Some(u)) if r.enabled && u > t => {
-                    if r.throttle > 100 {
-                        self.restart = Some(Restart::Off(s.time_us));
-                    }
-                }
-                _ => {
-                    self.restart = Some(Restart::Off(s.time_us));
-                    return Some(self.output(Mode::Stop, [0; 4]));
-                }
+            if self.handle_restart(state, radio, s, &a) {
+                self.previous = Some(*s);
+                self.previous_accel = accel_us;
+                return Some(self.output(Mode::Stop, [0; 4]));
             }
         }
         // Valid settings imply p >= 125, p <= dt <= p+2500, at most 20 catch-up slots.
         let mut left = dt;
-        while left >= 2 * p {
-            let prev = old?;
-            self.integrate(if prev.gyro_valid { prev.gyro } else { [0; 3] }, p);
-            left -= p;
+        if left >= 2 * p {
+            let prev = self.previous.as_ref()?;
+            let prev_gyro = if prev.gyro_valid { prev.gyro } else { [0; 3] };
+            while left >= 2 * p {
+                self.integrate(prev_gyro, p);
+                left -= p;
+            }
         }
+        self.previous = Some(*s);
+        self.previous_accel = accel_us;
         let radio = self.frame(radio, dt);
         let valid = self.guard.validate(s, &mut a, dt);
         let idle = self.guard.mode == Mode::Idle;
@@ -403,7 +472,8 @@ impl Kernel {
             && self.safety.can_arm(a[2])
             && self.battery.can_arm(s.battery_mv);
         let request = if valid {
-            self.guard.request(radio, start, s, a, self.cfg, dt)
+            self.guard
+                .request(radio.as_ref(), start, s.gyro, &a, &self.cfg, dt, p)
         } else {
             None
         };
@@ -423,7 +493,7 @@ impl Kernel {
             };
             if self.elapsed >= period {
                 window = self.elapsed;
-                let rates = self.sum.map(|x| observer::average(x, window));
+                let rates = self.window_rates(window);
                 let fresh = self.corrected.replace(accel_us) != Some(accel_us);
                 let update = self.observer.update(
                     rates,
@@ -435,18 +505,14 @@ impl Kernel {
                     update?;
                 } else {
                     self.tilted |= update.is_none() || !self.small();
-                    if self.tilted
-                        && rates.iter().all(|v| v.abs() <= 50000)
-                        && self.observer.gravity(a, self.cfg.drag_milli)
-                    {
-                        self.tilted = !self.small();
+                    if self.tilted && rates.iter().all(|v| v.abs() <= 50000) {
+                        self.gravity_recover(a);
                     }
                 }
             }
         }
         if !valid || window != 0 {
-            self.elapsed = 0;
-            self.sum = [0; 3];
+            self.reset_window();
         }
 
         let motors = if let Some((target, t)) = request {
@@ -476,5 +542,66 @@ impl Kernel {
             [0; 4]
         };
         Some(self.output(self.guard.mode, motors))
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn uniform_and_mixed_gyro_windows_match_wide_average() {
+        for hz in [400, 500, 1000, 2000, 4000, 8000] {
+            let cfg = Settings {
+                hz,
+                ..Settings::default()
+            };
+            let mut k = Kernel::new(&cfg);
+            let mut ref_filter = Filter::new(hz).unwrap();
+            let mut ref_sum = [0i64; 3];
+            let mut ref_elapsed = 0u32;
+            let p = 1_000_000 / hz;
+            for step in 0..30u32 {
+                let g = [
+                    if step % 2 == 0 { 32000 } else { -31000 },
+                    (step as i16).wrapping_mul(1234).wrapping_mul(7),
+                    if step % 3 == 0 { -25000 } else { 25000 },
+                ];
+                let us = if step % 9 == 4 { p + 137 } else { p };
+                k.integrate(g, us);
+                let rate = ref_filter.step(g);
+                for (s, r) in ref_sum.iter_mut().zip(rate) {
+                    *s += i64::from(r) * i64::from(us);
+                }
+                ref_elapsed += us;
+                assert_eq!(
+                    k.window_rates(ref_elapsed),
+                    ref_sum.map(|x| observer::average(x, ref_elapsed)),
+                    "hz={hz} step={step}"
+                );
+                if ref_elapsed >= 2500 {
+                    k.reset_window();
+                    ref_sum = [0; 3];
+                    ref_elapsed = 0;
+                }
+            }
+            // Catch-up: 20 uniform slots at maximum magnitude must not overflow i32 raw_sum.
+            k.reset_window();
+            ref_sum = [0; 3];
+            ref_elapsed = 0;
+            for _ in 0..20 {
+                k.integrate([i16::MAX, i16::MIN, i16::MAX], p);
+                let rate = ref_filter.step([i16::MAX, i16::MIN, i16::MAX]);
+                for (s, r) in ref_sum.iter_mut().zip(rate) {
+                    *s += i64::from(r) * i64::from(p);
+                }
+                ref_elapsed += p;
+            }
+            assert_eq!(
+                k.window_rates(ref_elapsed),
+                ref_sum.map(|x| observer::average(x, ref_elapsed)),
+                "catch-up hz={hz}"
+            );
+        }
     }
 }

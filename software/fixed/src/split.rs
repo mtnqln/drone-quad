@@ -186,7 +186,7 @@ impl Fast {
         let now = s.time_us;
         self.seq = self.seq.saturating_add(1);
         let mut dt = self.period;
-        if let Some(old) = self.previous {
+        if let Some(old) = &self.previous {
             let gap = now.saturating_sub(old.time_us);
             self.failed |= gap < u64::from(self.period)
                 || s.imu_us < old.imu_us
