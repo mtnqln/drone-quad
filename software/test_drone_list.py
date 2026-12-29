@@ -19,6 +19,14 @@ from software import specs  # noqa: E402
 from software.simu.reference import generer_params  # noqa: E402
 
 
+def _tous_with(extra: str) -> str:
+    """The generated list: grand-drone first, then every other real drone and `extra`, sorted."""
+    real = [p.name for p in (RACINE / "software").glob("*-drone") if p.name != "grand-drone"]
+    names = ["grand-drone", *sorted([*real, extra])]
+    items = ", ".join("&" + n.upper().replace("-", "_") for n in names)
+    return f"pub const TOUS: [&ParamsDrone; {len(names)}] = [{items}];"
+
+
 class DroneListFromFolders(unittest.TestCase):
     def _make_temp_root_with_third_drone(
         self,
@@ -34,8 +42,9 @@ class DroneListFromFolders(unittest.TestCase):
             RACINE / "partage" / "interfaces" / "petit-drone",
             root / "partage" / "interfaces" / name,
         )
-        shutil.copytree(RACINE / "software" / "grand-drone", root / "software" / "grand-drone")
-        shutil.copytree(RACINE / "software" / "petit-drone", root / "software" / "petit-drone")
+        # Every real drone, so that adding one does not break these fixtures.
+        for folder in sorted((RACINE / "software").glob("*-drone")):
+            shutil.copytree(folder, root / "software" / folder.name)
         third_dir = root / "software" / name
         third_dir.mkdir(parents=True)
         if profil_yaml is None:
@@ -203,11 +212,7 @@ class DroneListFromFolders(unittest.TestCase):
             self.assertIn("pub const COPY_DRONE: ParamsDrone = ParamsDrone {", texte)
             self.assertIn("fraction_descente: 0.73,", texte)
             self.assertIn("arm_min_v: 10.9,", texte)
-            self.assertIn(
-                "pub const TOUS: [&ParamsDrone; 3] = "
-                "[&GRAND_DRONE, &COPY_DRONE, &PETIT_DRONE];",
-                texte,
-            )
+            self.assertIn(_tous_with("copy-drone"), texte)
 
             proc = self._run_geprc_f405_tests(root, "copy-drone")
             if proc is not None:
@@ -361,10 +366,7 @@ class DroneListFromFolders(unittest.TestCase):
             generated = (root / "software" / "simu" / "src" / "params_generes.rs").read_text(
                 encoding="utf-8"
             )
-            self.assertIn(
-                "pub const TOUS: [&ParamsDrone; 3] = [&GRAND_DRONE, &COPY_DRONE, &PETIT_DRONE];",
-                generated,
-            )
+            self.assertIn(_tous_with("copy-drone"), generated)
 
             env = dict(os.environ)
             env.setdefault("CARGO_HOME", str(RACINE / "software" / "build" / "cargo"))
