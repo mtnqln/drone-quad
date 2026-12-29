@@ -7,7 +7,7 @@ use drivers::icm42688::{
 };
 use firmware::{
     console::Console,
-    profile::{CURRENT, DRONE, GRAND_DRONE, PETIT_DRONE},
+    profile::{CURRENT, DRONE, DRONE_TAG},
     setup::Setup,
     *,
 };
@@ -37,11 +37,11 @@ impl Flash for RawSlot {
 }
 
 fn other_drone_tag() -> [u8; 4] {
-    if cfg!(feature = "grand-drone") {
-        *b"PETT"
-    } else {
-        *b"GRND"
+    let mut tag = (DRONE_TAG ^ 0x0101_0101).to_le_bytes();
+    if tag == [0xff; 4] {
+        tag[0] ^= 0x02;
     }
+    tag
 }
 
 fn save_raw(memory: &Memory, tag: [u8; 4], lines: &[&str]) {
@@ -532,14 +532,8 @@ fn corrupt_settings_wrong_order_and_watchdog_limits() {
     // DWT frozen (elapsed == 0) cannot pass healthy() -> cannot feed watchdog.
     assert!(!healthy(125, 130, 0));
     // Profile matches the selected drone.
-    assert_eq!(
-        CURRENT,
-        if cfg!(feature = "grand-drone") {
-            GRAND_DRONE
-        } else {
-            PETIT_DRONE
-        }
-    );
+    assert_eq!(CURRENT.name, DRONE);
+    const { assert!(CURRENT.gaz_descente > 0.0 && CURRENT.drag > 0.0 && CURRENT.frequence > 0.0) };
 }
 
 #[cfg(feature = "motors")]

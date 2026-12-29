@@ -2,6 +2,7 @@
 // Sources : software/specs.py, partage/interfaces/*.yaml et valeurs par défaut
 // de software/simulation/modele.py et capteurs.py.
 use crate::params::ParamsDrone;
+use controle::battery::BatteryLimits;
 
 pub const GRAVITE_M_S2: f64 = 9.81;
 
@@ -34,6 +35,15 @@ pub const GRAND_DRONE: ParamsDrone = ParamsDrone {
     timeout_failsafe_radio_s: 0.5,
     timeout_superviseur_ia_s: 0.2,
     rotation_stationnaire_hz: [66.0, 80.0],
+    fraction_descente: 0.746,
+    batterie: BatteryLimits {
+        valid_min_v: 5.0,
+        valid_max_v: 14.0,
+        arm_min_v: 11.1,
+        warn_v: 10.65,
+        limit_v: 10.2,
+        throttle_floor: 0.85,
+    },
     statuts: &[
         ("amortissement_angulaire_N_m_s_rad", "hypothese"),
         ("amplitude_vibration_accel_m_s2", "hypothese"),
@@ -76,6 +86,15 @@ pub const PETIT_DRONE: ParamsDrone = ParamsDrone {
     timeout_failsafe_radio_s: 0.5,
     timeout_superviseur_ia_s: 0.2,
     rotation_stationnaire_hz: [180.0, 220.0],
+    fraction_descente: 0.744,
+    batterie: BatteryLimits {
+        valid_min_v: 5.0,
+        valid_max_v: 14.0,
+        arm_min_v: 10.8,
+        warn_v: 10.5,
+        limit_v: 9.9,
+        throttle_floor: 0.85,
+    },
     statuts: &[
         ("amortissement_angulaire_N_m_s_rad", "hypothese"),
         ("amplitude_vibration_accel_m_s2", "hypothese"),

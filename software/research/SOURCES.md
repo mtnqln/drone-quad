@@ -1606,6 +1606,221 @@ tests passed separately. The parameter generator needs PYTHONPATH set
 to the repository root in an isolated copy. No board, sensor noise,
 real motor or flight was validated.
 
+### Steady load, round 4 (issue 323)
+
+Simulation only. Baseline `b1dcbe4`. The [original cause study on
+1900000](#steady-load-issue-323) was repeated before changing either
+controller on base 2200000, indices 0–31 (1,792 flights). The
+[full split](steady323/round4/cause.tsv) and [time curves in 250 ms
+bins](steady323/round4/worst.tsv) retain all 56 cells. E is estimate −
+truth, C is command − estimate. The harness checks
+`total² = E² + C² + 2 mean(E·C)` before averaging per-flight RMS.
+
+| Group | Grand E ° | C ° | Total ° | Petit E ° | C ° | Total ° |
+|---|---:|---:|---:|---:|---:|---:|
+| Gust | 1.139 | 1.088 | 1.627 | 1.270 | 1.142 | 1.686 |
+| Real descent | 1.180 | 1.358 | 1.776 | 1.347 | 1.303 | 1.798 |
+| Weak motor | 1.338 | 2.745 | 3.238 | 1.306 | 2.249 | 2.641 |
+| Low battery | 1.214 | 0.971 | 1.557 | 1.365 | 1.107 | 1.686 |
+| Late read | 1.194 | 0.841 | 1.471 | 1.376 | 0.923 | 1.712 |
+| Step | 1.438 | 7.921 | 7.932 | 1.357 | 7.746 | 7.760 |
+| Knock | 1.051 | 4.966 | 5.089 | 1.262 | 2.609 | 2.874 |
+
+The quiet but unboosted controller lacks the #313 yaw evidence on
+65.5/60.1% of gust and 54.0/55.9% of low battery updates (grand/petit).
+Descent is inhibited on 98.4/91.0%. The boosted cap limits weak motor
+on 80.9/46.1%. Boosted slew occupancy rounds to zero for all four load
+groups. The estimator is the larger RMS term in gust and low battery.
+
+#### Adversarial tests against Candidate I
+
+The table records the original traces from `89e47ad`, before the review
+of PR #333. That revision's `adversarial.py I` applies the archived I
+patch in disposable copies with the project Rust environment. The
+revised traces and mutation controls for K are reported below.
+
+| Expected behavior | Candidate I reproduction |
+|---|---|
+| Separate high-throttle excursions expire | 4 ms pulses 80 ms apart gave extra roll effort at 1,123.5 ms |
+| Reject held bias, vibration and stale positive readings | Extra effort at 59.5 ms for bias and stale readings, 118.5 ms for alternating vibration |
+| Reject a supported pivot with reversals | Extra effort at 360.5 ms for a brief positive Z transient each cycle |
+| Inhibition takes priority on its triggering tick and after throttle rises | Lateral authority set on the triggering tick at 0.10 throttle |
+| Withdraw the extra effort after impact and quiet contact with throttle held | 0.01534 effort still applied 100 ms after contact, float |
+| Withdraw on radio loss even with continuing motion | At 35 ms, float retained 0.01039 and fixed retained 0.01031 |
+| Contain repeated Z samples through the real routes | Fixed timestamp replay and the float/contest held sample replay exceeded ordinary effort |
+
+The positive motion fixtures proved stored effort above 0.009 before
+loss or touchdown. The original contest parity test passed. The closed
+loop pinned/tethered probes at direct seeds 2204000–2204004 matched
+between main and I on both stop clocks (240 trials total, four arms plus
+flat, three throttle ramps, opposite initial rates). The synthetic pivot
+trace exposes a false authority path that those plant trials did not.
+
+#### Round 4 tuning and final rule
+
+**J** preserves the original three-axis latch and allows a separate,
+temporary lateral boost when recent vertical acceleration is accompanied
+by roll or pitch motion in the direction of accumulated effort. Evidence
+adds at most 5 ms per fresh tick, loses twice the tick interval without
+evidence, qualifies at 60 ms and is capped at 65 ms. Inhibition, a large
+rotation, impact, yaw demand, loss of eligibility and failsafe remove
+the extra authority. The gain (0.50), effort ceiling (0.034) and normal
+withdrawal slew (0.001 per tick) are unchanged from I. J passed the first
+focused tests, but a sustained Z bias combined with a slow pivot produced
+extra effort at 59.5 ms in all three copies.
+
+**K** adds a response check to the same temporary path. A change of at
+least 0.012 in effective, battery-limited throttle must accompany a same
+direction Z change of at least 0.12 m/s² over a 32 ms observation window.
+The confirmation expires in 160 ms, and the previous 60 ms qualification
+still applies. Matching gyro motion starts at 0.025 rad/s. An ordinary
+held sample adds no evidence until a new timestamp arrives, when the
+elapsed interval is counted once, capped at 5 ms. A hold beyond 2.5 ms
+clears the extra state. This lets the 1 kHz accelerometer supply the
+2 kHz fast controller. Both versions use I's fixed observer shortcuts.
+Both maintain the ordinary #313 inhibition, mixer and safety monitors.
+
+Tuning used bases 2200000/2201000/2202000/2203000, 24 indices, the same
+46 cases and eight cells as round 3. Negative controls `slow` and
+`huge` were refused. Slow failed corrected halfway in all eight cells.
+Huge failed stop timing with 1,008 absolute cuts delayed or missing.
+On those same flights, I reduced the mean 24.33% grand and 15.49% petit.
+J and K both returned the baseline mean (1.74548° and 1.72175°). The
+original focused screen included the biased pivot, positive release,
+battery and radio routes, and contest parity. Review showed that several
+negative traces never qualified for K's aligned gate and that the original
+suite missed removal of freshness handling. The 240 paired restraint
+cases match on both clocks for all four versions. The same two grand
+float weak-knock cells contain stops on main, I, J and K. The unchanged
+judge refuses all eight weak-motor improvements for J and K.
+
+**Locked diagnostic holdout.** The tuning screen gives no basis to ship K.
+The requested one final paired run measures K against main on unseen
+seeds. The baseline is `b1dcbe4` and the K patch SHA256 is
+`7d68ee28150e344e675ec06b92cf08181c2219e3779266782ca9f97369efbc8b`.
+Use `nice python3 -B research/steady323/round4/run.py final K`.
+The four bases are 2250000, 2251000, 2252000 and 2253000 for fleet,
+attacks, weak knock and dedicated stops, respectively. Use indices
+0–199, 1 and 2 kHz, both drones and kernels, 46 cases per cell.
+This gives 147,200 paired-version flight records and 16 deterministic
+margins. Retire completed jobs and reconstruct the archive from checkpoints
+if interrupted. Neither patch nor thresholds may change after the freeze.
+
+Use the unchanged `integral_judge.py` and `steady323/judge.py` with
+`round2=True`. Require at least 10% lower mean gust and descent error on
+each drone and at most 2% worse per group/cell. Halfway may increase at
+most 1% and 15 ms in any individual flight. Overshoot may increase at
+most one point and 5% relative. Preserve the 30% weak-motor improvement
+rule, both stop clocks, the healthy/knock/hard landing zero-stop rule,
+the activity, wobble, jump and margins, the existing tests and the
+25,200-cycle budget. Keep the two kernels and contest at main on any
+failure. The hardware remains unverified.
+
+#### Round 4 result for issue 323
+
+**Refused.** All three archived output files are byte-identical between
+main and K. The final run completed once with exit 0. The independent
+archive check passed and the unchanged [pairwise judge](steady323/round4/verdict.txt)
+returned 1. K missed the 10% goal on both drones and the 30% weak-motor
+requirement in all eight cells. From `software`, reproduce the verdict
+from the archive with `nice python3 -B research/steady323/round4/run.py audit K`.
+
+| Measure | Grand main | Grand K | Petit main | Petit K |
+|---|---:|---:|---:|---:|
+| Gust (°) | 1.710 | 1.710 | 1.679 | 1.679 |
+| Real descent (°) | 2.056 | 2.056 | 1.940 | 1.940 |
+| **Two-group mean (°)** | **1.883** | **1.883** | **1.809** | **1.809** |
+| Low battery (°) | 1.679 | 1.679 | 1.731 | 1.731 |
+| Weak motor (°) | 3.430 | 3.430 | 2.825 | 2.825 |
+| Stick halfway (ms) | 143.949 | 143.949 | 129.522 | 129.522 |
+| Stick overshoot (%) | 1.327 | 1.327 | 1.269 | 1.269 |
+
+Every group met the 2% regression bound. Stick mean and worst
+individual halfway, absolute and relative overshoot, activity, wobble
+and all margins matched. Maximum integral jump was 0.003688 on each
+build. All 51,200 dedicated fault records matched including the
+21,981 cuts, which also matched on the absolute clock. Per 6,400
+trials there were 2,206 wrong propeller, 3,398 missing propeller,
+4,445 reversed motor, 2,392 snag and 6,359 rotated-board cuts. Pinned
+flat cut zero times on both. Propeller loss cut 866/1,600 at random
+times, 1,600/1,600 at 1 s and 715/1,600 at 2 s. Zero new or existing
+stops on the 6,400 healthy, 1,600 knock, 1,600 weak-knock and 1,600
+hard-landing cases in the holdout.
+
+The positive scripted probes permit some extra authority, yet this
+controller produces identical scored behavior on the paired plants.
+The 0.034 cap already limits the steady weak-motor case, and the
+inhibition that protects grounded starts dominates descent. Both
+controllers and the contest copy stay byte-identical to main.
+
+**Crossfire.** The six [linked replays](steady323/round4/cycles.tsv)
+counted 89,996 ticks and 89,997 motor send attempts per version. The
+archive records matching motor words in all six cases. The Delayed replay
+peaked at 24,938 cycles on main and 25,312 on K at 4,111,000 µs, so K is 112
+cycles over the 25,200 limit. This is a PC upper estimate for the replay
+schedule. The K shortcuts passed `shortcuts_match_original_q24_math`
+against the original arithmetic, including every input of the short
+trigonometric path and its immediate neighbours.
+
+To reproduce the count, run
+`bash software/research/steady323/round4/replay.sh old` and repeat for
+`K`. Use the printed work directory's `flight.log` and linked
+`target/thumbv7m-none-eabi/release/board-f103` with the
+[existing counter](../boards/ares-crossfire/SPEED.md#repeat-the-count).
+In the disposable counter copy, change the bus state to byte 5 of
+`board_f103::hw::bus::STATE`. The current Rust 1.98.1 disassembly
+uses these arguments and report cursor addresses.
+
+| Image | BL | Main frame | Offset | Register | Report cursor |
+|---|---:|---:|---:|---:|---:|
+| Main | 8003f62 | 10f0 | 288 | 8 | 20004d30 |
+| K | 8003ffa | 1130 | 288 | 8 | 20004d20 |
+
+**Focused tests after review.** From `software`, run
+`nice python3 -B research/steady323/round4/adversarial.py K --mutations`
+with the offline project Rust environment. Unmodified K passed 47 focused
+tests, including fixed synchronous and split radio-loss routes, contest
+parity and controller probes at 1 and 2 kHz. The runner applies each
+mutation separately in a disposable copy of the archived K patch and
+requires the named test to fail in float, fixed and contest. It uses
+`steady323-round4` under the Cargo target directory for its test binaries.
+
+| Mutation | Scripted case | Failure in all three copies |
+|---|---|---|
+| Bypass thrust-response confirmation | Aligned roll and constant Z bias as throttle rises | Extra effort at 59.5 ms |
+| Skip evidence decay | Separated excursions after a confirmed response | Extra effort at 83.5 ms |
+| Bypass the high-throttle Z threshold | Alternating vibration over rising baseline Z and throttle | Extra effort at 59.5 ms |
+| Bypass gyro alignment | Rotation reversals despite rising Z and throttle | Extra effort at 59.5 ms |
+| Treat held readings as fresh | Repeat the last aligned reading after 45 ms of fresh samples | Extra effort at 59.5 ms |
+| Drop held elapsed time | Run 1 kHz samples at 2 kHz | No extra effort on the fresh 60 ms update |
+| Count held elapsed time twice | Run 1 kHz samples at 2 kHz | Extra effort at 40 ms |
+| Disable hold expiry | Hold after qualifying with fresh samples | Evidence still active at 3 ms |
+
+The tests cover these scripted inputs and losses of controller checks.
+The route tests exercise the normal call paths. Sensor restraint,
+contact, actuator response and cycle estimates remain simulation or
+replay evidence. The body and IMU can give ambiguous signals while
+restrained, so the tested waveforms give no general free-flight proof.
+
+In a separate tuning-seed replay, [read-only controller taps](steady323/round4/evidence.tsv)
+counted 5,184,000 control updates across the four load groups. Vertical
+force and matching rotation coincided on 103,554/120,579 gust updates
+(grand/petit), but the duration reached 60 ms on zero gust, descent or
+low-battery updates and on only 221 grand weak-motor updates. No window
+met the thrust-response criterion and the lateral path opened zero
+times. These counts include active updates before the scored window.
+The reproduction command is `nice python3 -B research/steady323/round4/evidence.py`.
+
+**Original round-four checks.** Workspace fmt, clippy with `-D warnings`,
+`./software/drone test`, `./software/drone firmware`,
+`./software/drone crossfire` and `python3 -B outils/spec.py check`
+all exited 0 on the live tree. Crossfire printed GOOD and ran 30
+virtual-board tests with zero skips, including the 200-board campaign.
+The isolated K regressions passed 460 tests, with the pre-existing
+`present_margins_hold` and issue 282 weak-motor knock tests ignored by
+default. All eight final margins passed in both versions. The holdout
+and archive check exited 0. The holdout judge exited 1 as expected.
+
 ### Steady load, approach study: start of the flight (issue 323)
 
 Simulation only, no kernel change. The flights of rounds 1–3 and of the

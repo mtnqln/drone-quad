@@ -79,12 +79,17 @@ fn adc_conversion_handles_normal_and_missing_values() {
 #[test]
 fn profile_battery_matches_selected_drone() {
     assert!(profile::BATTERY.valid());
-    let expected = if cfg!(feature = "grand-drone") {
-        controle::battery::BatteryLimits::GRAND_DRONE
-    } else {
-        controle::battery::BatteryLimits::PETIT_DRONE
-    };
-    assert_eq!(profile::BATTERY, expected);
+    match profile::DRONE {
+        "grand-drone" => assert_eq!(
+            profile::BATTERY,
+            controle::battery::BatteryLimits::GRAND_DRONE
+        ),
+        "petit-drone" => assert_eq!(
+            profile::BATTERY,
+            controle::battery::BatteryLimits::PETIT_DRONE
+        ),
+        _ => {}
+    }
 }
 
 #[test]

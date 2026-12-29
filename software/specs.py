@@ -33,6 +33,18 @@ def _statut_conservateur(*statuts: str) -> str:
 
 
 @dataclass(frozen=True)
+class LimitesBatterie:
+    """Per-drone low-battery voltage and throttle ceiling assumptions (not verified on hardware)."""
+
+    valid_min_v: float
+    valid_max_v: float
+    arm_min_v: float
+    warn_v: float
+    limit_v: float
+    throttle_floor: float
+
+
+@dataclass(frozen=True)
 class ModeleSpecs:
     """Paramètres consolidés du drone en unités SI, avec traçabilité."""
 
@@ -40,6 +52,8 @@ class ModeleSpecs:
     rotation_stationnaire_hz: tuple[float, float]
     frequences_rejeu_hz: tuple[float, ...]
     essai_rpm_hz: float
+    fraction_descente: float
+    batterie: LimitesBatterie
 
     # Géométrie (chassis.yaml)
     empattement_m: float
@@ -88,9 +102,46 @@ class ModeleSpecs:
     provenance: dict[str, tuple[str, str]]
 
 
+class _StrictYamlLoader(yaml.SafeLoader):
+    """YAML SafeLoader that rejects duplicate mapping keys instead of silently overwriting."""
+
+
+def _construct_mapping_no_dups(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False):
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in mapping:
+            raise ValueError(f"Duplicate YAML key: {key!r}")
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_StrictYamlLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping_no_dups,
+)
+
+
+def _charger_yaml_strict(texte: str, *, verifier_cles: bool = False) -> dict:
+    if verifier_cles:
+        for lineno, raw in enumerate(texte.splitlines(), 1):
+            line = raw.split("#", 1)[0]
+            if not line.strip():
+                continue
+            if ":" not in line:
+                raise ValueError(f"Malformed profil.yaml line {lineno}: {raw!r}")
+            raw_key = line.split(":", 1)[0]
+            if raw_key.lstrip() != raw_key.strip():
+                raise ValueError(f"Malformed YAML key (space before ':') at line {lineno}: {raw!r}")
+    data = yaml.load(texte, Loader=_StrictYamlLoader)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a YAML mapping")
+    return data
+
+
 def _charger_yaml(racine: Path, partie: str) -> dict:
     chemin = racine / "partage" / "interfaces" / f"{partie}.yaml"
-    return yaml.safe_load(chemin.read_text(encoding="utf-8"))["specs"]
+    return _charger_yaml_strict(chemin.read_text(encoding="utf-8"))["specs"]
 
 
 def _calculer_inertie_quad_x(
@@ -133,22 +184,52 @@ def drone_cli() -> str:
     return parser.parse_args().drone
 
 
-def _profil(drone: str) -> dict:
-    return yaml.safe_load((Path(__file__).parent / drone / "profil.yaml").read_text())
+def _profil(drone: str, racine: Path | None = None) -> dict:
+    chemin = (
+        racine / "software" / drone / "profil.yaml"
+        if racine is not None
+        else Path(__file__).parent / drone / "profil.yaml"
+    )
+    return _charger_yaml_strict(chemin.read_text(encoding="utf-8"), verifier_cles=True)
+
+
+def _valider_flash_tag(drone: str, profil: dict) -> str:
+    tag = profil.get("flash_tag")
+    if not isinstance(tag, str) or len(tag) != 4 or not all(0x21 <= ord(c) <= 0x7E for c in tag):
+        raise ValueError(
+            f"Invalid or missing flash_tag for {drone}: expected 4 printable ASCII bytes, got {tag!r}"
+        )
+    return tag
+
+
+def verifier_flash_tags(racine: Path) -> dict[str, str]:
+    """Validate every drone's flash_tag and ensure no two drones share the same tag."""
+    drones = find_drones(racine)
+    seen: dict[str, str] = {}
+    tags: dict[str, str] = {}
+    for d in drones:
+        tag = _valider_flash_tag(d, _profil(d, racine))
+        if tag in seen:
+            raise ValueError(f"Duplicate flash_tag {tag!r} shared by {seen[tag]!r} and {d!r}")
+        seen[tag] = d
+        tags[d] = tag
+    return tags
 
 
 def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None) -> ModeleSpecs:
     """Accepte aussi l'ancien appel charger_specs(Path(...))."""
     if isinstance(drone, Path):
         racine, drone = drone, DRONES[0]
-    if drone not in DRONES:
-        raise ValueError(f"Drone inconnu : {drone}")
     base = Path(racine) if racine is not None else RACINE_PROJET
-    prefixe = "" if drone == DRONES[0] else f"{drone}/"
+    drones = find_drones(base) if racine is not None else DRONES
+    if drone not in drones:
+        raise ValueError(f"Drone inconnu : {drone}")
+    verifier_flash_tags(base)
+    prefixe = "" if drone == drones[0] else f"{drone}/"
     ch = _charger_yaml(base, prefixe + "chassis")
     el = _charger_yaml(base, prefixe + "electronique")
     sw = _charger_yaml(base, prefixe + "software")
-    profil = _profil(drone)
+    profil = _profil(drone, base)
     # Délais communs du contrôleur V1 tant que le profil ne les spécialise pas.
     commun = _charger_yaml(base, "software") if prefixe else sw
     radio = sw["vol"].get("timeout_failsafe_radio", commun["vol"]["timeout_failsafe_radio"])
@@ -161,7 +242,7 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
     corps = profil
     echelle = 1.0
     if profil.get("corps_a_echelle"):
-        corps = _profil(DRONES[0])
+        corps = _profil(drones[0], racine)
         reference = _charger_yaml(base, "chassis")["geometrie"]["empattement"]["valeur"]
         echelle = ch["geometrie"]["empattement"]["valeur"] / reference
     garde_au_sol_m = float(ch["geometrie"]["garde_au_sol"]["valeur"]) * 1e-3
@@ -214,6 +295,23 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
         frequences = (plage[0], premier_mode_hz, essai, plage[1], haut)
     timeout_failsafe_radio_s = float(radio["valeur"])
     timeout_superviseur_ia_s = float(ia["valeur"])
+    fraction_descente = float(profil["fraction_descente"])
+    if not 0.0 < fraction_descente < 1.0:
+        raise ValueError(f"Invalid fraction_descente: {fraction_descente}")
+    bat = profil["batterie"]
+    batterie = LimitesBatterie(
+        valid_min_v=float(bat["valid_min_v"]),
+        valid_max_v=float(bat["valid_max_v"]),
+        arm_min_v=float(bat["arm_min_v"]),
+        warn_v=float(bat["warn_v"]),
+        limit_v=float(bat["limit_v"]),
+        throttle_floor=float(bat["throttle_floor"]),
+    )
+    if not (
+        0.0 < batterie.valid_min_v < batterie.limit_v < batterie.warn_v < batterie.arm_min_v < batterie.valid_max_v
+        and 0.2 < batterie.throttle_floor < 1.0
+    ):
+        raise ValueError(f"Invalid battery limits for {drone}: {batterie}")
     capteurs_vol = tuple(str(c) for c in sw["vol"]["capteurs"]["valeur"])
     ia_fonctions = sw["ia"]["fonctions"]["valeur"] or []
     ia_active_v1 = len(ia_fonctions) > 0
@@ -273,6 +371,8 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
     return ModeleSpecs(
         drone=drone, rotation_stationnaire_hz=(bas, haut),
         frequences_rejeu_hz=frequences, essai_rpm_hz=essai,
+        fraction_descente=fraction_descente,
+        batterie=batterie,
         empattement_m=empattement_m,
         rayon_moteur_m=rayon_moteur_m,
         distance_moteurs_voisins_m=distance_voisins_m,

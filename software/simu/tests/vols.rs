@@ -44,7 +44,9 @@ fn calme(p: &'static ParamsDrone, duree_us: u64, angles: [f64; 3]) -> Essai {
 /// What the loop tolerates before oscillating: command delay and stronger motor response.
 #[test]
 fn marges_de_stabilite() {
-    for (p, retard_us, gain) in [(TOUS[0], 12_500, 4.0), (TOUS[1], 2_500, 1.8)] {
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
+    let petit = ParamsDrone::par_nom("petit-drone").unwrap();
+    for (p, retard_us, gain) in [(grand, 12_500, 4.0), (petit, 2_500, 1.8)] {
         for &hz in CADENCES {
             let essayer = |retard_us: u32, gain: f64| {
                 let mut e = calme(p, 8_000_000, [0.15, -0.12, 0.0]);
@@ -130,22 +132,24 @@ fn sans_vibration_aucune_saturation() {
 
 #[test]
 fn resultat_independant_du_nombre_de_fils() {
-    let r = campagne(TOUS[1], 400, 9, 64, 1);
+    let petit = ParamsDrone::par_nom("petit-drone").unwrap();
+    let r = campagne(petit, 400, 9, 64, 1);
     // A result containing NaN would differ from itself: equality reveals it too.
     for fils in [3, 16] {
-        assert_eq!(r, campagne(TOUS[1], 400, 9, 64, fils));
+        assert_eq!(r, campagne(petit, 400, 9, 64, fils));
     }
-    assert_eq!(r[10], jouer(TOUS[1], 400, r[10].graine));
-    assert_ne!(r, campagne(TOUS[1], 400, 10, 64, 16));
+    assert_eq!(r[10], jouer(petit, 400, r[10].graine));
+    assert_ne!(r, campagne(petit, 400, 10, 64, 16));
 }
 
 /// The judge must reject a missing reaction: same failure, but flight replayed without it.
 #[test]
 fn le_juge_refuse_une_panne_ignoree() {
     use simu::campagne::Incident::*;
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
     let mut vus = 0;
     for i in 0..200 {
-        let mut plan = tirer(TOUS[0], graine_du_vol(2, i));
+        let mut plan = tirer(grand, graine_du_vol(2, i));
         let genres = [RadioLongue, RadioMuette, RadioCourte, RadioInvalide];
         let genres = [
             &genres[..],
@@ -197,22 +201,24 @@ fn angles_en_virage_incline() {
 
 #[test]
 fn descente_sans_radio_du_grand() {
-    let mut e = calme(TOUS[0], 5_000_000, [0.0; 3]);
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
+    let mut e = calme(grand, 5_000_000, [0.0; 3]);
     e.radio_muette = Some((500_000, u64::MAX));
-    let b = voler(&e, 400, &Pilote::new(TOUS[0], Some(2.0)), None).unwrap();
+    let b = voler(&e, 400, &Pilote::new(grand, Some(2.0)), None).unwrap();
     assert!(b.impact.unwrap() > -3.0, "{b:?}");
 }
 
 #[test]
 fn le_petit_ne_monte_pas_sans_radio() {
+    let petit = ParamsDrone::par_nom("petit-drone").unwrap();
     for hz in [400, 8000] {
-        let r = jouer(TOUS[1], hz, 3_935_308_148);
+        let r = jouer(petit, hz, 3_935_308_148);
         assert_ne!(r.echec, Some(Echec::MonteeSansRadio), "{r:?}");
         // Only the mass changes: 10 % less is enough.
-        let mut e = calme(TOUS[1], 7_000_000, [0.0; 3]);
+        let mut e = calme(petit, 7_000_000, [0.0; 3]);
         e.physique.masse *= 0.9;
         e.radio_muette = Some((500_000, u64::MAX));
-        let b = voler(&e, hz, &Pilote::new(TOUS[1], Some(2.0)), None).unwrap();
+        let b = voler(&e, hz, &Pilote::new(petit, Some(2.0)), None).unwrap();
         assert!(b.altitude_max < 2.1 && b.impact.unwrap() > -4.0, "{b:?}");
     }
 }
@@ -256,7 +262,9 @@ fn regime_suivi_en_stationnaire() {
         .unwrap();
         suivis
     }
-    for (p, a_400) in [(TOUS[0], 1.0), (TOUS[1], 0.0)] {
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
+    let petit = ParamsDrone::par_nom("petit-drone").unwrap();
+    for (p, a_400) in [(grand, 1.0), (petit, 0.0)] {
         for (vu, attendu) in [
             (part_suivie::<400>(p), a_400),
             (part_suivie::<8000>(p), 1.0),
@@ -274,9 +282,10 @@ fn regime_suivi_en_stationnaire() {
 #[test]
 fn le_juge_voit_une_oscillation() {
     use simu::campagne::Incident::Aucun;
-    let mut plans = (0..200).map(|i| tirer(TOUS[0], graine_du_vol(3, i)));
+    let grand = ParamsDrone::par_nom("grand-drone").unwrap();
+    let mut plans = (0..200).map(|i| tirer(grand, graine_du_vol(3, i)));
     let mut plan = plans.find(|plan| plan.incident == Aucun).unwrap();
-    plan.essai = calme(TOUS[0], 7_000_000, [0.1, 0.0, 0.0]);
+    plan.essai = calme(grand, 7_000_000, [0.1, 0.0, 0.0]);
     for (retard, attendu) in [(0, None), (10, Some(Echec::Oscillation))] {
         plan.essai.retard = retard;
         let b = voler(&plan.essai, 400, &plan.pilote, None);

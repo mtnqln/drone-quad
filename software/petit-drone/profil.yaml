@@ -4,3 +4,15 @@ corps_a_echelle: true
 position_esc_sur_bras: 0
 # Variations synthétiques relatives au premier mode pour le rejeu à 400 Hz
 facteurs_essai: [0.85, 0.95, 1, 1.05, 1.15]
+# Descent throttle fraction of hover in the simulator (simulation assumption)
+fraction_descente: 0.744
+# 4-byte flash tag for boards that store per-drone settings
+flash_tag: PETT
+# 3S 1300 mAh low-battery thresholds (assumptions, not verified on hardware)
+batterie:
+  valid_min_v: 5.0
+  valid_max_v: 14.0
+  arm_min_v: 10.8
+  warn_v: 10.50
+  limit_v: 9.90
+  throttle_floor: 0.85
