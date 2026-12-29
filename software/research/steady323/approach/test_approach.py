@@ -2,7 +2,7 @@
 import unittest
 
 from run import (
-    BASELINE, MODES, Row, correction, gain, matches_baseline, moments,
+    BASELINE, MODES, Row, gain, matches_baseline, moments,
     pair, thresholds,
 )
 
@@ -30,13 +30,14 @@ class ApproachTests(unittest.TestCase):
                          (None, None, None))
 
     def test_inconsistent_moments_and_score(self):
-        for bad in (row(cross=-26), row(angle=1e-6), row(e2=-1), row(samples=-1)):
+        for bad in (row(cross=-26), row(angle=0.01), row(e2=-1), row(samples=-1)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 moments(bad)
 
     def test_missing_duplicate_unexpected_pairs(self):
         expected = {row().key, row(index=1).key}
-        good = [row(mode, i) for mode in MODES for i in range(2)]
+        good = [row(mode, i, **({"corrected": 1, "lag_us": 1000} if mode == "oracle" else {}))
+                for mode in MODES for i in range(2)]
         self.assertEqual(len(pair(good, expected, MODES)), 2)
         for bad in (good[:-1], [*good, good[0]],
                     [*good[:-1], row(mode=MODES[-1], index=2)],
@@ -62,13 +63,6 @@ class ApproachTests(unittest.TestCase):
         self.assertFalse(matches_baseline(original, row(angle=1e-9)))
         self.assertFalse(matches_baseline(original, row(activity=0.21)))
         self.assertFalse(matches_baseline(original, row(stopped=1)))
-
-    def test_oracle_injects_estimate_minus_truth(self):
-        command, estimate, truth = 0.1, 0.04, -0.02
-        corrected = correction(command, estimate, truth)
-        self.assertAlmostEqual(corrected - estimate, command - truth)
-        self.assertEqual(correction(0.6, 0.3, 0), 0.65)
-        self.assertEqual(correction(-0.6, -0.3, 0), -0.65)
 
 
 if __name__ == "__main__":

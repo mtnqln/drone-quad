@@ -1,0 +1,278 @@
+//! Host-only paired interventions through the existing evaluation path.
+use super::*;
+use simu::controleur::Noyau;
+
+#[derive(Default)]
+struct Moments {
+    samples: u64,
+    e2: f64,
+    c2: f64,
+    cross: f64,
+    total2: f64,
+}
+
+thread_local! {
+    static MOMENTS: std::cell::RefCell<Moments> = Default::default();
+}
+
+pub fn observe(truth: [f64; 3], estimate: [f64; 3], demand: [f64; 3]) {
+    MOMENTS.with_borrow_mut(|m| {
+        m.samples += 1;
+        for axis in 0..2 {
+            let e = (estimate[axis] - truth[axis]).to_degrees();
+            let c = (demand[axis] - estimate[axis]).to_degrees();
+            m.e2 += e * e;
+            m.c2 += c * c;
+            m.cross += e * c;
+            m.total2 += (demand[axis] - truth[axis]).to_degrees().powi(2);
+        }
+    });
+}
+
+const PILOT_TILT_RAD: f64 = 0.65; // vol::guard and fixed::Kernel pilot-request limits
+
+fn requested_tilt(demand: f64, estimate: f64, truth: f64) -> (f64, bool) {
+    let raw = demand + (estimate - truth);
+    let bounded = raw.clamp(-PILOT_TILT_RAD, PILOT_TILT_RAD);
+    (bounded, raw != bounded)
+}
+
+#[derive(Default)]
+struct Intervention {
+    corrected: u64,
+    clipped: u64,
+    lag_us: u64,
+    quant_rad: f64,
+    correction_rad: f64,
+}
+
+struct TruthProxy<'a, C> {
+    inner: C,
+    fixed: bool,
+    enabled: bool,
+    period_us: u64,
+    airborne: Option<(u64, [f64; 3])>,
+    previous: Option<(u64, [f64; 3], [f64; 3])>,
+    stats: &'a mut Intervention,
+}
+
+impl<C: Controleur> Controleur for TruthProxy<'_, C> {
+    fn etat(&mut self, time: u64, state: &Etat) {
+        self.airborne = (!state.au_sol).then(|| (time, state.angles()));
+        self.inner.etat(time, state);
+    }
+
+    fn tension(&mut self, volts: Option<f64>) {
+        self.inner.tension(volts);
+    }
+
+    fn cut_reason(&self) -> Option<controle::safety::CutReason> {
+        self.inner.cut_reason()
+    }
+
+    fn pas(
+        &mut self,
+        imu: &SimMesures,
+        mut radio: Option<Consigne>,
+        aide: Option<Consigne>,
+    ) -> Sortie {
+        if self.enabled {
+            if let (Some((time, _)), Some((previous, estimate, truth)), Some(cmd)) =
+                (self.airborne, self.previous, &mut radio)
+            {
+                if time == imu.temps_us
+                    && time.checked_sub(previous) == Some(self.period_us)
+                    && cmd.active
+                    && (0..=500_000).contains(&cmd.age_us)
+                {
+                    self.stats.corrected += 1;
+                    self.stats.lag_us = self.stats.lag_us.max(time - previous);
+                    for axis in 0..2 {
+                        let (bounded, clipped) =
+                            requested_tilt(cmd.axes[axis], estimate[axis], truth[axis]);
+                        self.stats.clipped += u64::from(clipped);
+                        let encoded = if self.fixed {
+                            (bounded * 1000.0).round() / 1000.0
+                        } else {
+                            f64::from(bounded as f32)
+                        };
+                        self.stats.quant_rad = self.stats.quant_rad.max((encoded - bounded).abs());
+                        self.stats.correction_rad = self
+                            .stats
+                            .correction_rad
+                            .max((bounded - cmd.axes[axis]).abs());
+                        cmd.axes[axis] = bounded;
+                    }
+                }
+            }
+        }
+        let output = self.inner.pas(imu, radio, aide);
+        self.previous = self
+            .airborne
+            .filter(|(time, _)| *time == imu.temps_us && output.mode == Mode::Pilote)
+            .map(|(time, truth)| (time, output.angles, truth));
+        output
+    }
+}
+
+fn fly<C: Controleur>(
+    spec: &FlightSpec,
+    hz: u32,
+    mode: &str,
+    fixed: bool,
+    inner: C,
+    stats: &mut Intervention,
+) -> FlightResult {
+    run_ctrl_flight(
+        spec,
+        hz,
+        TruthProxy {
+            inner,
+            fixed,
+            enabled: mode == "oracle",
+            period_us: u64::from(1_000_000 / hz),
+            airborne: None,
+            previous: None,
+            stats,
+        },
+    )
+}
+
+fn float_flight<const HZ: u32>(
+    spec: &FlightSpec,
+    mode: &str,
+    stats: &mut Intervention,
+) -> FlightResult {
+    let p = spec.essai.drone;
+    let a = spec.essai.depart.angles();
+    let kernel = match spec.battery_limits {
+        Some(limits) => Noyau::<HZ>::with_battery(p, a, limits),
+        None => Noyau::<HZ>::new(p, a),
+    }
+    .expect("valid kernel profile");
+    fly(spec, HZ, mode, false, kernel, stats)
+}
+
+pub fn run(args: &[String]) {
+    let cell: usize = args[0].parse().unwrap();
+    let drone = [&GRAND_DRONE, &PETIT_DRONE][cell / 2];
+    let hz = [1000, 2000][cell % 2];
+    let base = args[1].parse().unwrap();
+    let count = args[2].parse().unwrap();
+    for group in GROUPS_7 {
+        for index in 0..count {
+            let sampled = FlightSpec::sample(drone, base, group, index, hz);
+            for mode in &args[3..] {
+                let mut spec = sampled;
+                match mode.as_str() {
+                    "baseline" | "oracle" => {}
+                    "gyro" => spec.essai.capteurs.biais_gyro = [0.0; 3],
+                    "accel" => spec.essai.capteurs.biais_accel = [0.0; 3],
+                    "both" => {
+                        spec.essai.capteurs.biais_gyro = [0.0; 3];
+                        spec.essai.capteurs.biais_accel = [0.0; 3];
+                    }
+                    "torque" => spec.essai.physique.couple_parasite = [0.0; 3],
+                    _ => panic!("unknown intervention {mode}"),
+                }
+
+                for kernel in ["vol", "fixed"] {
+                    let mut stats = Intervention::default();
+                    let result = match (kernel, hz) {
+                        ("fixed", _) => fly(
+                            &spec,
+                            hz,
+                            mode,
+                            true,
+                            sim_eval::FixedCtrl::new(drone, hz, spec.battery_limits.is_some()),
+                            &mut stats,
+                        ),
+                        (_, 1000) => float_flight::<1000>(&spec, mode, &mut stats),
+                        _ => float_flight::<2000>(&spec, mode, &mut stats),
+                    };
+                    let moments = MOMENTS.take();
+                    if moments.samples > 0 {
+                        let n = moments.samples as f64;
+                        assert!(((moments.total2 / n).sqrt() - result.angle_err_deg).abs() <= 1e-7);
+                    }
+                    if mode == "baseline" {
+                        // This second evaluation uses an untouched copy of sim_eval.rs.
+                        let original = match (kernel, hz) {
+                            ("fixed", _) => original_eval::run_fixed_real(&spec, hz),
+                            (_, 1000) => original_eval::run_vol_real::<1000>(&spec),
+                            _ => original_eval::run_vol_real::<2000>(&spec),
+                        };
+                        assert_eq!(format!("{result:?}"), format!("{original:?}"));
+                        emit(
+                            drone, hz, kernel, group, index, &spec, "original", &result, &moments,
+                            &stats,
+                        );
+                    }
+                    emit(
+                        drone, hz, kernel, group, index, &spec, mode, &result, &moments, &stats,
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit(
+    drone: &ParamsDrone,
+    hz: u32,
+    kernel: &str,
+    group: Group,
+    index: u64,
+    spec: &FlightSpec,
+    mode: &str,
+    r: &FlightResult,
+    m: &Moments,
+    s: &Intervention,
+) {
+    let n = m.samples.max(1) as f64;
+    let columns = [
+        drone.nom.to_owned(),
+        hz.to_string(),
+        kernel.to_owned(),
+        group.name().to_owned(),
+        index.to_string(),
+        spec.essai.graine.to_string(),
+        mode.to_owned(),
+        m.samples.to_string(),
+        (m.e2 / n).to_string(),
+        (m.c2 / n).to_string(),
+        (m.cross / n).to_string(),
+        r.angle_err_deg.to_string(),
+        r.halfway_ms.to_string(),
+        r.overshoot_pct.to_string(),
+        r.wobble_rad_s.to_string(),
+        r.motor_act_du_ms.to_string(),
+        u8::from(r.crashed).to_string(),
+        u8::from(r.fell).to_string(),
+        u8::from(r.stopped_or_cut).to_string(),
+        u8::from(r.impacted).to_string(),
+        u8::from(r.shake).to_string(),
+        s.corrected.to_string(),
+        s.clipped.to_string(),
+        s.lag_us.to_string(),
+        s.quant_rad.to_string(),
+        s.correction_rad.to_string(),
+    ];
+    println!("{}", columns.join("\t"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oracle_cancels_the_signed_estimate_error_before_clipping() {
+        let (demand, estimate, truth) = (0.1, 0.04, -0.02);
+        let (corrected, clipped) = requested_tilt(demand, estimate, truth);
+        assert!(((corrected - estimate) - (demand - truth)).abs() < 1e-12);
+        assert!(!clipped);
+        assert_eq!(requested_tilt(0.6, 0.3, 0.0), (0.65, true));
+        assert_eq!(requested_tilt(-0.6, -0.3, 0.0), (-0.65, true));
+    }
+}
