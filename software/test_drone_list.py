@@ -161,6 +161,38 @@ class DroneListFromFolders(unittest.TestCase):
                 texte,
             )
 
+            cargo = shutil.which("cargo")
+            if cargo is not None:
+                import os
+
+                env = dict(os.environ)
+                env["DRONE"] = "gamma-drone"
+                env["DRONE_ROOT"] = str(root)
+                env.setdefault("CARGO_HOME", str(RACINE / "software" / "build" / "cargo"))
+                env["CARGO_TARGET_DIR"] = str(RACINE / "software" / "target" / "third-drone-check")
+                proc = subprocess.run(
+                    [
+                        cargo,
+                        "test",
+                        "--offline",
+                        "--locked",
+                        "--manifest-path",
+                        str(RACINE / "software" / "boards" / "geprc-f405" / "Cargo.toml"),
+                        "--test",
+                        "profile",
+                        "--test",
+                        "battery",
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(
+                    proc.returncode,
+                    0,
+                    f"geprc-f405 failed for fake third drone:\n{proc.stdout}\n{proc.stderr}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
