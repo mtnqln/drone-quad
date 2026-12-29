@@ -76,6 +76,5 @@ Later: #250 (Crossfire settings, after the first real test), #265 (AI on board, 
 - Several agents run the same tools: stop a process by PID or by worktree path, never by program name. An agent killed the bench of another one.
 - SSH has no key loaded: fetch and push through HTTPS with the `gh` login, as `build/orchestration/pr.sh` does (local script).
 - Read the code, not only the report, then fly random cases with the old and the new kernel side by side. On 25 December this found a serious defect in three changes that passed all tests: worse recovery after a knock (#180), motors cut after a knock the drone survives (#181), motors never stopped when landed tilted (#186).
-
 ## Keep this file useful
 Update it after each merge, before a break and when a quota runs low. Replace old lines instead of adding a history: Git keeps it. 80 lines at most, no secrets, no personal data.
