@@ -79,15 +79,13 @@ fn integrate(e: i32, dt: u32) -> i32 {
 fn derivative(diff: i32, dt: u32) -> i32 {
     // |diff| <= 254e6, so common ticks need no division.
     if dt == 500 {
-        return (diff * 6).max(-65000).min(65000);
+        return (diff * 6).clamp(-65000, 65000);
     }
     if dt == 1000 {
-        return (diff.max(-21667).min(21667) * 3).max(-65000).min(65000);
+        return (diff.clamp(-21667, 21667) * 3).clamp(-65000, 65000);
     }
     // At 5000 us even 108334 already saturates.
-    (diff.max(-108334).min(108334) * 3000 / dt.max(1) as i32)
-        .max(-65000)
-        .min(65000)
+    (diff.clamp(-108334, 108334) * 3000 / dt.max(1) as i32).clamp(-65000, 65000)
 }
 
 // Long division with two base-64 digits. |x| < 16.1e6, cap <= 500000.
@@ -148,8 +146,8 @@ impl Controller {
                         .min(old + 25000);
                 }
             } else {
-                next[0] = (x + next[0]).max(-200_000).min(200_000);
-                next[1] = (y + next[1]).max(-200_000).min(200_000);
+                next[0] = (x + next[0]).clamp(-200_000, 200_000);
+                next[1] = (y + next[1]).clamp(-200_000, 200_000);
             }
         } else {
             // Reserve room for yaw to reset. No growth at low throttle.

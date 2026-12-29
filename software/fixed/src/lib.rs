@@ -154,10 +154,10 @@ impl Guard {
         gyro: [i16; 3],
         acc: &[i32; 3],
         cfg: &Settings,
-        dt: u32,
-        period: u32,
+        timing: [u32; 2],
     ) -> Option<([i32; 3], i32)> {
         use Mode::*;
+        let [dt, period] = timing;
         self.repeated = if self.previous == Some(gyro) {
             self.repeated.saturating_add(dt)
         } else {
@@ -473,7 +473,7 @@ impl Kernel {
             && self.battery.can_arm(s.battery_mv);
         let request = if valid {
             self.guard
-                .request(radio.as_ref(), start, s.gyro, &a, &self.cfg, dt, p)
+                .request(radio.as_ref(), start, s.gyro, &a, &self.cfg, [dt, p])
         } else {
             None
         };

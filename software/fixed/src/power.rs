@@ -223,7 +223,7 @@ impl Descent {
             self.throttle = base;
         } else if age >= 250_000 {
             let diff = (8_350_000 - force.min(13_350_000)) as i32;
-            let change = (diff * 18 / 1000).max(-90_000).min(60_000);
+            let change = (diff * 18 / 1000).clamp(-90_000, 60_000);
             self.throttle = (before + change).clamp(base, base.max(650_000));
         }
 
@@ -409,7 +409,7 @@ mod tests {
         ] {
             let old = ((8_350_000 - force) * 18 / 1000).clamp(-90_000, 60_000) as i32;
             let diff = (8_350_000 - force.min(13_350_000)) as i32;
-            let new = (diff * 18 / 1000).max(-90_000).min(60_000);
+            let new = (diff * 18 / 1000).clamp(-90_000, 60_000);
             assert_eq!(new, old, "force={force}");
         }
     }

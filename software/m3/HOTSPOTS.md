@@ -80,20 +80,20 @@ Pure safe Rust optimizations in `software/fixed/` (`#![forbid(unsafe_code)]`, no
 
 ### Standalone kernel (`m3`, `Kernel::step`, worst seen)
 
-Opt-level 3 (`integer-3`):
+Opt-level 3 (`integer-3`, final after Clippy fixes):
 
 | Workload | 1 kHz before | 1 kHz after | High delta | 2 kHz before | 2 kHz after | High delta |
 |---|---:|---:|---:|---:|---:|---:|
-| Calm | 7,905 to 10,993 | 5,898 to 8,497 | -22.7 % | 7,711 to 10,665 | 5,869 to 8,512 | -20.2 % |
-| Gusts | 7,918 to 11,031 | 5,900 to 8,520 | -22.8 % | 7,718 to 10,690 | 5,878 to 8,529 | -20.2 % |
-| Loss | 8,874 to 12,588 | 6,023 to 8,692 | -30.9 % | 8,659 to 12,235 | 6,021 to 8,737 | -28.6 % |
-| Late | 8,599 to 11,902 | 6,742 to 9,769 | -17.9 % | 9,682 to 13,347 | 7,797 to 11,244 | -15.8 % |
-| Random | 8,770 to 12,303 | 7,111 to 10,422 | -15.3 % | 9,294 to 13,010 | 7,485 to 10,850 | -16.6 % |
-| **Readme** | **10,025 to 14,179** | **7,461 to 10,916** | **-23.0 %** | **11,119 to 15,615** | **8,297 to 12,048** | **-22.8 %** |
+| Calm | 7,905 to 10,993 | 5,905 to 8,479 | -22.9 % | 7,711 to 10,665 | 5,878 to 8,485 | -20.4 % |
+| Gusts | 7,918 to 11,031 | 5,904 to 8,499 | -23.0 % | 7,718 to 10,690 | 5,889 to 8,503 | -20.5 % |
+| Loss | 8,874 to 12,588 | 6,042 to 8,692 | -31.0 % | 8,659 to 12,235 | 6,047 to 8,735 | -28.6 % |
+| Late | 8,599 to 11,902 | 6,759 to 9,757 | -18.0 % | 9,682 to 13,347 | 7,809 to 11,226 | -15.9 % |
+| Random | 8,770 to 12,303 | 7,125 to 10,416 | -15.3 % | 9,294 to 13,010 | 7,497 to 10,841 | -16.7 % |
+| **Readme** | **10,025 to 14,179** | **7,480 to 10,921** | **-23.0 %** | **11,119 to 15,615** | **8,316 to 12,050** | **-22.8 %** |
 
 Standalone stack usage fell from 872 B to 648 B (-224 B).
 
-Opt-level 2 (`integer-2`):
+Opt-level 2 (`integer-2`, measured at `29a846b`; not re-run after Clippy fixes):
 
 | Workload | 1 kHz before | 1 kHz after | High delta | 2 kHz before | 2 kHz after | High delta |
 |---|---:|---:|---:|---:|---:|---:|
@@ -114,19 +114,20 @@ Opt-level 2 (`integer-2`):
 | Step 4 (`27500a1`) | Unrolled `div_u64_u32_fit`, `q_accel`, cached angles/bias, inline `trig`, cold `rest_update` | 7,670 to 11,089 | 15,919 to 23,541 | 57,744 B |
 | Step 5 (`1c6878e`) | Uniform-period `i32` gyro window, in-place `previous` borrow, `Guard::request` by ref, cold rare paths | 7,492 to 10,898 | 15,481 to 22,973 | 57,440 B |
 | Step 6 (`29a846b`) | Fast `integrate`/`derivative`, `.max().min()` dropping `panic_fmt`, unsigned `mix` | 7,461 to 10,916 | 15,420 to 22,883 | 57,564 B |
+| Step 7 (Clippy fixes) | Constant-bound `.clamp()`, `Guard::request` `timing: [u32; 2]` | 7,480 to 10,921 | 15,466 to 22,958 | 57,584 B |
 
 A sequential `Filter::step` refactor was also benchmarked and reverted because it regressed both `readme` 1 kHz (10,916 to 11,081) and board `Delayed` (22,883 to 23,200).
 
 ### Linked Crossfire motor image (`board-f103 --features motors`, 6 flights, 89,996 ticks)
 
-| Metric | Before (`fed86ab`) | After (`29a846b`) | High delta |
+| Metric | Before (`fed86ab`) | After (final) | High delta |
 |---|---:|---:|---:|
-| Mean (89,996 ticks) | 8,090.2 to 12,936.4 | 7,594.0 to 12,328.0 | -4.7 % |
-| Calm / Silence / LateTicks(1) peak | 14,269 to 22,303 | 12,491 to 20,170 | -9.6 % |
-| Gust peak | 14,279 to 22,319 | 12,502 to 20,169 | -9.6 % |
-| LateTicks(3) peak | 16,008 to 24,061 | 14,491 to 22,323 | -7.2 % |
-| **Delayed 4111000 peak (budget 25,200)** | **17,230 to 24,938** | **15,420 to 22,883** | **-8.2 %** |
-| Flash (`text` / `data` / `bss`) | 60,600 / 1,056 / 172 B | 57,564 / 1,048 / 172 B | -3,036 B text |
+| Mean (89,996 ticks) | 8,090.2 to 12,936.4 | 7,601.6 to 12,338.0 | -4.6 % |
+| Calm / Silence / LateTicks(1) peak | 14,269 to 22,303 | 12,528 to 20,210 | -9.4 % |
+| Gust peak | 14,279 to 22,319 | 12,529 to 20,208 | -9.5 % |
+| LateTicks(3) peak | 16,008 to 24,061 | 14,526 to 22,371 | -7.0 % |
+| **Delayed 4111000 peak (budget 25,200)** | **17,230 to 24,938** | **15,466 to 22,958** | **-7.9 %** |
+| Flash (`text` / `data` / `bss`) | 60,600 / 1,056 / 172 B | 57,584 / 1,048 / 172 B | -3,016 B text |
 | Simulated stack depth | 5,232 B | 5,240 B | +8 B |
 
-`__aeabi_ldivmod` and `core::panicking::panic_fmt` are completely eliminated from `fixed::*`; only cold `Kernel::gravity_recover` calls `__aeabi_uldivmod` (from `u64::isqrt`). Both baseline and final board replays matched `lines 30` (`75` on `Silence`) by updating `Line::next` in the host replay script.
+`__aeabi_ldivmod` and `core::panicking::panic_fmt` are completely eliminated from `fixed::*`; only cold `Kernel::gravity_recover` calls `__aeabi_uldivmod` (from `u64::isqrt`). The baseline and `29a846b` board replays matched `lines 30` (`75` on `Silence`) by updating `Line::next` in the host replay script; the final Clippy-fix replay was not re-run with the updated `Line::next` offset.

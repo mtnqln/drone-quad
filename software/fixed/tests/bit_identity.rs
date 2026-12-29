@@ -111,7 +111,7 @@ fn run_rate_flight(hz: u32, soft_descent: bool) -> (u64, Mode, Option<CutReason>
     let mut saw_descent = false;
     while t < total_us {
         // Introduce occasional jittered dt up to p + 2500 and a single idle gap restart.
-        let jitter = if i > 0 && i % (u64::from(hz) / 2 + 37) == 0 && t < 11_000_000 {
+        let jitter = if i > 0 && i.is_multiple_of(u64::from(hz) / 2 + 37) && t < 11_000_000 {
             u64::from(rng.range(0, 2500) as u32)
         } else {
             0
@@ -233,7 +233,7 @@ fn run_rate_flight(hz: u32, soft_descent: bool) -> (u64, Mode, Option<CutReason>
                 }),
             ),
         };
-        let lag = if i % 9 == 0 && p > 1 {
+        let lag = if i.is_multiple_of(9) && p > 1 {
             u64::from(rng.range(0, (p - 1) as i32) as u32)
         } else {
             0
@@ -810,7 +810,8 @@ fn run_split_scenario(batch: usize) -> u64 {
 
 #[test]
 fn rate_flights_are_bit_identical() {
-    let expected: [(u32, bool, u64, Mode, Option<CutReason>, [u16; 4]); 12] = [
+    type Expectation = (u32, bool, u64, Mode, Option<CutReason>, [u16; 4]);
+    let expected: [Expectation; 12] = [
         (400, true, 0xdaf71a2cddf687e3, Mode::Idle, None, [0; 4]),
         (400, false, 0x7f58fd1d993ace2a, Mode::Idle, None, [0; 4]),
         (500, true, 0xa7a7a50e4d445d60, Mode::Idle, None, [0; 4]),
