@@ -1925,3 +1925,57 @@ from 19.9% to 0.1% or less. The ideal accelerometer gain rises from
 0.3% or less to 17.6% on grand and 19.1% on petit. Offsets are the
 simulator's assumption. The climb is not simulated. Gains of the earlier
 candidates on a ground start are not verified.
+
+### Powered ground time after the integral change (issue 363)
+
+Simulation only. PR 317 (commit `76da959`) broke two `tests/measurement.rs` tests. Old (`76da959^`),
+new (`76da959`) and a later kernel (`c211a90`) flew the same new seeds, both drones, both kernels.
+The later kernel gives the same rows as the new one. [Results](ground-363.txt).
+
+**The two tests are a drift of one flight each.** Seed 945200 is now cut before 16 s, with
+132.5 ms powered over 60 degrees instead of 312. Seed 1106573 is cut at the same time but tips over
+20 ms earlier (56 ms instead of 36). The tests now use a flight that has the property in old and new
+(seed 2800471) and check the clocks against each other.
+
+**Tip-over and ground contact: not worse.** 30,000 hard healthy flights per cell: powered time over
+60 degrees falls from 45.6 to 43.6 s and from 42.7 to 39.2 s on grand (float, int), under 0.4 s in
+all on petit. Tipped flights without any cut: no significant change. 5,000 throws near the ground
+per cell: same cuts at the same times. The petit throws never stay on the back, so they test nothing
+for petit. In the hard flights, petit cuts are 0.1 s later more often than sooner (24 against 8
+of 3,351 flights cut by both); not explained.
+
+**Takeoffs with a wiring fault: worse.** 1,000 trials per fault and cell (random motor strength,
+air, throttle ramp, as `takeoff faults`), 36,000 in all. The new kernel misses 150 cuts that the old
+one made and gains 5. Never cut: 3,751 to 3,896. 233 cuts are more than 20 ms later. Missed: 60
+missing propeller, 35 reversed motor, 28 wrong propeller, 27 snagged arm. These drones stay on the
+ground (highest 0.11 m) with the motors powered, where the old kernel stopped them after a median
+of 0.8 to 1.7 s. With 20 s trials instead of 7 s it is 168 missed and 7 gained.
+
+**So two conclusions of issue 313 do not hold:** "lost, wrong or missing propeller: as many stops as
+before, at the same time" and, by extension, safety unchanged on the ground. Its fault flights did
+not draw these motor strengths, gusts and ramps. "No healthy flight stopped" is not contradicted.
+Its in-flight loss cases were not run again.
+
+**Cause: the extra integral (`trim`) alone.** With `trim` forced off in the new kernel, all 36,000
+trials cut as with the old one.
+
+**Candidates, none applied** (`patch` in [`ground363.py`](ground363.py)):
+
+| New kernel with | Cuts missed | Weak-motor angle error, grand / petit |
+|---|---:|---:|
+| nothing changed | 150 | 3.33 / 3.04° |
+| `trim` off | 0 | 6.31 / 5.29° |
+| `trim` only after the takeoff check | 0 | 6.27 / 5.20° |
+| `trim` only after 3 s of throttle | 21 | 5.63 / 4.74° |
+| `trim` only after 6 s of throttle | 2 | 6.31 / 5.29° |
+
+**Proposal, for a kernel task:** remove the extra integral of PR 317 from `vol`, `fixed` and the
+contest copy. No candidate keeps its benefit without missing cuts. A new version must first pass
+these takeoff trials. Until then, nothing here allows a propeller test on the strength of the
+issue 313 result.
+
+Not tested: hardware, takeoffs longer than 20 s, other plants than the two assumed ones, stops after
+a loss in flight. The candidates were tried once on the same seeds that showed the fault.
+
+Reproduce, from the repository root with the environment below (about 50 min, 6 threads):
+`python3 -B software/research/ground363.py > software/research/ground-363.txt`

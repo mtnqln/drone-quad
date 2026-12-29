@@ -1,0 +1,502 @@
+Issue 363. Kernels old = 76da959^, new = 76da959, later = c211a90. Simulation only.
+
+== hard: seeds 2800000 to 2829999 ==
+
+grand-drone | float | healthy (identical rows old/new 28615, new/later 30000 of 30000)
+  tipped over 60 degrees on the ground: old 500 new 501 (only new 55, only old 54, p 1.000)
+  tipped and no cut ever: old 172 new 177 (only new 24, only old 19, p 0.542)
+  powered while over, before any cut: old 405 new 398 (only new 39, only old 46, p 0.515)
+  powered over more than 50 ms: old 280 new 281 (only new 40, only old 39, p 1.000)
+  powered over more than 200 ms: old 63 new 53 (only new 14, only old 24, p 0.143)
+  powered over more than 1000 ms: old 0 new 0 (only new 0, only old 0, p 1.000)
+  still powered and over at 16 s: old 2 new 2 (only new 1, only old 1, p 1.000)
+  powered over new-old per flight: mean -0.065 ms (95 % -0.197 to +0.068), longer 141, shorter 154, p 0.485, total 45572 -> 43625 ms
+  powered ms when above 0, old: n 405 mean 112.5 p50 84.0 p90 246.0 p99 609.0 max 778.0
+  ms from tipping to a later cut, old: n 233 mean 406.0 p50 104.5 p90 757.5 p99 4077.5 max 8832.5
+  motor-seconds over before the cut, old: 21.12
+  powered ms when above 0, new: n 398 mean 109.6 p50 84.0 p90 233.0 p99 508.5 max 946.5
+  ms from tipping to a later cut, new: n 221 mean 445.8 p50 103.0 p90 776.0 p99 4431.5 max 8836.0
+  motor-seconds over before the cut, new: 20.02
+  any stop asked: old 4843 new 4804 (only new 254, only old 293, p 0.104)
+  stop not needed (recovers without it): old 3394 new 3378 (only new 213, only old 229, p 0.476)
+  stop not shown unneeded: old 1449 new 1426 (only new 126, only old 149, p 0.185)
+  cut in both: 4553, later by 0.1 s: 77, sooner by 0.1 s: 64, p 0.312
+
+grand-drone | int | healthy (identical rows old/new 28490, new/later 30000 of 30000)
+  tipped over 60 degrees on the ground: old 476 new 465 (only new 54, only old 65, p 0.359)
+  tipped and no cut ever: old 99 new 94 (only new 21, only old 26, p 0.560)
+  powered while over, before any cut: old 355 new 346 (only new 46, only old 55, p 0.426)
+  powered over more than 50 ms: old 261 new 245 (only new 31, only old 47, p 0.089)
+  powered over more than 200 ms: old 57 new 43 (only new 12, only old 26, p 0.034)
+  powered over more than 1000 ms: old 1 new 1 (only new 0, only old 0, p 1.000)
+  still powered and over at 16 s: old 5 new 3 (only new 0, only old 2, p 0.500)
+  powered over new-old per flight: mean -0.119 ms (95 % -0.258 to +0.020), longer 125, shorter 172, p 0.007, total 42739 -> 39174 ms
+  powered ms when above 0, old: n 355 mean 120.4 p50 88.5 p90 269.5 p99 618.0 max 1778.0
+  ms from tipping to a later cut, old: n 256 mean 335.2 p50 104.0 p90 447.5 p99 4064.0 max 9523.0
+  motor-seconds over before the cut, old: 22.19
+  powered ms when above 0, new: n 346 mean 113.2 p50 86.0 p90 237.5 p99 591.0 max 1794.5
+  ms from tipping to a later cut, new: n 252 mean 262.8 p50 96.5 p90 440.5 p99 3931.0 max 4786.5
+  motor-seconds over before the cut, new: 20.30
+  any stop asked: old 5674 new 5655 (only new 289, only old 308, p 0.461)
+  stop not needed (recovers without it): old 4121 new 4120 (only new 264, only old 265, p 1.000)
+  stop not shown unneeded: old 1553 new 1535 (only new 129, only old 147, p 0.306)
+  cut in both: 5367, later by 0.1 s: 102, sooner by 0.1 s: 95, p 0.669
+
+petit-drone | float | healthy (identical rows old/new 29717, new/later 30000 of 30000)
+  tipped over 60 degrees on the ground: old 6 new 8 (only new 2, only old 0, p 0.500)
+  tipped and no cut ever: old 5 new 6 (only new 1, only old 0, p 1.000)
+  powered while over, before any cut: old 5 new 6 (only new 1, only old 0, p 1.000)
+  powered over more than 50 ms: old 2 new 2 (only new 0, only old 0, p 1.000)
+  powered over more than 200 ms: old 0 new 0 (only new 0, only old 0, p 1.000)
+  powered over more than 1000 ms: old 0 new 0 (only new 0, only old 0, p 1.000)
+  still powered and over at 16 s: old 0 new 0 (only new 0, only old 0, p 1.000)
+  powered over new-old per flight: mean +0.000 ms (95 % -0.000 to +0.001), longer 3, shorter 1, p 0.625, total 234 -> 248 ms
+  powered ms when above 0, old: n 5 mean 46.8 p50 42.0 p90 56.0 p99 56.0 max 95.0
+  ms from tipping to a later cut, old: n 0
+  motor-seconds over before the cut, old: 0.11
+  powered ms when above 0, new: n 6 mean 41.3 p50 31.0 p90 60.5 p99 60.5 max 94.5
+  ms from tipping to a later cut, new: n 0
+  motor-seconds over before the cut, new: 0.11
+  any stop asked: old 1752 new 1744 (only new 74, only old 82, p 0.575)
+  stop not needed (recovers without it): old 1293 new 1287 (only new 59, only old 65, p 0.654)
+  stop not shown unneeded: old 459 new 457 (only new 28, only old 30, p 0.896)
+  cut in both: 1670, later by 0.1 s: 11, sooner by 0.1 s: 4, p 0.118
+
+petit-drone | int | healthy (identical rows old/new 29768, new/later 30000 of 30000)
+  tipped over 60 degrees on the ground: old 5 new 6 (only new 1, only old 0, p 1.000)
+  tipped and no cut ever: old 3 new 4 (only new 1, only old 0, p 1.000)
+  powered while over, before any cut: old 5 new 6 (only new 1, only old 0, p 1.000)
+  powered over more than 50 ms: old 3 new 3 (only new 0, only old 0, p 1.000)
+  powered over more than 200 ms: old 0 new 0 (only new 0, only old 0, p 1.000)
+  powered over more than 1000 ms: old 0 new 0 (only new 0, only old 0, p 1.000)
+  still powered and over at 16 s: old 0 new 0 (only new 0, only old 0, p 1.000)
+  powered over new-old per flight: mean -0.001 ms (95 % -0.005 to +0.002), longer 4, shorter 1, p 0.375, total 394 -> 354 ms
+  powered ms when above 0, old: n 5 mean 78.7 p50 114.0 p90 117.0 p99 117.0 max 127.5
+  ms from tipping to a later cut, old: n 2 mean 2694.3 p50 117.0 p90 117.0 p99 117.0 max 5271.5
+  motor-seconds over before the cut, old: 0.16
+  powered ms when above 0, new: n 6 mean 58.9 p50 27.5 p90 117.0 p99 117.0 max 121.0
+  ms from tipping to a later cut, new: n 2 mean 2691.0 p50 117.0 p90 117.0 p99 117.0 max 5265.0
+  motor-seconds over before the cut, new: 0.17
+  any stop asked: old 1758 new 1746 (only new 65, only old 77, p 0.356)
+  stop not needed (recovers without it): old 1338 new 1331 (only new 64, only old 71, p 0.606)
+  stop not shown unneeded: old 420 new 415 (only new 18, only old 23, p 0.533)
+  cut in both: 1681, later by 0.1 s: 13, sooner by 0.1 s: 4, p 0.049
+
+== backs: seeds 2830000 to 2834999 ==
+
+grand-drone | float | thrown (identical rows old/new 4999, new/later 5000 of 5000)
+  never cut: old 4476 new 4476 (only new 0, only old 0, p 1.000)
+  cut in both: 524, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 524 mean 481.2 p50 337.0 p90 1164.5 p99 1904.5 max 2579.5
+  powered ms over 60 degrees when above 0, old: n 769 mean 135.4 p50 113.0 p90 255.0 p99 684.0 max 968.0
+  ms to cut, new: n 524 mean 481.2 p50 337.0 p90 1164.5 p99 1904.5 max 2579.5
+  powered ms over 60 degrees when above 0, new: n 769 mean 135.4 p50 113.0 p90 255.0 p99 684.0 max 968.0
+  powered over new-old per flight: mean -0.002 ms (95 % -0.006 to +0.002), longer 0, shorter 1, p 1.000, total 104100 -> 104090 ms
+  powered on its back: old 473 new 473 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | thrown (identical rows old/new 5000, new/later 5000 of 5000)
+  never cut: old 4440 new 4440 (only new 0, only old 0, p 1.000)
+  cut in both: 560, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 560 mean 468.8 p50 334.5 p90 1152.0 p99 2187.0 max 3144.5
+  powered ms over 60 degrees when above 0, old: n 841 mean 129.2 p50 110.5 p90 233.5 p99 568.0 max 1101.5
+  ms to cut, new: n 560 mean 468.8 p50 334.5 p90 1152.0 p99 2187.0 max 3144.5
+  powered ms over 60 degrees when above 0, new: n 841 mean 129.2 p50 110.5 p90 233.5 p99 568.0 max 1101.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 108624 -> 108624 ms
+  powered on its back: old 491 new 491 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | thrown (identical rows old/new 5000, new/later 5000 of 5000)
+  never cut: old 5000 new 5000 (only new 0, only old 0, p 1.000)
+  cut in both: 0, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | thrown (identical rows old/new 5000, new/later 5000 of 5000)
+  never cut: old 5000 new 5000 (only new 0, only old 0, p 1.000)
+  cut in both: 0, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 0
+  powered ms over 60 degrees when above 0, old: n 1 mean 2.5 p50 2.5 p90 2.5 p99 2.5 max 2.5
+  ms to cut, new: n 0
+  powered ms over 60 degrees when above 0, new: n 1 mean 2.5 p50 2.5 p90 2.5 p99 2.5 max 2.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 2 -> 2 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+== faults: seeds 2840000 to 2840999 ==
+
+grand-drone | float | yaw reversed (identical rows old/new 986, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 1069.6 p50 872.0 p90 1912.0 p99 3007.0 max 3324.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 1069.6 p50 872.0 p90 1912.0 p99 3007.0 max 3324.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | yaw gyro inverted (identical rows old/new 989, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 1118.9 p50 899.5 p90 2007.0 p99 3047.0 max 3502.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 1118.8 p50 899.5 p90 2007.0 p99 3047.0 max 3502.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | roll or pitch gyro inverted (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 410.4 p50 219.5 p90 954.5 p99 1277.0 max 1614.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 410.4 p50 219.5 p90 954.5 p99 1277.0 max 1614.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | two motors swapped (identical rows old/new 999, new/later 1000 of 1000)
+  never cut: old 13 new 13 (only new 0, only old 0, p 1.000)
+  cut in both: 987, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 987 mean 556.4 p50 302.0 p90 1304.5 p99 2002.0 max 2487.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 987 mean 556.4 p50 302.0 p90 1304.5 p99 2002.0 max 2487.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | wrong propeller (identical rows old/new 988, new/later 1000 of 1000)
+  never cut: old 240 new 248 (only new 8, only old 0, p 0.008)
+  cut in both: 752, later by 20 ms: 1 (max 808), sooner: 0 (max 0)
+  ms to cut, old: n 760 mean 353.8 p50 87.0 p90 1267.0 p99 2342.0 max 5797.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 752 mean 343.2 p50 87.0 p90 1252.0 p99 2342.0 max 5797.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | reversed motor (identical rows old/new 954, new/later 1000 of 1000)
+  never cut: old 127 new 130 (only new 3, only old 0, p 0.250)
+  cut in both: 870, later by 20 ms: 41 (max 3032), sooner: 0 (max 0)
+  ms to cut, old: n 873 mean 623.8 p50 89.5 p90 2034.5 p99 4297.0 max 6014.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 870 mean 628.8 p50 89.5 p90 2044.5 p99 3812.0 max 6014.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | missing propeller (identical rows old/new 942, new/later 1000 of 1000)
+  never cut: old 131 new 140 (only new 9, only old 0, p 0.004)
+  cut in both: 860, later by 20 ms: 32 (max 1108), sooner: 0 (max 0)
+  ms to cut, old: n 869 mean 637.7 p50 109.5 p90 2079.5 p99 3144.5 max 6177.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 860 mean 632.1 p50 109.5 p90 2064.5 p99 3144.5 max 6177.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | snagged arm (identical rows old/new 967, new/later 1000 of 1000)
+  never cut: old 185 new 189 (only new 4, only old 0, p 0.125)
+  cut in both: 811, later by 20 ms: 3 (max 5040), sooner: 9 (max 45)
+  ms to cut, old: n 815 mean 446.0 p50 129.5 p90 1379.5 p99 2262.0 max 6499.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 811 mean 447.6 p50 129.5 p90 1397.0 p99 2329.5 max 6499.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | float | board turned (identical rows old/new 994, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 659.9 p50 467.0 p90 1574.5 p99 2519.5 max 2917.0
+  powered ms over 60 degrees when above 0, old: n 6 mean 19.9 p50 15.5 p90 18.0 p99 18.0 max 49.0
+  ms to cut, new: n 1000 mean 659.9 p50 467.0 p90 1574.5 p99 2519.5 max 2917.0
+  powered ms over 60 degrees when above 0, new: n 6 mean 19.9 p50 15.5 p90 18.0 p99 18.0 max 49.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 120 -> 120 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | yaw reversed (identical rows old/new 995, new/later 1000 of 1000)
+  never cut: old 1 new 1 (only new 0, only old 0, p 1.000)
+  cut in both: 999, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 999 mean 1094.2 p50 912.0 p90 1967.0 p99 3004.5 max 3267.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 999 mean 1094.2 p50 912.0 p90 1967.0 p99 3004.5 max 3267.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | yaw gyro inverted (identical rows old/new 988, new/later 1000 of 1000)
+  never cut: old 1 new 1 (only new 0, only old 0, p 1.000)
+  cut in both: 999, later by 20 ms: 1 (max 118), sooner: 4 (max 250)
+  ms to cut, old: n 999 mean 1141.7 p50 932.0 p90 2029.5 p99 3019.5 max 4632.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 999 mean 1140.8 p50 932.0 p90 2017.0 p99 3019.5 max 4632.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | roll or pitch gyro inverted (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 472.4 p50 249.5 p90 1114.5 p99 1622.0 max 2497.0
+  powered ms over 60 degrees when above 0, old: n 1 mean 18.5 p50 18.5 p90 18.5 p99 18.5 max 18.5
+  ms to cut, new: n 1000 mean 472.4 p50 249.5 p90 1114.5 p99 1622.0 max 2497.0
+  powered ms over 60 degrees when above 0, new: n 1 mean 18.5 p50 18.5 p90 18.5 p99 18.5 max 18.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 18 -> 18 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | two motors swapped (identical rows old/new 998, new/later 1000 of 1000)
+  never cut: old 13 new 13 (only new 0, only old 0, p 1.000)
+  cut in both: 987, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 987 mean 603.6 p50 324.5 p90 1492.0 p99 2047.0 max 2514.5
+  powered ms over 60 degrees when above 0, old: n 1 mean 32.5 p50 32.5 p90 32.5 p99 32.5 max 32.5
+  ms to cut, new: n 987 mean 603.6 p50 324.5 p90 1492.0 p99 2047.0 max 2514.5
+  powered ms over 60 degrees when above 0, new: n 1 mean 32.5 p50 32.5 p90 32.5 p99 32.5 max 32.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 32 -> 32 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | wrong propeller (identical rows old/new 976, new/later 1000 of 1000)
+  never cut: old 271 new 283 (only new 13, only old 1, p 0.002)
+  cut in both: 716, later by 20 ms: 3 (max 545), sooner: 4 (max 658)
+  ms to cut, old: n 729 mean 407.3 p50 114.5 p90 1452.0 p99 2667.0 max 5814.5
+  powered ms over 60 degrees when above 0, old: n 1 mean 205.5 p50 205.5 p90 205.5 p99 205.5 max 205.5
+  ms to cut, new: n 717 mean 384.1 p50 114.5 p90 1339.5 p99 2667.0 max 5814.5
+  powered ms over 60 degrees when above 0, new: n 1 mean 205.5 p50 205.5 p90 205.5 p99 205.5 max 205.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 206 -> 206 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | reversed motor (identical rows old/new 899, new/later 1000 of 1000)
+  never cut: old 200 new 220 (only new 23, only old 3, p 0.000)
+  cut in both: 777, later by 20 ms: 42 (max 5325), sooner: 12 (max 468)
+  ms to cut, old: n 800 mean 642.6 p50 114.5 p90 2117.0 p99 5069.5 max 6572.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 780 mean 664.7 p50 114.5 p90 2179.5 p99 5127.0 max 6572.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | missing propeller (identical rows old/new 902, new/later 1000 of 1000)
+  never cut: old 216 new 236 (only new 20, only old 0, p 0.000)
+  cut in both: 764, later by 20 ms: 32 (max 4192), sooner: 14 (max 325)
+  ms to cut, old: n 784 mean 633.4 p50 137.0 p90 2014.5 p99 3529.5 max 6484.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 764 mean 625.6 p50 137.0 p90 2062.0 p99 3529.5 max 5832.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | snagged arm (identical rows old/new 940, new/later 1000 of 1000)
+  never cut: old 234 new 245 (only new 11, only old 0, p 0.001)
+  cut in both: 755, later by 20 ms: 15 (max 4832), sooner: 9 (max 412)
+  ms to cut, old: n 766 mean 525.0 p50 142.0 p90 1639.5 p99 3307.0 max 5742.0
+  powered ms over 60 degrees when above 0, old: n 3 mean 200.5 p50 204.5 p90 204.5 p99 204.5 max 204.5
+  ms to cut, new: n 755 mean 517.8 p50 142.0 p90 1639.5 p99 3387.0 max 6142.0
+  powered ms over 60 degrees when above 0, new: n 3 mean 200.5 p50 204.5 p90 204.5 p99 204.5 max 204.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 602 -> 602 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+grand-drone | int | board turned (identical rows old/new 993, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 1 (max 25)
+  ms to cut, old: n 1000 mean 630.1 p50 387.0 p90 1547.0 p99 2339.5 max 2884.5
+  powered ms over 60 degrees when above 0, old: n 3 mean 11.2 p50 13.0 p90 13.0 p99 13.0 max 14.0
+  ms to cut, new: n 1000 mean 630.1 p50 387.0 p90 1547.0 p99 2339.5 max 2884.5
+  powered ms over 60 degrees when above 0, new: n 3 mean 11.2 p50 13.0 p90 13.0 p99 13.0 max 14.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 34 -> 34 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | yaw reversed (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 565.9 p50 374.5 p90 1232.0 p99 1727.0 max 1977.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 565.9 p50 374.5 p90 1232.0 p99 1727.0 max 1977.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | yaw gyro inverted (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 603.5 p50 382.0 p90 1302.0 p99 1762.0 max 2007.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 603.5 p50 382.0 p90 1302.0 p99 1762.0 max 2007.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | roll or pitch gyro inverted (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 169.6 p50 72.0 p90 439.5 p99 814.5 max 1677.0
+  powered ms over 60 degrees when above 0, old: n 630 mean 76.2 p50 16.5 p90 214.5 p99 479.0 max 1266.0
+  ms to cut, new: n 1000 mean 169.6 p50 72.0 p90 439.5 p99 814.5 max 1677.0
+  powered ms over 60 degrees when above 0, new: n 630 mean 76.2 p50 16.5 p90 214.5 p99 479.0 max 1266.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 48014 -> 48014 ms
+  powered on its back: old 250 new 250 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | two motors swapped (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 397.3 p50 174.5 p90 1352.0 p99 2167.0 max 2419.5
+  powered ms over 60 degrees when above 0, old: n 114 mean 84.5 p50 64.0 p90 186.0 p99 225.5 max 257.0
+  ms to cut, new: n 1000 mean 397.3 p50 174.5 p90 1352.0 p99 2167.0 max 2419.5
+  powered ms over 60 degrees when above 0, new: n 114 mean 84.5 p50 64.0 p90 186.0 p99 225.5 max 257.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 9635 -> 9635 ms
+  powered on its back: old 71 new 71 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | wrong propeller (identical rows old/new 996, new/later 1000 of 1000)
+  never cut: old 297 new 298 (only new 1, only old 0, p 1.000)
+  cut in both: 702, later by 20 ms: 2 (max 848), sooner: 0 (max 0)
+  ms to cut, old: n 703 mean 370.8 p50 82.0 p90 1367.0 p99 2944.5 max 5682.0
+  powered ms over 60 degrees when above 0, old: n 3 mean 144.5 p50 143.5 p90 143.5 p99 143.5 max 155.0
+  ms to cut, new: n 702 mean 367.9 p50 82.0 p90 1377.0 p99 2919.5 max 5682.0
+  powered ms over 60 degrees when above 0, new: n 3 mean 144.5 p50 143.5 p90 143.5 p99 143.5 max 155.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 434 -> 434 ms
+  powered on its back: old 3 new 3 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | reversed motor (identical rows old/new 989, new/later 1000 of 1000)
+  never cut: old 255 new 258 (only new 3, only old 0, p 0.250)
+  cut in both: 742, later by 20 ms: 6 (max 540), sooner: 0 (max 0)
+  ms to cut, old: n 745 mean 488.9 p50 82.0 p90 1989.5 p99 2867.0 max 4744.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 742 mean 482.3 p50 82.0 p90 1984.5 p99 2694.5 max 4084.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | missing propeller (identical rows old/new 978, new/later 1000 of 1000)
+  never cut: old 234 new 244 (only new 10, only old 0, p 0.002)
+  cut in both: 756, later by 20 ms: 9 (max 1992), sooner: 0 (max 0)
+  ms to cut, old: n 766 mean 663.9 p50 87.0 p90 2279.5 p99 5432.0 max 6292.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 756 mean 654.6 p50 87.0 p90 2279.5 p99 5392.0 max 6292.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | snagged arm (identical rows old/new 974, new/later 1000 of 1000)
+  never cut: old 261 new 268 (only new 7, only old 0, p 0.016)
+  cut in both: 732, later by 20 ms: 3 (max 5465), sooner: 1 (max 42)
+  ms to cut, old: n 739 mean 451.3 p50 122.0 p90 1367.0 p99 2909.5 max 5992.0
+  powered ms over 60 degrees when above 0, old: n 1 mean 65.5 p50 65.5 p90 65.5 p99 65.5 max 65.5
+  ms to cut, new: n 732 mean 455.1 p50 122.0 p90 1367.0 p99 3067.0 max 6199.5
+  powered ms over 60 degrees when above 0, new: n 1 mean 65.5 p50 65.5 p90 65.5 p99 65.5 max 65.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 66 -> 66 ms
+  powered on its back: old 1 new 1 (only new 0, only old 0, p 1.000)
+
+petit-drone | float | board turned (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 280.5 p50 197.0 p90 619.5 p99 854.5 max 2119.5
+  powered ms over 60 degrees when above 0, old: n 167 mean 103.4 p50 18.5 p90 262.0 p99 577.0 max 1984.5
+  ms to cut, new: n 1000 mean 280.5 p50 197.0 p90 619.5 p99 854.5 max 2119.5
+  powered ms over 60 degrees when above 0, new: n 167 mean 103.4 p50 18.5 p90 262.0 p99 577.0 max 1984.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 17262 -> 17262 ms
+  powered on its back: old 63 new 63 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | yaw reversed (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 587.1 p50 372.0 p90 1287.0 p99 1814.5 max 2054.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 587.1 p50 372.0 p90 1287.0 p99 1814.5 max 2054.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | yaw gyro inverted (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 624.2 p50 382.0 p90 1377.0 p99 1897.0 max 2162.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 1000 mean 624.2 p50 382.0 p90 1377.0 p99 1897.0 max 2162.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | roll or pitch gyro inverted (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 189.4 p50 82.0 p90 494.5 p99 834.5 max 2529.5
+  powered ms over 60 degrees when above 0, old: n 468 mean 109.9 p50 44.5 p90 328.5 p99 548.5 max 1906.0
+  ms to cut, new: n 1000 mean 189.4 p50 82.0 p90 494.5 p99 834.5 max 2529.5
+  powered ms over 60 degrees when above 0, new: n 468 mean 109.9 p50 44.5 p90 328.5 p99 548.5 max 1906.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 51410 -> 51410 ms
+  powered on its back: old 251 new 251 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | two motors swapped (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 0 new 0 (only new 0, only old 0, p 1.000)
+  cut in both: 1000, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 1000 mean 363.9 p50 179.5 p90 1102.0 p99 1899.5 max 2214.5
+  powered ms over 60 degrees when above 0, old: n 125 mean 91.7 p50 83.0 p90 184.0 p99 257.5 max 284.5
+  ms to cut, new: n 1000 mean 363.9 p50 179.5 p90 1102.0 p99 1899.5 max 2214.5
+  powered ms over 60 degrees when above 0, new: n 125 mean 91.7 p50 83.0 p90 184.0 p99 257.5 max 284.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 11468 -> 11468 ms
+  powered on its back: old 81 new 81 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | wrong propeller (identical rows old/new 986, new/later 1000 of 1000)
+  never cut: old 306 new 312 (only new 6, only old 0, p 0.031)
+  cut in both: 688, later by 20 ms: 3 (max 855), sooner: 2 (max 368)
+  ms to cut, old: n 694 mean 476.7 p50 82.0 p90 1839.5 p99 4662.0 max 6364.5
+  powered ms over 60 degrees when above 0, old: n 3 mean 114.2 p50 107.0 p90 107.0 p99 107.0 max 131.5
+  ms to cut, new: n 688 mean 461.6 p50 82.0 p90 1834.5 p99 4662.0 max 6364.5
+  powered ms over 60 degrees when above 0, new: n 3 mean 114.2 p50 107.0 p90 107.0 p99 107.0 max 131.5
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 342 -> 342 ms
+  powered on its back: old 1 new 1 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | reversed motor (identical rows old/new 973, new/later 1000 of 1000)
+  never cut: old 216 new 222 (only new 6, only old 0, p 0.031)
+  cut in both: 778, later by 20 ms: 13 (max 1288), sooner: 2 (max 92)
+  ms to cut, old: n 784 mean 627.1 p50 82.0 p90 2102.0 p99 5404.5 max 6314.5
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 778 mean 619.3 p50 82.0 p90 2087.0 p99 5019.5 max 6314.5
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | missing propeller (identical rows old/new 944, new/later 1000 of 1000)
+  never cut: old 243 new 263 (only new 21, only old 1, p 0.000)
+  cut in both: 736, later by 20 ms: 19 (max 4075), sooner: 6 (max 980)
+  ms to cut, old: n 757 mean 696.2 p50 104.5 p90 2352.0 p99 4542.0 max 6152.0
+  powered ms over 60 degrees when above 0, old: n 0
+  ms to cut, new: n 737 mean 679.7 p50 104.5 p90 2362.0 p99 4539.5 max 6152.0
+  powered ms over 60 degrees when above 0, new: n 0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 0 -> 0 ms
+  powered on its back: old 0 new 0 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | snagged arm (identical rows old/new 959, new/later 1000 of 1000)
+  never cut: old 304 new 309 (only new 5, only old 0, p 0.062)
+  cut in both: 691, later by 20 ms: 8 (max 4410), sooner: 2 (max 198)
+  ms to cut, old: n 696 mean 535.5 p50 119.5 p90 1947.0 p99 4459.5 max 6332.0
+  powered ms over 60 degrees when above 0, old: n 2 mean 57.0 p50 56.0 p90 56.0 p99 56.0 max 58.0
+  ms to cut, new: n 691 mean 529.9 p50 119.5 p90 1972.0 p99 3982.0 max 6424.5
+  powered ms over 60 degrees when above 0, new: n 2 mean 57.0 p50 56.0 p90 56.0 p99 56.0 max 58.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 114 -> 114 ms
+  powered on its back: old 2 new 2 (only new 0, only old 0, p 1.000)
+
+petit-drone | int | board turned (identical rows old/new 1000, new/later 1000 of 1000)
+  never cut: old 3 new 3 (only new 0, only old 0, p 1.000)
+  cut in both: 997, later by 20 ms: 0 (max 0), sooner: 0 (max 0)
+  ms to cut, old: n 997 mean 339.9 p50 209.5 p90 842.0 p99 1262.0 max 2119.5
+  powered ms over 60 degrees when above 0, old: n 191 mean 213.1 p50 20.5 p90 305.0 p99 6333.5 max 6391.0
+  ms to cut, new: n 997 mean 339.9 p50 209.5 p90 842.0 p99 1262.0 max 2119.5
+  powered ms over 60 degrees when above 0, new: n 191 mean 213.1 p50 20.5 p90 305.0 p99 6333.5 max 6391.0
+  powered over new-old per flight: mean +0.000 ms (95 % +0.000 to +0.000), longer 0, shorter 0, p 1.000, total 40711 -> 40711 ms
+  powered on its back: old 84 new 84 (only new 0, only old 0, p 1.000)
+
+== takeoff trials, all drones, kernels and faults, against old ==
+new: 36000 trials, never cut old 3751 other 3896, cuts lost 150, gained 5, later by 20 ms 233, highest point of a lost one 0.11 m
+notrim: 36000 trials, never cut old 3751 other 3751, cuts lost 0, gained 0, later by 20 ms 0, highest point of a lost one 0.00 m
+confirmed: 36000 trials, never cut old 3751 other 3751, cuts lost 0, gained 0, later by 20 ms 0, highest point of a lost one 0.00 m
+delay3: 36000 trials, never cut old 3751 other 3772, cuts lost 21, gained 0, later by 20 ms 2, highest point of a lost one 0.09 m
+delay6: 36000 trials, never cut old 3751 other 3753, cuts lost 2, gained 0, later by 20 ms 0, highest point of a lost one 0.05 m
+new, trials of 20 s instead of 7 s: 36000 trials, never cut old 3373 other 3534, cuts lost 168, gained 7, later by 20 ms 283, highest point of a lost one 0.10 m
+
+== angle error, degrees, mean of the fleets of `integral round2` ==
+new: grand-drone weak_motor 3.33, grand-drone atk_damaged_prop 12.11, petit-drone weak_motor 3.04, petit-drone atk_damaged_prop 7.20
+notrim: grand-drone weak_motor 6.31, grand-drone atk_damaged_prop 15.53, petit-drone weak_motor 5.29, petit-drone atk_damaged_prop 11.03
+confirmed: grand-drone weak_motor 6.27, grand-drone atk_damaged_prop 15.53, petit-drone weak_motor 5.20, petit-drone atk_damaged_prop 11.03
+delay3: grand-drone weak_motor 5.63, grand-drone atk_damaged_prop 14.65, petit-drone weak_motor 4.74, petit-drone atk_damaged_prop 10.01
+delay6: grand-drone weak_motor 6.31, grand-drone atk_damaged_prop 15.53, petit-drone weak_motor 5.29, petit-drone atk_damaged_prop 11.03
