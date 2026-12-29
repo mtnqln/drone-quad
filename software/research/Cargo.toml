@@ -17,3 +17,7 @@ shadow = []
 [[bin]]
 name = "takeoff"
 required-features = ["shadow"]
+
+[[bin]]
+name = "ground"
+required-features = ["shadow"]
