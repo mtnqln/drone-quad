@@ -23,17 +23,10 @@ const fn q(x: i32) -> Q {
     Q(((((a / 15625) << 18) | frac) as i32).wrapping_mul(x.signum()))
 }
 
-// Truncate toward zero, then saturate. Two quotient digits in base 65536.
-// Normalizing makes the top half of d at least 32768. Ignoring the low
-// half overestimates each digit by at most two. Correct before advancing.
-fn divide(n: i64, d: i32) -> Q {
-    let negative = (n < 0) != (d < 0);
-    let n = n.unsigned_abs();
-    let d = d.unsigned_abs();
-    if (n >> 32) as u32 >= d {
-        return Q(if negative { i32::MIN } else { i32::MAX });
-    }
-    let value = if n <= u32::MAX as u64 {
+/// Unsigned 64/32 division where the quotient is known to fit in `u32`
+/// (`(n >> 32) < d`).
+pub(crate) fn div_u64_u32_fit(n: u64, d: u32) -> u32 {
+    if n <= u32::MAX as u64 {
         n as u32 / d
     } else if d <= 65535 {
         let hi = (n >> 16) as u32;
@@ -55,7 +48,20 @@ fn divide(n: i64, d: i32) -> Q {
             x
         };
         digit(16) << 16 | digit(0)
-    };
+    }
+}
+
+// Truncate toward zero, then saturate. Two quotient digits in base 65536.
+// Normalizing makes the top half of d at least 32768. Ignoring the low
+// half overestimates each digit by at most two. Correct before advancing.
+fn divide(n: i64, d: i32) -> Q {
+    let negative = (n < 0) != (d < 0);
+    let n = n.unsigned_abs();
+    let d = d.unsigned_abs();
+    if (n >> 32) as u32 >= d {
+        return Q(if negative { i32::MIN } else { i32::MAX });
+    }
+    let value = div_u64_u32_fit(n, d);
     if negative {
         Q((value.min(1 << 31) as i32).wrapping_neg())
     } else {
