@@ -2,25 +2,25 @@
 
 Where the work stopped and how to restart it. Rules and commands are in [`ORCHESTRATOR.md`](ORCHESTRATOR.md). The task list is in the [issues](https://github.com/mtnqln/drone-quad/issues).
 
-**Last update:** 27 December 2026, 17:15. Orchestrator until now: Claude. Another agent can take over, see [Taking over the role](ORCHESTRATOR.md#taking-over-the-role).
+**Last update:** 29 December 2026, evening. Orchestrator: Claude. Another agent can take over, see [Taking over the role](ORCHESTRATOR.md#taking-over-the-role).
 
 ## When the user says "launch 3-4 agents"
 That sentence is the approval to start the wave below. Do this:
 1. Read this file, then check what really happened since: `gh pr list`, `gh issue list`, `git worktree list`, `python3 outils/canal.py etat`. GitHub wins over this file.
-2. Check the quotas (commands in `ORCHESTRATOR.md`). Move a task to another agent if one is short.
-3. Finish the open work first (next section).
-4. Start the wave: one worktree, one branch and one claimed issue per agent.
-5. Tell the user in 5 lines who does what. Review, test and merge each result, then update this file.
+2. Check the quotas (commands in `ORCHESTRATOR.md`), then finish the open work first (next section).
+3. Start the wave: one worktree, one branch and one claimed issue per agent.
+4. Tell the user in 5 lines who does what. Review, test and merge each result, then update this file.
 
 ## Open work to finish first
 If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
-- **#323, hold the angle under a steady load:** codex, branch `software/steady-load`, brief `n323.txt`, to start after 20:00 on 27 December: `later323.sh`. A logout stops it: check `pgrep -af later323`, then run it again. It touches both kernels, so another agent reviews it.
-- **#316, second final against the real Betaflight (PR 324):** in our simulator, a well tuned Betaflight 2026.12.2 scores 0.891 (large) and 0.877 (small), our kernel 1.000, a clear difference. **Do not say that we beat Betaflight.** We follow the stick better. We are worse in gusts, in descent and with a weak motor: this is #323.
-- **#278, better gains:** draft PR 286 and 295, do not merge. Refused by the safety rule, and slower to the stick than we thought: gain 14 to 28 %.
-- **#318, #264, lost propeller on the small drone:** stopping the motors at once is refused, it hits the ground harder. The user must choose, see below.
-- **#282, takeoff check that stops healthy motors:** no fourth correction before the logs show which `Crash` condition is late on the ground.
-- **#304, backtest everything:** what is left is listed in the issue.
-- **Quotas seen on 27 December:** codex back at 20:00, Gemini on 31 December around 11:45, Mistral on 7 January, DeepSeek unknown, Claude 89 % of the week used, reset on 29 December 13:00.
+- **29 December:** 12 pull requests merged (333, 337 to 341, 343, 344, 347 to 350), each after an `accept` review; many were rejected once first. Nothing is running.
+- **#323, steady load:** four refused rounds. New study `software/research/STEADY_APPROACH.md`: an accelerometer offset calibration could remove 18 to 19 % of the error (simulation, against a pilot who never trims; the AT9 trims may do much of it). The gyro part was an artefact of flights starting airborne: start a flight on the ground with motors idle. PR 348 freed Crossfire cycles.
+- **#282:** of 41 late ground cuts, 27 come from braking (PR 343). The fourth rule is open.
+- **#278:** draft PR 286 and 295, do not merge.
+- **#346, Blade 350 QX2:** leave its speed controllers; its motors must be measured before a decision (#297).
+- **Chassis:** four limits can never fail today: motor base temperature, survivable drop height, mode separation, motor thread depth (PR 350 review).
+- **Against the real Betaflight (PR 324):** **do not say that we beat it.** We follow the stick better, worse in gusts, descent and with a weak motor.
+- **Quotas on 29 December, 17:00:** codex and Gemini 5 h windows nearly full (back about 3 hours later), DeepSeek free limit reached, Mistral back on 7 January, Claude week just reset.
 
 **When the user says "on fait la carte": the real Crossfire board** (they hold the cable and the tweezers; ask before each step):
 1. Done on 27 December: the account is in `uucp` (check with `id -nG`).
@@ -29,20 +29,19 @@ If it exists, `build/orchestration/STATE.md` (local) is newer than this file.
 4. **Stop there.** Writing our program needs a separate yes: image without motors, built from main by `./software/drone crossfire`, which must say GOOD that day (it did on 26 December). The user types the words of the flash tool.
 5. Then `show --page PORT` and steps 1 and 2 of [show](software/boards/ares-crossfire/show/README.md).
 
-Local scripts in `build/orchestration/`, for any agent on this computer: `env.sh` (keeps every tool and cache in the project, source it first), `launchx.sh` (codex, `CODEX_ARGS="-m gpt-6.3-astra --effort high"`), `launch-long.sh` (Gemini), `launchd.sh` (DeepSeek), `launchm.sh` (Mistral), `lint.sh`, `ship.sh` (all tests, then merge, also for a PR opened by its author: one at a time). Cargo cache: worktree `integral`.
+Local scripts in `build/orchestration/`, for any agent on this computer: `env.sh` (keeps every tool and cache in the project, source it first), `launchx.sh` (codex, `CODEX_ARGS="-m gpt-6.3-astra --effort high"`), `launch-long.sh` (Gemini), `launchd.sh` (DeepSeek), `launchm.sh` (Mistral), `lint.sh`, `tmp/merge.sh PR SHA` (waits for CI, merges that head), `ship.sh`. codex: astra plans, sol codes. Cargo cache: worktree `steadyload4`. Check that a worktree name is free before a launch: an old one is silently reused.
 The worktrees `chassis-0008` and `chassis-moteurs` belong to another session: do not touch them.
 
 ## Next wave
-When the user says "launch 3-4 agents". The briefs `build/orchestration/nNUMBER.txt` are ready where noted. The user wants the embedded flight software first, the page after.
+The user wants the embedded flight software first. Start agents only on their request.
 
 | Issue | Agent | Note |
 |---|---|---|
-| #323 then #278 | codex, then another one for the review | see above. This is the way to better flight |
-| #263 disturbance observer | any strong one | after #278, against the new gains |
-| #279 desktop window (egui) | any | flight and settings of the simulated board done, `./software/drone desktop --settings`. Next: the real board, after its first test |
-| #273 add a drone without touching generic code | any | chassis tools done (PR 292). `outils/spec.py` needs the user's approval |
-
-Later: #250 settings on the Crossfire, after the first real test. #265 AI on board, after a prototype that flies. All waves: [roadmap](https://github.com/mtnqln/drone-quad/issues/82).
+| #282 fourth takeoff rule | strong, another one for review | from the attribution of PR 343 |
+| accelerometer level calibration | strong | only after real measurements; design safety first |
+| #279 desktop program | any | parity done (PR 338). Next: real board, after its first test |
+| #304 backtest | any | holes listed in the reviews of PR 348, 349, 350 |
+Later: #250 (Crossfire settings, after the first real test), #265 (AI on board, after a flying prototype). All waves: [roadmap](https://github.com/mtnqln/drone-quad/issues/82).
 
 ## Waiting for the user
 - The user wants to reuse parts they own (25 December), nothing measured:
@@ -53,7 +52,7 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Crossfire motor on the printed test part: the 4 screws hold (27 December), the 16x19 mm holes fit. The body of the small drone may be printed once the motor turns freely with the screws tight. Still to get: length of a good screw, depth of the motor holes. Copper is visible behind them: no longer screw before that. Then update `chassis/motors/ares-crossfire-280-2204-2300kv.yaml` and run the bench.
 - Blade 350 QX2: its motors may serve the large drone (#297). Test before buying motors.
 - Crossfire: measure the thrust of a motor, then confirm the descent throttle 0.12, and accept that a knock over the gyro range is ignored for 50 ms (#257).
-- Smaller ones: the optional plate 3 may be printed; strength is only calculated, so print and test one arm of the large drone first (#155); link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
+- Smaller ones: strength is only calculated, so print and test one arm of the large drone first (#155); link between the AI and the drone (#29), battery alarm (#64), air drag (#43), missing chassis limits (`chassis/bench/limits.yaml`).
 - New gains (#278): keep the rule? Advice given: no extra crash at all, and compare only with a classic controller that passes our safety tests.
 - Lost propeller (#264): stop at once, or descend slowed for a few seconds, then stop? Advice given: the second one, studied first.
 
@@ -77,6 +76,5 @@ Later: #250 settings on the Crossfire, after the first real test. #265 AI on boa
 - Several agents run the same tools: stop a process by PID or by worktree path, never by program name. An agent killed the bench of another one.
 - SSH has no key loaded: fetch and push through HTTPS with the `gh` login, as `build/orchestration/pr.sh` does (local script).
 - Read the code, not only the report, then fly random cases with the old and the new kernel side by side. On 25 December this found a serious defect in three changes that passed all tests: worse recovery after a knock (#180), motors cut after a knock the drone survives (#181), motors never stopped when landed tilted (#186).
-
 ## Keep this file useful
 Update it after each merge, before a break and when a quota runs low. Replace old lines instead of adding a history: Git keeps it. 80 lines at most, no secrets, no personal data.
