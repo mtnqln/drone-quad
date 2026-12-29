@@ -235,3 +235,25 @@ fn a_v2_record_accepts_padding_only_when_it_is_zero() {
         assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed));
     }
 }
+
+#[test]
+fn a_corrupted_crc_or_body_byte_makes_a_record_bad() {
+    let mut raw = Values::default().raw();
+    raw[9] = 30;
+    let payload = payload_from(&raw);
+    let good = bytes_record(3, 32, 7, &payload);
+    let mut flash = SimFlash::default();
+    put(&mut flash, 0, good);
+    let s = Settings::load(&mut flash);
+    assert_eq!((s.start(), tilt(&s)), (Start::Saved, 30));
+
+    for at in [4usize, 26, 40, 41, 42, 43] {
+        let mut bad = good;
+        bad[at] ^= 0x01;
+        let mut flash = SimFlash::default();
+        put(&mut flash, 0, bad);
+        let s = Settings::load(&mut flash);
+        assert_eq!((s.start(), tilt(&s)), (Start::Damaged, 50), "byte {at}");
+        assert_eq!(s.arming_allowed(), Err(Error::NotConfirmed), "byte {at}");
+    }
+}

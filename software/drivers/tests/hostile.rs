@@ -1,6 +1,6 @@
 //! Random radio mappings and hostile frames for both protocols.
 use drivers::ibus::SILENCE_US;
-use drivers::radio::{Axis, Feel, Link, Mapping, Protocol, Radio, Signature};
+use drivers::radio::{Axis, Feel, Link, Mapping, Protocol, Radio, Received, Signature};
 use drivers::sbus::QUIET_US;
 mod common;
 use common::{ibus_frame, sbus_frame, Rng};
@@ -51,6 +51,53 @@ fn mapping_fields(m: &Mapping) -> impl PartialEq + std::fmt::Debug {
         m.feel,
         [m.deadband, m.switch_on, f.low, f.high],
     )
+}
+
+fn with(changes: &[(usize, u16)]) -> [u16; 14] {
+    let mut channels = [1500u16; 14];
+    for &(i, v) in changes {
+        channels[i] = v;
+    }
+    channels
+}
+
+fn sbus_mapping() -> Mapping {
+    Mapping {
+        protocol: Protocol::Sbus,
+        ..Mapping::ASSUMED
+    }
+}
+
+/// Sends one i-BUS frame byte by byte, 87 µs apart.
+fn push_ibus(radio: &mut Radio, now: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *now = now.saturating_add(87);
+        radio.push(byte, *now);
+    }
+}
+
+/// Sends one S-BUS frame between two silences, starting `gap` µs after `now`.
+fn push_sbus(radio: &mut Radio, now: &mut u64, bytes: &[u8], damaged: Option<usize>, gap: u64) {
+    let end = now.saturating_add(gap);
+    for (i, &byte) in bytes.iter().enumerate() {
+        *now = now.saturating_add(120);
+        radio.quiet(*now);
+        radio.push(
+            Received {
+                byte,
+                damaged: damaged == Some(i),
+            },
+            *now,
+        );
+    }
+    while *now < end {
+        *now = now.saturating_add(125);
+        radio.quiet(*now);
+    }
+}
+
+fn sbus_frame_at(radio: &mut Radio, now: &mut u64, bytes: &[u8], damaged: Option<usize>) {
+    push_sbus(radio, now, bytes, damaged, 7000);
 }
 
 #[test]
@@ -161,10 +208,194 @@ fn mapping_boundaries_match_the_documented_rules() {
 }
 
 #[test]
+fn ibus_bad_checksums_are_refused_and_counted() {
+    let channels = with(&[(0, 1700), (2, 1600), (4, 2000)]);
+    let good = ibus_frame(channels);
+    for at in [2, 10, 30, 31] {
+        let mut bad = good;
+        bad[at] ^= 0x01;
+        let mut radio = Radio::new(Mapping::ASSUMED).unwrap();
+        let mut now = 1_000_000u64;
+        push_ibus(&mut radio, &mut now, &bad);
+        assert_eq!(radio.rejected_frames(), 1, "bad byte {at}");
+        assert_eq!(radio.link(), Link::Waiting, "bad byte {at}");
+        assert!(radio.request(now).is_none(), "bad byte {at}");
+        now += SILENCE_US;
+        push_ibus(&mut radio, &mut now, &good);
+        assert!(radio.request(now).is_some(), "recovery after byte {at}");
+    }
+}
+
+#[test]
+fn ibus_range_check_and_clamp_keep_requests_bounded() {
+    let mapping = Mapping::ASSUMED;
+    for channel in 0..6 {
+        let values: &[u16] = if channel == 2 {
+            &[945, 2051, 4095]
+        } else {
+            &[0, 949, 2051, 4095]
+        };
+        for &value in values {
+            let mut radio = Radio::new(mapping).unwrap();
+            let mut now = 1_000u64;
+            push_ibus(&mut radio, &mut now, &ibus_frame(with(&[(channel, value)])));
+            assert_eq!(radio.link(), Link::OutOfRange, "{channel} {value}");
+            assert!(radio.request(now).is_none(), "{channel} {value}");
+        }
+    }
+
+    let mut radio = Radio::new(mapping).unwrap();
+    let mut now = 10_000u64;
+    push_ibus(
+        &mut radio,
+        &mut now,
+        &ibus_frame(with(&[(0, 1700), (2, 1600), (4, 2000)])),
+    );
+    let last_ok = now;
+    let old = radio.request(now).unwrap();
+    assert!(old.enabled && old.throttle == 0.6);
+    push_ibus(
+        &mut radio,
+        &mut now,
+        &ibus_frame(with(&[(0, 2000), (1, 949), (2, 1600), (4, 2000)])),
+    );
+    assert_eq!(radio.link(), Link::OutOfRange);
+    let aged = radio.request(now).unwrap();
+    assert_eq!(aged.age_us, now.wrapping_sub(last_ok) as i64);
+    assert_eq!(aged.throttle, old.throttle);
+    assert_eq!(aged.axes, old.axes);
+
+    for (value, want) in [(950, 0.0f32), (1000, 0.0), (2000, 1.0), (2050, 1.0)] {
+        let mut radio = Radio::new(mapping).unwrap();
+        let mut now = 100u64;
+        push_ibus(&mut radio, &mut now, &ibus_frame(with(&[(2, value)])));
+        let request = radio.request(now).unwrap();
+        assert_eq!(request.throttle, want, "throttle at {value}");
+        assert_eq!(request.axes, [0.0; 3]);
+    }
+    for (channel, value, want) in [
+        (0, 950, -0.5f32),
+        (0, 1000, -0.5),
+        (0, 2000, 0.5),
+        (0, 2050, 0.5),
+        (1, 950, -0.5),
+        (1, 2050, 0.5),
+        (3, 950, 2.0),
+        (3, 2050, -2.0),
+    ] {
+        let mut radio = Radio::new(mapping).unwrap();
+        let mut now = 100u64;
+        push_ibus(&mut radio, &mut now, &ibus_frame(with(&[(channel, value)])));
+        let request = radio.request(now).unwrap();
+        let axis = match channel {
+            0 => request.axes[0],
+            1 => request.axes[1],
+            _ => request.axes[2],
+        };
+        assert!((axis - want).abs() < 1e-6, "{channel} at {value}: {axis}");
+        assert!(request.axes.iter().all(|v| v.is_finite()));
+        assert!((0.0..=1.0).contains(&request.throttle));
+    }
+}
+
+#[test]
+fn failsafe_signature_clears_the_request_even_inside_the_stick_range() {
+    let mapping = Mapping {
+        failsafe: Signature {
+            channel: 9,
+            low: 1000,
+            high: 1400,
+        },
+        ..Mapping::ASSUMED
+    };
+    let hold = with(&[(0, 1700), (2, 1600), (4, 2000), (5, 2000)]);
+    let mut radio = Radio::new(mapping).unwrap();
+    let mut now = 1_000u64;
+    push_ibus(&mut radio, &mut now, &ibus_frame(hold));
+    assert!(radio.request(now).is_some());
+    assert!(radio.assist_requested());
+
+    for value in [1000, 1200, 1400] {
+        let mut channels = hold;
+        channels[9] = value;
+        push_ibus(&mut radio, &mut now, &ibus_frame(channels));
+        assert_eq!(radio.link(), Link::Failsafe, "{value}");
+        assert!(radio.request(now).is_none(), "{value}");
+        assert!(!radio.assist_requested(), "{value}");
+        assert!(radio.request_for_gate(now).is_none(), "{value}");
+        now += 100;
+        push_ibus(&mut radio, &mut now, &ibus_frame(hold));
+        assert!(radio.request(now).is_some(), "recovery after {value}");
+    }
+
+    let sbus = Mapping {
+        protocol: Protocol::Sbus,
+        ..mapping
+    };
+    let mut radio = Radio::new(sbus).unwrap();
+    let mut now = 10_000u64;
+    sbus_frame_at(&mut radio, &mut now, &sbus_frame(hold, 0), None);
+    sbus_frame_at(&mut radio, &mut now, &sbus_frame(hold, 0), None);
+    assert!(radio.request(now).is_some());
+    let mut channels = hold;
+    channels[9] = 1200;
+    sbus_frame_at(&mut radio, &mut now, &sbus_frame(channels, 0), None);
+    assert_eq!(radio.link(), Link::Failsafe);
+    assert!(radio.request(now).is_none());
+}
+
+#[test]
+fn sbus_needs_two_steady_frames_and_refuses_bad_fields() {
+    let channels = with(&[(0, 1700), (2, 1400), (4, 2000)]);
+    let frame = sbus_frame(channels, 0);
+
+    let mut radio = Radio::new(sbus_mapping()).unwrap();
+    let mut now = 10_000u64;
+    sbus_frame_at(&mut radio, &mut now, &frame, None);
+    assert_eq!(radio.link(), Link::Waiting, "one frame is not trusted");
+    assert!(radio.request(now).is_none(), "one frame is not trusted");
+    sbus_frame_at(&mut radio, &mut now, &frame, None);
+    assert_eq!(radio.link(), Link::Good);
+    let request = radio.request(now).unwrap();
+    assert!(request.enabled);
+    assert_eq!(request.throttle, 0.4);
+    assert!(request.age_us >= 0);
+
+    let mut bad_footer = sbus_frame(channels, 0);
+    bad_footer[24] = 1;
+    let mut bad_header = sbus_frame(channels, 0);
+    bad_header[0] = 0x1f;
+    let mut cases: Vec<(&str, [u8; 25], Option<usize>)> = vec![
+        ("footer", bad_footer, None),
+        ("high flags", sbus_frame(channels, 0x10), None),
+        ("header", bad_header, None),
+    ];
+    for i in [0, 12, 24] {
+        cases.push(("damaged byte", frame, Some(i)));
+    }
+    for (label, bytes, damaged) in cases {
+        let mut radio = Radio::new(sbus_mapping()).unwrap();
+        let mut now = 10_000u64;
+        for _ in 0..2 {
+            sbus_frame_at(&mut radio, &mut now, &bytes, damaged);
+        }
+        assert_eq!(radio.rejected_frames(), 2, "{label}");
+        assert_eq!(radio.link(), Link::Waiting, "{label}");
+        assert!(radio.request(now).is_none(), "{label}");
+        assert!(radio.sbus_channels().is_none(), "{label}");
+        sbus_frame_at(&mut radio, &mut now, &frame, None);
+        assert!(radio.request(now).is_none(), "{label}: first good frame");
+        sbus_frame_at(&mut radio, &mut now, &frame, None);
+        assert_eq!(radio.link(), Link::Good, "{label}: recovery");
+    }
+}
+
+#[test]
 fn random_valid_mappings_and_hostile_frames_keep_requests_bounded() {
     let mut rng = Rng(0x0334_3A81);
     let mut checked = 0u32;
     let mut sent = 0u32;
+    let mut bad_checksums = 0u32;
     for _ in 0..400 {
         let mapping = valid_random_mapping(&mut rng);
         assert!(mapping.span() >= 1);
@@ -227,10 +458,14 @@ fn random_valid_mappings_and_hostile_frames_keep_requests_bounded() {
         assert!(request.throttle.is_finite() && (0.0..=1.0).contains(&request.throttle));
         assert_eq!(radio.link(), Link::Good);
 
-        // Hostile frames, damaged bytes, random clocks, and every query surface.
-        for _ in 0..200 {
-            let damaged = rng.below(8) == 0;
-            let byte = rng.next() as u8;
+        // Structured frames: a real header and checksum, then one field corrupted.
+        for _ in 0..40 {
+            let mut c = channels;
+            if rng.below(2) == 0 {
+                let at = used[rng.below(6) as usize];
+                c[at] = 1000 + rng.below(1001) as u16;
+            }
+            let kind = rng.below(7);
             now = match rng.below(8) {
                 0 => 0,
                 1 => u64::MAX,
@@ -239,9 +474,69 @@ fn random_valid_mappings_and_hostile_frames_keep_requests_bounded() {
                 4 => now.saturating_add(SILENCE_US + u64::from(rng.below(1000))),
                 _ => now.saturating_add(u64::from(rng.below(300))),
             };
-            radio.push(drivers::radio::Received { byte, damaged }, now);
-            if rng.below(4) == 0 {
-                radio.quiet(now.saturating_add(QUIET_US + u64::from(rng.below(100))));
+            match mapping.protocol {
+                Protocol::Ibus => {
+                    let mut bytes = ibus_frame(c);
+                    match kind {
+                        0 => {}
+                        1 => {
+                            let at = used[rng.below(6) as usize];
+                            c[at] = if rng.below(2) == 0 { 0 } else { 4095 };
+                            bytes = ibus_frame(c);
+                        }
+                        2 | 3 => {
+                            let at = if kind == 2 { 30 } else { 31 };
+                            bytes[at] ^= 1 << rng.below(8);
+                            bad_checksums += 1;
+                        }
+                        4 => {
+                            let at = rng.below(32) as usize;
+                            bytes[at] ^= 0x01;
+                            bad_checksums += 1;
+                        }
+                        5 => bytes[0] = 0x21,
+                        _ => {
+                            let at = 2 + 2 * rng.below(14) as usize;
+                            bytes[at] ^= 0x01;
+                            bad_checksums += 1;
+                        }
+                    }
+                    push_ibus(&mut radio, &mut now, &bytes);
+                    if rng.below(4) == 0 {
+                        radio.quiet(now.saturating_add(QUIET_US + u64::from(rng.below(100))));
+                    }
+                }
+                Protocol::Sbus => {
+                    let (bytes, damaged) = match kind {
+                        0 => (sbus_frame(c, 0), None),
+                        1 => {
+                            let at = used[rng.below(6) as usize];
+                            c[at] = if rng.below(2) == 0 { 900 } else { 2150 };
+                            (sbus_frame(c, 0), None)
+                        }
+                        2 => {
+                            let mut b = sbus_frame(c, 0);
+                            b[23] |= 0x10;
+                            (b, None)
+                        }
+                        3 => {
+                            let mut b = sbus_frame(c, 0);
+                            b[24] = 1 + rng.below(255) as u8;
+                            (b, None)
+                        }
+                        4 => {
+                            let mut b = sbus_frame(c, 0);
+                            b[0] = 0x1f;
+                            (b, None)
+                        }
+                        5 => (sbus_frame(c, 0), Some(rng.below(25) as usize)),
+                        _ => (sbus_frame(c, rng.below(4) as u8), None),
+                    };
+                    // A real S-BUS frame is only trusted after two frames.
+                    for _ in 0..2 {
+                        sbus_frame_at(&mut radio, &mut now, &bytes, damaged);
+                    }
+                }
             }
             if let Some(r) = radio.request(now) {
                 checked += 1;
@@ -268,5 +563,6 @@ fn random_valid_mappings_and_hostile_frames_keep_requests_bounded() {
         }
     }
     assert_eq!(sent, 400);
+    assert!(bad_checksums > 20, "{bad_checksums}");
     assert!(checked > 100, "{checked}");
 }

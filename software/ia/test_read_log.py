@@ -118,6 +118,21 @@ class ReadLog(unittest.TestCase):
             self.assertEqual(record[-3], struct.unpack_from("<H", raw, 34)[0])
             self.assertEqual(record[-1], struct.unpack_from("<H", raw, 38)[0])
 
+    def test_bad_crc_is_refused(self):
+        good = block(0)
+        self.assertIsNotNone(read_log.parse(good, 0))
+        for index in [0, 6, 12, 13, 14, 15, 16, 50, 255]:
+            bad = bytearray(good)
+            bad[index] ^= 1
+            self.assertIsNone(read_log.parse(bytes(bad), 0), index)
+            self.assertEqual(read_log.read(bytes(bad))[0], [], index)
+        body_only = bytearray(good)
+        struct.pack_into("<I", body_only, 12, zlib.crc32(bytes(body_only[16:])))
+        self.assertIsNone(read_log.parse(bytes(body_only), 0))
+        header_only = bytearray(good)
+        struct.pack_into("<I", header_only, 12, zlib.crc32(bytes(header_only[:12])))
+        self.assertIsNone(read_log.parse(bytes(header_only), 0))
+
     def test_random_bytes(self):
         rng = random.Random(62)
         for _ in range(300):

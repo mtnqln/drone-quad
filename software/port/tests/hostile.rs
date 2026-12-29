@@ -1,7 +1,7 @@
 //! Random frames with valid CRC and hostile headers, dates and sequences.
 //! Independent bitwise CRC-16; the port never sees this code.
 use controle::{guard::Mode, Sortie};
-use port::{Port, BUDGET};
+use port::{trame, Port, BUDGET};
 use std::collections::VecDeque;
 
 struct Rng(u64);
@@ -363,4 +363,190 @@ fn state_frames_with_random_values_are_well_formed_bytes() {
             [angles[0], angles[1], angles[2], gyro[0], gyro[1], gyro[2]].map(f32::to_bits)
         );
     }
+}
+
+fn feed(p: &mut Port, t: u64, bytes: &[u8]) {
+    for chunk in bytes.chunks(BUDGET) {
+        assert_eq!(p.pas(t, chunk), chunk.len());
+    }
+}
+
+fn legal_data() -> Vec<u8> {
+    [0.25f32, -0.25, 0.5, 0.5]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect()
+}
+
+fn error_code(p: &Port) -> u8 {
+    let state = Sortie {
+        moteurs: [0.0; 4],
+        angles: [0.0; 3],
+        gyro: [0.0; 3],
+        mode: Mode::Idle,
+        assisted: false,
+        regime_suivi: false,
+    };
+    p.etat(&state).unwrap().octets()[14]
+}
+
+#[test]
+fn corrupted_crc_in_either_byte_or_body_is_refused() {
+    let data = legal_data();
+    let good = raw_frame(0x10, 1, 7, 100, &data);
+    let mut p = Port::default();
+    feed(&mut p, 0, &good);
+    assert_eq!(p.derniere(), Some(7));
+    assert!(p.aide(0).is_some());
+    assert_eq!(p.refus(), 0);
+
+    for at in [11, good.len() - 2, good.len() - 1] {
+        let mut bad = good.clone();
+        bad[at] ^= 0x01;
+        let mut p = Port::default();
+        feed(&mut p, 0, &bad);
+        p.fin();
+        assert_eq!(p.derniere(), None, "byte {at}");
+        assert!(p.aide(0).is_none(), "byte {at}");
+        assert_eq!(p.refus(), 1, "byte {at}");
+        assert_eq!(error_code(&p), 4, "byte {at}");
+    }
+}
+
+#[test]
+fn sequence_replay_and_the_silence_boundary_follow_the_rule() {
+    let data = legal_data();
+    let frame = |seq| raw_frame(0x10, 1, seq, 100, &data);
+
+    let mut p = Port::default();
+    feed(&mut p, 0, &frame(10));
+    assert_eq!(p.derniere(), Some(10));
+    assert_eq!(p.aide(0).unwrap().age_us, 0);
+
+    let before = p.refus();
+    feed(&mut p, 1_000, &frame(10));
+    assert_eq!(p.refus(), before + 1, "replayed sequence");
+    assert_eq!(p.derniere(), Some(10));
+    assert_eq!(p.aide(1_000).unwrap().age_us, 1_000, "replay refreshed");
+
+    let before = p.refus();
+    feed(&mut p, 2_000, &frame(9));
+    assert_eq!(p.refus(), before + 1, "older sequence");
+    assert_eq!(p.derniere(), Some(10));
+    assert_eq!(p.aide(2_000).unwrap().age_us, 2_000);
+
+    feed(&mut p, 3_000, &frame(11));
+    assert_eq!(p.derniere(), Some(11));
+    assert_eq!(p.aide(3_000).unwrap().age_us, 0);
+
+    let mut w = Port::default();
+    feed(&mut w, 0, &frame(u32::MAX - 1));
+    feed(&mut w, 1_000, &frame(u32::MAX));
+    assert_eq!(w.derniere(), Some(u32::MAX));
+    feed(&mut w, 2_000, &frame(0));
+    assert_eq!(w.derniere(), Some(0), "wrapping sequence must advance");
+
+    let mut q = Port::default();
+    feed(&mut q, 0, &frame(5));
+    let before = q.refus();
+    feed(&mut q, 999_999, &frame(0));
+    assert_eq!(q.refus(), before + 1, "before one second of silence");
+    assert_eq!(q.derniere(), Some(5));
+    feed(&mut q, 1_000_000, &frame(0));
+    assert_eq!(q.derniere(), Some(0), "at exactly one second of silence");
+    assert!(q.aide(1_000_000).is_some());
+}
+
+#[test]
+fn commands_received_after_their_validity_or_a_long_partial_wait_are_refused() {
+    let data = legal_data();
+    let frame = raw_frame(0x10, 1, 1, 100, &data);
+
+    let mut p = Port::default();
+    assert_eq!(p.pas(0, &frame[..1]), 1);
+    feed(&mut p, 100_001, &frame[1..]);
+    assert!(p.derniere().is_none());
+    assert!(p.aide(100_001).is_none());
+    assert_eq!(p.refus(), 1);
+    assert_eq!(error_code(&p), 5, "expired at receive");
+
+    let mut exact = Port::default();
+    assert_eq!(exact.pas(0, &frame[..1]), 1);
+    feed(&mut exact, 100_000, &frame[1..]);
+    assert_eq!(exact.derniere(), Some(1), "exactly at its validity");
+    assert!(exact.aide(100_000).is_some());
+
+    let data = legal_data();
+    let long_ttl = raw_frame(0x10, 1, 2, 65_535, &data);
+    let mut stale = Port::default();
+    assert_eq!(stale.pas(0, &long_ttl[..1]), 1);
+    feed(&mut stale, 200_001, &long_ttl[1..]);
+    stale.fin();
+    assert!(stale.derniere().is_none());
+    assert!(stale.aide(200_001).is_none());
+    assert!(
+        stale.refus() > 1,
+        "stale partial header must be reset first"
+    );
+}
+
+#[test]
+fn queue_overflow_drops_the_oldest_bytes_and_keeps_only_the_newest() {
+    let data = legal_data();
+    let good = raw_frame(0x10, 1, 7, 100, &data);
+
+    let mut over = vec![0u8; 17];
+    over.extend(&good);
+    assert_eq!(over.len(), 46);
+    let mut p = Port::default();
+    let mut consumed = p.pas(0, &over);
+    assert_eq!(consumed, 1 + BUDGET);
+    assert!(p.refus() >= 1, "a drop must be counted");
+    while consumed < over.len() {
+        let used = p.pas(0, &over[consumed..]);
+        if used == 0 {
+            break;
+        }
+        consumed += used;
+    }
+    assert_eq!(p.derniere(), Some(7));
+
+    let mut dropped_command = good.clone();
+    dropped_command.extend(vec![0u8; 17]);
+    let mut q = Port::default();
+    let mut consumed = q.pas(0, &dropped_command);
+    assert_eq!(consumed, 1 + BUDGET);
+    while consumed < dropped_command.len() {
+        let used = q.pas(0, &dropped_command[consumed..]);
+        if used == 0 {
+            break;
+        }
+        consumed += used;
+    }
+    assert!(
+        q.derniere().is_none(),
+        "a dropped command must not be accepted"
+    );
+    assert!(q.aide(0).is_none());
+}
+
+#[test]
+fn overlong_frames_are_refused_at_their_length_byte() {
+    assert!(trame(1, 1, 100, &[0; 32]).is_some());
+    assert!(trame(1, 1, 100, &[0; 33]).is_none());
+
+    let frame = raw_frame(0x10, 1, 1, 100, &[0; 33]);
+    let mut p = Port::default();
+    feed(&mut p, 0, &frame[..11]);
+    p.fin();
+    assert_eq!(p.refus(), 1);
+    assert_eq!(error_code(&p), 3, "length above MAX is a header error");
+    assert!(p.aide(0).is_none());
+
+    let mut q = Port::default();
+    feed(&mut q, 0, &frame);
+    q.fin();
+    assert!(q.derniere().is_none());
+    assert!(q.aide(0).is_none());
+    assert!(q.refus() > 0);
 }

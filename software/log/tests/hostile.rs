@@ -379,3 +379,47 @@ fn reader_reports_every_byte_of_random_noise_and_valid_blocks_once() {
     assert_eq!(skipped + BLOCK_BYTES * blocks.len(), data.len());
     assert!(gaps > 0);
 }
+
+#[test]
+fn a_corrupted_crc_header_or_body_and_a_body_only_crc_are_refused() {
+    let mut body = [0u8; 240];
+    for (i, b) in body.iter_mut().enumerate() {
+        *b = i as u8;
+    }
+    let good = block(MAGIC, 1, 2, 7, 3, &body);
+    let parsed = Block::parse(&good).unwrap();
+    assert_eq!((parsed.flight, parsed.number), (7, 3));
+
+    for at in [6usize, 7, 12, 13, 14, 15, 16, 50, 255] {
+        let mut bad = good;
+        bad[at] ^= 0x01;
+        assert!(Block::parse(&bad).is_none(), "byte {at}");
+    }
+
+    let mut body_only = good;
+    let crc = crc32(&body, &[]);
+    body_only[12..16].copy_from_slice(&crc.to_le_bytes());
+    assert!(
+        Block::parse(&body_only).is_none(),
+        "a body-only CRC must not be accepted"
+    );
+
+    let mut header_only = good;
+    let crc = crc32(&[], &good[..12]);
+    header_only[12..16].copy_from_slice(&crc.to_le_bytes());
+    assert!(
+        Block::parse(&header_only).is_none(),
+        "a header-only CRC must not be accepted"
+    );
+
+    let mut bad = good;
+    bad[50] ^= 0x01;
+    assert!(!Reader::new(&bad).any(|event| matches!(event, Event::Block(_))));
+    assert_eq!(Reader::new(&bad).count(), 1);
+    assert_eq!(
+        Reader::new(&good)
+            .filter(|e| matches!(e, Event::Block(_)))
+            .count(),
+        1
+    );
+}
