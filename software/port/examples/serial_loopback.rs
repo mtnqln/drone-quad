@@ -20,7 +20,7 @@ fn main() -> io::Result<()> {
 
     // Feed 1 byte per simulated 125 us tick to emulate a serial byte stream.
     for &b in &input {
-        link.push_rx(&[b]);
+        link.push_rx(t, &[b]);
         if link.step(t).is_some() {
             assist_seen += 1;
         }

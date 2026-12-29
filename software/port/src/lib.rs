@@ -13,6 +13,7 @@ const MAX: usize = 32;
 /// Longest queue kept: one longest message. Older bytes are dropped, unread.
 const FILE: usize = 13 + MAX;
 const LIMITE: u64 = 200_000;
+pub(crate) const FRAME_TTL_LIMIT_US: u64 = LIMITE;
 /// After this much silence (µs), the sequence may restart at zero because the AI may have restarted.
 const SILENCE: u64 = 1_000_000;
 
@@ -20,6 +21,22 @@ fn crc(c: u16, b: u8) -> u16 {
     let x = (c >> 8) ^ u16::from(b);
     let x = x ^ (x >> 4);
     (c << 8) ^ (x << 12) ^ (x << 5) ^ x
+}
+
+/// Checks sync (`AA 55`), major version, payload length, and CRC-16 of a complete raw frame.
+pub(crate) fn valid_frame_format(raw: &[u8]) -> bool {
+    if raw.len() < 13 || raw.len() > FILE {
+        return false;
+    }
+    if raw[0] != 170 || raw[1] != 85 || raw[2] >> 4 != VERSION >> 4 {
+        return false;
+    }
+    let len = raw[10] as usize;
+    if len > MAX || raw.len() != 13 + len {
+        return false;
+    }
+    let c = raw[2..11 + len].iter().copied().fold(65535, crc);
+    c == u16::from_le_bytes([raw[11 + len], raw[12 + len]])
 }
 
 pub struct Trame {

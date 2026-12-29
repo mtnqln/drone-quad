@@ -93,7 +93,7 @@ fn byte_by_byte_stream_delivers_assist_and_capabilities() {
     let mut link = SerialLink::new();
     let f1 = wire_frame(1, 1, 100, &ASSIST_DATA);
     for &b in &f1 {
-        link.push_rx(&[b]);
+        link.push_rx(0, &[b]);
     }
     assert_eq!(link.stats().rx_frames, 1);
     let req = step_until_drained(&mut link, 0, 125, 6).expect("assist accepted");
@@ -104,7 +104,7 @@ fn byte_by_byte_stream_delivers_assist_and_capabilities() {
 
     // Capabilities request -> TX reply framed in COBS.
     let f3 = wire_frame(3, 2, 100, &[]);
-    link.push_rx(&f3);
+    link.push_rx(1000, &f3);
     step_until_drained(&mut link, 1000, 125, 4);
     let reply = link.port_mut().reponse().expect("capabilities reply");
     assert!(link.queue_tx(&reply));
@@ -148,7 +148,7 @@ fn single_byte_loss_and_bit_flip_then_clean_resync() {
         // Feed byte by byte and step every byte so f1 is processed before f2 arrives.
         let mut t = 0u64;
         for &b in &stream[..f1.len() - 1] {
-            link.push_rx(&[b]);
+            link.push_rx(t, &[b]);
             link.step(t);
             t += 125;
         }
@@ -160,7 +160,7 @@ fn single_byte_loss_and_bit_flip_then_clean_resync() {
             t += 125;
         }
         // Now deliver f2.
-        link.push_rx(&stream[f1.len() - 1..]);
+        link.push_rx(t, &stream[f1.len() - 1..]);
         let req = step_until_drained(&mut link, t, 125, 8)
             .unwrap_or_else(|| panic!("failed to resync on f2 after drop_idx={drop_idx}"));
         assert_eq!(req.throttle, 0.5);
@@ -172,9 +172,9 @@ fn single_byte_loss_and_bit_flip_then_clean_resync() {
         let mut link = SerialLink::new();
         let mut bad = f1.clone();
         bad[byte_idx] ^= 0x01;
-        link.push_rx(&bad);
+        link.push_rx(0, &bad);
         assert!(step_until_drained(&mut link, 0, 125, 8).is_none());
-        link.push_rx(&f2);
+        link.push_rx(2000, &f2);
         let req = step_until_drained(&mut link, 2000, 125, 8)
             .unwrap_or_else(|| panic!("failed to resync after bit flip at {byte_idx}"));
         assert_eq!(req.throttle, 0.5);
@@ -196,15 +196,15 @@ fn random_noise_never_accepted_and_resyncs_immediately() {
             x ^= x << 5;
             *b = x as u8;
         }
-        link.push_rx(&buf);
+        link.push_rx(t, &buf);
         assert!(link.step(t).is_none());
         t += 125;
     }
     assert_eq!(link.port().derniere(), None);
 
     // Leading 0x00 flushes any trailing non-zero noise, then a valid frame is accepted at once.
-    link.push_rx(&[DELIMITER]);
-    link.push_rx(&wire_frame(1, 1, 100, &ASSIST_DATA));
+    link.push_rx(t, &[DELIMITER]);
+    link.push_rx(t, &wire_frame(1, 1, 100, &ASSIST_DATA));
     let req = step_until_drained(&mut link, t, 125, 8).expect("resync after noise");
     assert_eq!(req.throttle, 0.5);
     assert_eq!(link.port().derniere(), Some(1));
@@ -218,11 +218,11 @@ fn false_aa55_in_noise_cannot_swallow_following_frame() {
     let fake_header = [0xAA, 0x55, 0x10, 0x01, 1, 0, 0, 0, 100, 0, 32, 0x11, 0x22];
     let mut enc = [0u8; MAX_WIRE];
     let n = cobs_encode(&fake_header, &mut enc).unwrap();
-    link.push_rx(&enc[..n]);
+    link.push_rx(0, &enc[..n]);
     // Feed one tick so Port starts reading the fake frame.
     link.step(0);
     // Now a real frame arrives right after.
-    link.push_rx(&wire_frame(1, 5, 100, &ASSIST_DATA));
+    link.push_rx(125, &wire_frame(1, 5, 100, &ASSIST_DATA));
     let req = step_until_drained(&mut link, 125, 125, 8).expect("real frame not swallowed");
     assert_eq!(req.throttle, 0.5);
     assert_eq!(link.port().derniere(), Some(5));
@@ -232,13 +232,13 @@ fn false_aa55_in_noise_cannot_swallow_following_frame() {
 fn long_nonzero_run_overflows_cleanly_and_resyncs() {
     let mut link = SerialLink::new();
     // 500 non-zero bytes without delimiter.
-    link.push_rx(&[0x55u8; 500]);
+    link.push_rx(0, &[0x55u8; 500]);
     assert_eq!(link.stats().rx_overflow, 1);
     assert!(step_until_drained(&mut link, 0, 125, 4).is_none());
 
     // Delimiter ends the overflowed run, next valid frame is accepted.
-    link.push_rx(&[DELIMITER]);
-    link.push_rx(&wire_frame(1, 1, 100, &ASSIST_DATA));
+    link.push_rx(1000, &[DELIMITER]);
+    link.push_rx(1000, &wire_frame(1, 1, 100, &ASSIST_DATA));
     let req = step_until_drained(&mut link, 1000, 125, 8).expect("resync after overflow");
     assert_eq!(req.throttle, 0.5);
 }
@@ -247,16 +247,16 @@ fn long_nonzero_run_overflows_cleanly_and_resyncs() {
 fn line_error_discards_partial_frame_and_resyncs() {
     let mut link = SerialLink::new();
     let f1 = wire_frame(1, 1, 100, &ASSIST_DATA);
-    link.push_rx(&f1[..10]);
+    link.push_rx(0, &f1[..10]);
     link.on_line_error();
     assert_eq!(link.stats().rx_line_errors, 1);
     // Remaining bytes of f1 must not form a valid frame.
-    link.push_rx(&f1[10..]);
+    link.push_rx(100, &f1[10..]);
     assert!(step_until_drained(&mut link, 0, 125, 8).is_none());
 
     // Next clean frame works.
     let f2 = wire_frame(1, 2, 100, &ASSIST_DATA);
-    link.push_rx(&f2);
+    link.push_rx(2000, &f2);
     let req = step_until_drained(&mut link, 2000, 125, 8).expect("resync after line error");
     assert_eq!(req.throttle, 0.5);
     assert_eq!(link.port().derniere(), Some(2));
@@ -268,7 +268,7 @@ fn burst_keeps_only_newest_frame() {
     for seq in 1..=10u32 {
         let mut data = ASSIST_DATA;
         data[0..4].copy_from_slice(&(seq as f32).to_le_bytes());
-        link.push_rx(&wire_frame(1, seq, 100, &data));
+        link.push_rx(0, &wire_frame(1, seq, 100, &data));
     }
     assert_eq!(link.stats().rx_frames, 10);
     assert_eq!(link.stats().rx_replaced, 9);
@@ -296,7 +296,7 @@ fn safety_port_never_arms_or_commands_motors_when_pilot_disarmed() {
     for i in 0..4000u32 {
         let t = u64::from(i) * 125;
         if i % 160 == 0 {
-            link.push_rx(&wire_frame(1, i + 1, 100, &high_throttle));
+            link.push_rx(t, &wire_frame(1, i + 1, 100, &high_throttle));
         }
         let assist = link.step(t);
         let m = Mesures {
@@ -320,4 +320,130 @@ fn safety_port_never_arms_or_commands_motors_when_pilot_disarmed() {
         assert_eq!(s.moteurs, [0.0; 4]);
     }
     assert!(link.port().derniere().is_some());
+}
+
+#[test]
+fn staged_frame_expires_when_step_runs_later() {
+    // Point 1: a frame staged 10 s before step must NOT be accepted with a fresh TTL.
+    let mut link = SerialLink::new();
+    link.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    // 10 seconds elapse before step runs.
+    let req = step_until_drained(&mut link, 10_000_000, 125, 8);
+    assert!(req.is_none(), "10 s old staged frame must not be accepted");
+    assert_eq!(link.port().derniere(), None);
+    assert_eq!(link.stats().rx_expired, 1);
+
+    // Also verify a frame exceeding its own shorter TTL (50 ms) but below the 200 ms hard limit.
+    let mut link2 = SerialLink::new();
+    link2.push_rx(0, &wire_frame(1, 1, 50, &ASSIST_DATA));
+    let req2 = step_until_drained(&mut link2, 60_000, 125, 8);
+    assert!(req2.is_none(), "60 ms old frame with 50 ms TTL must expire");
+    assert_eq!(link2.port().derniere(), None);
+
+    // A frame staged 30 ms before step with 100 ms TTL keeps its true age (>= 30 ms) and expires at 100 ms.
+    let mut link3 = SerialLink::new();
+    link3.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let req3 = step_until_drained(&mut link3, 30_000, 125, 4).expect("still within 100 ms TTL");
+    assert!(req3.age_us >= 30_000, "age_us must include staging delay");
+    assert!(
+        link3.step(100_001).is_none(),
+        "frame must expire 100 ms after arrival, not 100 ms after step"
+    );
+}
+
+#[test]
+fn remove_then_capabilities_before_step_does_not_lose_remove() {
+    // Point 2a: remove then capabilities before a step must remove assistance AND reply.
+    let mut link = SerialLink::new();
+    link.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let req = step_until_drained(&mut link, 0, 125, 6);
+    assert!(req.is_some(), "initial assist active");
+
+    // Both remove and capabilities arrive before the next step.
+    link.push_rx(1000, &wire_frame(2, 2, 100, &[]));
+    link.push_rx(1000, &wire_frame(3, 3, 100, &[]));
+    let req = step_until_drained(&mut link, 1000, 125, 10);
+    assert!(
+        req.is_none(),
+        "remove must take effect even when followed by capabilities"
+    );
+    assert!(
+        link.port_mut().reponse().is_some(),
+        "capabilities reply must also be produced"
+    );
+    assert_eq!(link.port().derniere(), Some(3));
+}
+
+#[test]
+fn good_assist_followed_by_junk_cobs_is_still_applied() {
+    // Point 2b: a good assist followed by valid COBS junk (02 41 00) before step must still apply.
+    let mut link = SerialLink::new();
+    link.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    link.push_rx(0, &[0x02, 0x41, 0x00]); // decodes to [0x41], not a valid Port frame
+    let req = step_until_drained(&mut link, 0, 125, 8)
+        .expect("good assist must not be overwritten by junk COBS frame");
+    assert_eq!(req.throttle, 0.5);
+    assert_eq!(link.port().derniere(), Some(1));
+    assert_eq!(link.stats().rx_bad_framing, 1);
+}
+
+#[test]
+fn back_to_back_assist_at_115200_does_not_starve_at_1khz_or_500hz() {
+    // Point 3: back-to-back assist frames at 115200 baud (~11,520 B/s, 31 B/frame = ~371 frames/s)
+    // must be accepted cleanly at both 1 kHz (1000 us) and 500 Hz (2000 us) control ticks.
+    for tick_us in [1000u64, 2000u64] {
+        let mut link = SerialLink::new();
+        let mut stream = Vec::new();
+        for seq in 1..=371u32 {
+            stream.extend_from_slice(&wire_frame(1, seq, 100, &ASSIST_DATA));
+        }
+        // 115200 baud 8N1 = 11520 bytes/s -> ~86.8 us/byte.
+        // At 1 kHz: ~11.52 bytes/tick; at 500 Hz: ~23.04 bytes/tick.
+        let mut byte_idx = 0usize;
+        let mut accepted_seqs = 0u32;
+        let mut last_seq = None;
+        let mut t = 0u64;
+        while byte_idx < stream.len() {
+            let next_byte_idx = (((t + tick_us) as u128 * 11_520) / 1_000_000) as usize;
+            let end = next_byte_idx.min(stream.len());
+            if end > byte_idx {
+                link.push_rx(t, &stream[byte_idx..end]);
+                byte_idx = end;
+            }
+            let _ = link.step(t);
+            let cur = link.port().derniere();
+            if cur != last_seq && cur.is_some() {
+                accepted_seqs += 1;
+                last_seq = cur;
+            }
+            t += tick_us;
+        }
+        // Drain final staged frame(s).
+        for _ in 0..8 {
+            let _ = link.step(t);
+            let cur = link.port().derniere();
+            if cur != last_seq && cur.is_some() {
+                accepted_seqs += 1;
+                last_seq = cur;
+            }
+            t += tick_us;
+        }
+        assert!(
+            accepted_seqs >= 100,
+            "starvation at tick_us={tick_us}: only {accepted_seqs} of 371 frames accepted"
+        );
+    }
+}
+
+#[test]
+fn line_error_while_idle_does_not_discard_next_good_frame() {
+    // Minor: a line error while idle must not discard the next clean frame.
+    let mut link = SerialLink::new();
+    link.on_line_error();
+    assert_eq!(link.stats().rx_line_errors, 1);
+    link.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let req = step_until_drained(&mut link, 0, 125, 8)
+        .expect("line error while idle must not discard next good frame");
+    assert_eq!(req.throttle, 0.5);
+    assert_eq!(link.port().derniere(), Some(1));
 }

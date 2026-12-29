@@ -5,9 +5,12 @@
 //! body, a single delimiter unambiguously terminates any corrupted or truncated run and allows
 //! immediate resynchronization on the next frame.
 //!
-//! The transport keeps at most one decoded receive frame (newest wins) so an overloaded link
-//! cannot hide command age. It delegates all command decoding and authority to [`Port`], which
-//! can never arm the drone or command motors.
+//! The transport validates COBS and [`Port`] frame framing/CRC before queueing, records each
+//! frame's arrival timestamp so delayed frames cannot receive a fresh TTL, finishes draining
+//! the active frame before switching (preventing starvation under back-to-back traffic), and
+//! buffers distinct waiting commands while coalescing consecutive waiting assist frames.
+//! It delegates all command decoding and authority to [`Port`], which can never arm the drone
+//! or command motors.
 
 use controle::guard::Request;
 
@@ -21,6 +24,10 @@ pub const MAX_ENCODED: usize = MAX_RAW + 1;
 pub const MAX_WIRE: usize = MAX_ENCODED + 1;
 /// Unambiguous wire frame delimiter.
 pub const DELIMITER: u8 = 0x00;
+/// Number of complete decoded frames buffered while [`Port`] drains the active frame.
+pub const RX_QUEUE_CAP: usize = 4;
+
+const KIND_ASSIST: u8 = 1;
 
 /// Encodes `input` (`1..=MAX_RAW` bytes) using COBS plus a trailing [`DELIMITER`] into `out`.
 ///
@@ -93,20 +100,41 @@ pub fn cobs_decode(encoded: &[u8], out: &mut [u8]) -> Option<usize> {
 /// Counters for the byte-stream transport layer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LinkStats {
-    /// Complete COBS frames decoded and staged for [`Port`].
+    /// Complete valid COBS+Port frames decoded and queued for [`Port`].
     pub rx_frames: u32,
-    /// Wire frames rejected by COBS decoding.
+    /// Wire frames rejected by COBS decoding or Port sync/length/CRC checks.
     pub rx_bad_framing: u32,
     /// Runs of non-delimiter bytes exceeding [`MAX_ENCODED`].
     pub rx_overflow: u32,
     /// Hardware UART line errors reported via [`SerialLink::on_line_error`].
     pub rx_line_errors: u32,
-    /// Staged frames overwritten by a newer frame before draining finished.
+    /// Queued frames coalesced or evicted when the receive queue was full.
     pub rx_replaced: u32,
+    /// Staged frames discarded because their age exceeded the port validity limit before draining.
+    pub rx_expired: u32,
     /// Outgoing wire frames queued via [`SerialLink::queue_tx`].
     pub tx_frames: u32,
     /// Outgoing frames dropped because the previous TX frame was still draining.
     pub tx_dropped: u32,
+}
+
+#[derive(Clone, Copy)]
+struct StagedFrame {
+    buf: [u8; MAX_RAW],
+    len: usize,
+    arrival_us: u64,
+}
+
+impl StagedFrame {
+    const EMPTY: Self = Self {
+        buf: [0; MAX_RAW],
+        len: 0,
+        arrival_us: 0,
+    };
+
+    const fn kind(&self) -> u8 {
+        self.buf[3]
+    }
 }
 
 /// Generic, bounded, `no_std` serial transport wrapping [`Port`].
@@ -114,11 +142,13 @@ pub struct SerialLink {
     port: Port,
     rx_wire: [u8; MAX_ENCODED],
     rx_len: usize,
+    rx_start_us: u64,
     rx_discard_until_delim: bool,
-    pending: [u8; MAX_RAW],
-    pending_len: usize,
-    pending_pos: usize,
-    need_fin: bool,
+    active: StagedFrame,
+    active_pos: usize,
+    queue: [StagedFrame; RX_QUEUE_CAP],
+    q_head: usize,
+    q_len: usize,
     tx_wire: [u8; MAX_WIRE],
     tx_len: usize,
     tx_pos: usize,
@@ -152,11 +182,13 @@ impl SerialLink {
             },
             rx_wire: [0; MAX_ENCODED],
             rx_len: 0,
+            rx_start_us: 0,
             rx_discard_until_delim: false,
-            pending: [0; MAX_RAW],
-            pending_len: 0,
-            pending_pos: 0,
-            need_fin: false,
+            active: StagedFrame::EMPTY,
+            active_pos: 0,
+            queue: [StagedFrame::EMPTY; RX_QUEUE_CAP],
+            q_head: 0,
+            q_len: 0,
             tx_wire: [0; MAX_WIRE],
             tx_len: 0,
             tx_pos: 0,
@@ -166,6 +198,7 @@ impl SerialLink {
                 rx_overflow: 0,
                 rx_line_errors: 0,
                 rx_replaced: 0,
+                rx_expired: 0,
                 tx_frames: 0,
                 tx_dropped: 0,
             },
@@ -187,17 +220,19 @@ impl SerialLink {
         &mut self.port
     }
 
-    /// Feeds raw bytes received from the UART (ISR, DMA, or polling).
+    /// Feeds raw bytes received from the UART (ISR, DMA, or polling) at time `t` (µs).
     ///
+    /// The arrival timestamp of the first byte of each wire frame is preserved so a frame
+    /// staged before [`SerialLink::step`] cannot receive a fresh TTL.
     /// Empty delimiters (`0x00` with no preceding bytes) are silently ignored so senders may
     /// prepend a `0x00` sync byte before a frame.
-    pub fn push_rx(&mut self, bytes: &[u8]) {
+    pub fn push_rx(&mut self, t: u64, bytes: &[u8]) {
         for &b in bytes {
-            self.push_rx_byte(b);
+            self.push_rx_byte(t, b);
         }
     }
 
-    fn push_rx_byte(&mut self, b: u8) {
+    fn push_rx_byte(&mut self, t: u64, b: u8) {
         if b == DELIMITER {
             if self.rx_discard_until_delim {
                 self.rx_discard_until_delim = false;
@@ -209,19 +244,16 @@ impl SerialLink {
             }
             let mut decoded = [0u8; MAX_RAW];
             match cobs_decode(&self.rx_wire[..self.rx_len], &mut decoded) {
-                Some(n) => {
-                    if self.pending_pos < self.pending_len {
-                        self.stats.rx_replaced = self.stats.rx_replaced.saturating_add(1);
-                        if self.pending_pos > 0 {
-                            self.need_fin = true;
-                        }
-                    }
-                    self.pending[..n].copy_from_slice(&decoded[..n]);
-                    self.pending_len = n;
-                    self.pending_pos = 0;
+                Some(n) if crate::valid_frame_format(&decoded[..n]) => {
+                    let frame = StagedFrame {
+                        buf: decoded,
+                        len: n,
+                        arrival_us: self.rx_start_us,
+                    };
+                    self.enqueue_frame(frame);
                     self.stats.rx_frames = self.stats.rx_frames.saturating_add(1);
                 }
-                None => {
+                _ => {
                     self.stats.rx_bad_framing = self.stats.rx_bad_framing.saturating_add(1);
                 }
             }
@@ -231,6 +263,10 @@ impl SerialLink {
 
         if self.rx_discard_until_delim {
             return;
+        }
+
+        if self.rx_len == 0 {
+            self.rx_start_us = t;
         }
 
         if self.rx_len < MAX_ENCODED {
@@ -243,33 +279,83 @@ impl SerialLink {
         }
     }
 
+    fn enqueue_frame(&mut self, frame: StagedFrame) {
+        // Coalesce consecutive waiting assist frames so the freshest assist wins without
+        // dropping distinct commands (such as remove or capabilities) or aborting the active frame.
+        if frame.kind() == KIND_ASSIST && self.q_len > 0 {
+            let tail_idx = (self.q_head + self.q_len - 1) % RX_QUEUE_CAP;
+            if self.queue[tail_idx].kind() == KIND_ASSIST {
+                self.queue[tail_idx] = frame;
+                self.stats.rx_replaced = self.stats.rx_replaced.saturating_add(1);
+                return;
+            }
+        }
+        if self.q_len == RX_QUEUE_CAP {
+            self.q_head = (self.q_head + 1) % RX_QUEUE_CAP;
+            self.q_len -= 1;
+            self.stats.rx_replaced = self.stats.rx_replaced.saturating_add(1);
+        }
+        let idx = (self.q_head + self.q_len) % RX_QUEUE_CAP;
+        self.queue[idx] = frame;
+        self.q_len += 1;
+    }
+
     /// Signals a UART hardware error (framing, parity, overrun, or break).
     ///
-    /// Discards the in-progress wire frame until the next [`DELIMITER`] so broken bytes cannot
-    /// be merged with the next frame.
+    /// When mid-frame, discards the partial wire frame until the next [`DELIMITER`] so broken
+    /// bytes cannot be merged with the next frame. When idle, records the error without
+    /// discarding the next clean frame.
     pub fn on_line_error(&mut self) {
         self.stats.rx_line_errors = self.stats.rx_line_errors.saturating_add(1);
-        self.rx_len = 0;
-        self.rx_discard_until_delim = true;
+        if self.rx_len > 0 {
+            self.rx_len = 0;
+            self.rx_discard_until_delim = true;
+        }
     }
 
     /// Runs one control-loop tick at time `t` (µs).
     ///
-    /// Feeds up to [`crate::BUDGET`] bytes of the staged decoded frame into [`Port::pas`] and
+    /// Feeds up to [`crate::BUDGET`] bytes of the active decoded frame into [`Port::pas`] and
     /// returns the active assistance [`Request`], if any. Never arms or commands motors.
     pub fn step(&mut self, t: u64) -> Option<Request> {
-        if self.need_fin {
+        if self.active_pos < self.active.len
+            && t.wrapping_sub(self.active.arrival_us) > crate::FRAME_TTL_LIMIT_US
+        {
             self.port.fin();
-            self.need_fin = false;
+            self.active_pos = 0;
+            self.active.len = 0;
+            self.stats.rx_expired = self.stats.rx_expired.saturating_add(1);
         }
-        if self.pending_pos < self.pending_len {
-            let slice = &self.pending[self.pending_pos..self.pending_len];
-            let used = self.port.pas(t, slice);
-            self.pending_pos = (self.pending_pos + used).min(self.pending_len);
-            if self.pending_pos == self.pending_len {
-                self.pending_pos = 0;
-                self.pending_len = 0;
-                // Each COBS payload is one complete frame: flush any truncated Port state.
+
+        while self.active_pos >= self.active.len && self.q_len > 0 {
+            let next = self.queue[self.q_head];
+            self.q_head = (self.q_head + 1) % RX_QUEUE_CAP;
+            self.q_len -= 1;
+            if t.wrapping_sub(next.arrival_us) > crate::FRAME_TTL_LIMIT_US {
+                self.stats.rx_expired = self.stats.rx_expired.saturating_add(1);
+                continue;
+            }
+            self.active = next;
+            self.active_pos = 0;
+            break;
+        }
+
+        if self.active_pos < self.active.len {
+            // Pass arrival_us on the first chunk (at most BUDGET = 8 bytes, always < min valid
+            // frame length 13) so Port records the true arrival time as `debut`, and pass `t`
+            // on all subsequent chunks so Port enforces the exact TTL and age at delivery time.
+            let feed_t = if self.active_pos == 0 {
+                self.active.arrival_us
+            } else {
+                t
+            };
+            let slice = &self.active.buf[self.active_pos..self.active.len];
+            let used = self.port.pas(feed_t, slice);
+            self.active_pos = (self.active_pos + used).min(self.active.len);
+            if self.active_pos == self.active.len {
+                self.active_pos = 0;
+                self.active.len = 0;
+                // Each COBS payload is one complete frame: flush any leftover Port state.
                 self.port.fin();
             }
         } else {
