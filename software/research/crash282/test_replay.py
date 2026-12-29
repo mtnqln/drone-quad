@@ -54,6 +54,16 @@ class ReplayTests(unittest.TestCase):
         ))
         self.assertEqual(len({case.key for case in cases}), len(cases))
 
+    def test_reference_cut_uses_only_available_native_window(self):
+        frames = [
+            dict(tick=50, idle=False, brake_evaluated=True, dot=2., gates=[False, True, True, False]),
+            dict(tick=55, idle=False, brake_evaluated=True, dot=2., gates=[True] * 4),
+        ]
+        self.assertEqual(replay.braking_at_reference(frames, 55, 53), (25., "hold|peak"))
+        self.assertEqual(replay.braking_at_reference(frames, 55, 55), (27.5, "all_passed"))
+        self.assertEqual(replay.braking_at_reference(frames, 55, 56), (None, "already_cut"))
+        self.assertEqual(replay.braking_at_reference(frames, 55, 49), (None, "outside_trace"))
+
     def test_csv_is_deterministic_and_keeps_empty_values(self):
         rows = [{"seed": 2, "site": None}, {"seed": 1, "site": "yaw"}]
         a = replay.stable_csv(rows)
