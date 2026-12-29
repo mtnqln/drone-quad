@@ -22,9 +22,11 @@ MODES = (BASELINE, "gyro", "accel", "both", "torque", "oracle")
 CONFIRM_MODES = (BASELINE, "both", "torque", "oracle")
 CAMPAIGNS = {
     # Smoke uses disjoint seeds and stays out of the committed archives.
-    "smoke": (2299900, 1, MODES),
+    "smoke": (2299900, 1, (*MODES, "frame_oracle")),
     "measure": (2300000, 32, MODES),
     "confirm": (2350000, 200, CONFIRM_MODES),
+    "proxy-measure": (2300000, 32, (BASELINE, "frame_oracle")),
+    "proxy-confirm": (2351000, 200, (BASELINE, "frame_oracle")),
 }
 DRONES = ("grand-drone", "petit-drone")
 RATES = (1000, 2000)
@@ -113,11 +115,13 @@ def pair(rows, expected, modes):
         moments(row)
         if any(getattr(row, flag) not in (0, 1) for flag in FLAGS):
             raise ValueError(f"invalid flag: {row}")
-        if row.mode == "oracle":
+        if row.mode in ("oracle", "frame_oracle"):
             period = 1_000_000 // row.hz
+            max_lag = period if row.mode == "oracle" else 20_000
+            min_lag, max_lag = (period, max_lag) if row.corrected else (0, 0)
             quantum = 0.0005 if row.kernel == "fixed" else 3e-8
             if (not 0 <= row.clipped <= row.corrected * 2 or
-                    row.lag_us != (period if row.corrected else 0) or
+                    not min_lag <= row.lag_us <= max_lag or
                     not 0 <= row.quant_rad <= quantum + 1e-15 or row.correction_rad < 0):
                 raise ValueError(f"invalid oracle accounting: {row}")
         elif any((row.corrected, row.clipped, row.lag_us, row.quant_rad, row.correction_rad)):
@@ -133,8 +137,9 @@ def pair(rows, expected, modes):
             raise ValueError(f"mispaired seeds: {variants}")
         if "original" in variants and not matches_baseline(variants["original"], variants[BASELINE]):
             raise ValueError(f"baseline mismatch: {variants}")
-    if "oracle" in modes and not any(p["oracle"].corrected for p in pairs.values()):
-        raise ValueError("oracle did not intervene")
+    for mode in ("oracle", "frame_oracle"):
+        if mode in modes and not any(p[mode].corrected for p in pairs.values()):
+            raise ValueError(f"{mode} did not intervene")
     return pairs
 
 
@@ -200,7 +205,7 @@ panic = "abort"
          "        ctrl.etat(t_us, &avant);\n        ctrl.tension(battery.as_ref().map(Battery::voltage_v));")
     args = ["--offline", "--release", "--target-dir", OUT / "target"]
     if test:
-        subprocess.run([*CARGO, "test", *args, "study::tests"], cwd=work, check=True)
+        subprocess.run([*CARGO, "test", *args, "study::"], cwd=work, check=True)
     subprocess.run([*CARGO, "build", *args], cwd=work, check=True)
     return OUT / "target/release/approach"
 
@@ -319,15 +324,20 @@ def campaign(name):
 
 
 def audit():
-    seen = set()
-    for name in ("measure", "confirm"):
-        _, count, modes = CAMPAIGNS[name]
+    seen = {}
+    for name in ("measure", "confirm", "proxy-measure", "proxy-confirm"):
+        base, count, modes = CAMPAIGNS[name]
         raw = gzip.decompress((HERE / f"{name}.tsv.gz").read_bytes()).decode()
         paired = checked_rows(raw, count, modes)
-        seeds = {p[BASELINE].seed for p in paired.values()}
-        if seen & seeds:
-            raise ValueError("diagnostic and confirmation seeds overlap")
-        seen.update(seeds)
+        baseline = {k: p[BASELINE] for k, p in paired.items()}
+        if base in seen:
+            if baseline != seen[base]:
+                raise ValueError("repeated diagnostic baseline differs")
+        else:
+            seeds = {r.seed for r in baseline.values()}
+            if any(seeds & {r.seed for r in old.values()} for old in seen.values()):
+                raise ValueError("diagnostic and confirmation seeds overlap")
+            seen[base] = baseline
         for kind, data in zip(("cells", "primary"), summaries(paired, count, modes)):
             if (HERE / f"{name}-{kind}.tsv").read_text() != data:
                 raise ValueError(f"summary mismatch: {name}-{kind}")

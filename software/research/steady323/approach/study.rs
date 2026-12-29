@@ -46,10 +46,19 @@ struct Intervention {
     correction_rad: f64,
 }
 
+struct CorrectedFrame {
+    stamp_us: u64,
+    estimate_us: u64,
+    original_axes: [f64; 3],
+    corrected_axes: [f64; 3],
+}
+
 struct TruthProxy<'a, C> {
     inner: C,
     fixed: bool,
     enabled: bool,
+    frame_held: bool,
+    frame: Option<CorrectedFrame>,
     period_us: u64,
     airborne: Option<(u64, [f64; 3])>,
     previous: Option<(u64, [f64; 3], [f64; 3])>,
@@ -76,35 +85,8 @@ impl<C: Controleur> Controleur for TruthProxy<'_, C> {
         mut radio: Option<Consigne>,
         aide: Option<Consigne>,
     ) -> Sortie {
-        if self.enabled {
-            if let (Some((time, _)), Some((previous, estimate, truth)), Some(cmd)) =
-                (self.airborne, self.previous, &mut radio)
-            {
-                if time == imu.temps_us
-                    && time.checked_sub(previous) == Some(self.period_us)
-                    && cmd.active
-                    && (0..=500_000).contains(&cmd.age_us)
-                {
-                    self.stats.corrected += 1;
-                    self.stats.lag_us = self.stats.lag_us.max(time - previous);
-                    for axis in 0..2 {
-                        let (bounded, clipped) =
-                            requested_tilt(cmd.axes[axis], estimate[axis], truth[axis]);
-                        self.stats.clipped += u64::from(clipped);
-                        let encoded = if self.fixed {
-                            (bounded * 1000.0).round() / 1000.0
-                        } else {
-                            f64::from(bounded as f32)
-                        };
-                        self.stats.quant_rad = self.stats.quant_rad.max((encoded - bounded).abs());
-                        self.stats.correction_rad = self
-                            .stats
-                            .correction_rad
-                            .max((bounded - cmd.axes[axis]).abs());
-                        cmd.axes[axis] = bounded;
-                    }
-                }
-            }
+        if let Some(cmd) = &mut radio {
+            self.correct_radio(imu.temps_us, cmd);
         }
         let output = self.inner.pas(imu, radio, aide);
         self.previous = self
@@ -112,6 +94,61 @@ impl<C: Controleur> Controleur for TruthProxy<'_, C> {
             .filter(|(time, _)| *time == imu.temps_us && output.mode == Mode::Pilote)
             .map(|(time, truth)| (time, output.angles, truth));
         output
+    }
+}
+
+impl<C> TruthProxy<'_, C> {
+    fn correct_radio(&mut self, time: u64, cmd: &mut Consigne) {
+        if !self.enabled || !cmd.active || !(0..=500_000).contains(&cmd.age_us) {
+            return;
+        }
+        let Some(stamp_us) = time.checked_sub(cmd.age_us as u64) else {
+            return;
+        };
+        if self.frame_held && cmd.age_us != 0 {
+            if let Some(frame) = &self.frame {
+                if stamp_us == frame.stamp_us && cmd.axes == frame.original_axes {
+                    cmd.axes = frame.corrected_axes;
+                    self.stats.lag_us = self.stats.lag_us.max(time - frame.estimate_us);
+                }
+            }
+            return;
+        }
+        let (Some((state_us, _)), Some((previous, estimate, truth))) =
+            (self.airborne, self.previous)
+        else {
+            return;
+        };
+        if state_us != time || time.checked_sub(previous) != Some(self.period_us) {
+            return;
+        }
+
+        let original_axes = cmd.axes;
+        self.stats.corrected += 1;
+        self.stats.lag_us = self.stats.lag_us.max(time - previous);
+        for axis in 0..2 {
+            let (bounded, clipped) = requested_tilt(cmd.axes[axis], estimate[axis], truth[axis]);
+            self.stats.clipped += u64::from(clipped);
+            let encoded = if self.fixed {
+                (bounded * 1000.0).round() / 1000.0
+            } else {
+                f64::from(bounded as f32)
+            };
+            self.stats.quant_rad = self.stats.quant_rad.max((encoded - bounded).abs());
+            self.stats.correction_rad = self
+                .stats
+                .correction_rad
+                .max((bounded - cmd.axes[axis]).abs());
+            cmd.axes[axis] = bounded;
+        }
+        if self.frame_held {
+            self.frame = Some(CorrectedFrame {
+                stamp_us,
+                estimate_us: previous,
+                original_axes,
+                corrected_axes: cmd.axes,
+            });
+        }
     }
 }
 
@@ -129,7 +166,9 @@ fn fly<C: Controleur>(
         TruthProxy {
             inner,
             fixed,
-            enabled: mode == "oracle",
+            enabled: matches!(mode, "oracle" | "frame_oracle"),
+            frame_held: mode == "frame_oracle",
+            frame: None,
             period_us: u64::from(1_000_000 / hz),
             airborne: None,
             previous: None,
@@ -165,7 +204,7 @@ pub fn run(args: &[String]) {
             for mode in &args[3..] {
                 let mut spec = sampled;
                 match mode.as_str() {
-                    "baseline" | "oracle" => {}
+                    "baseline" | "oracle" | "frame_oracle" => {}
                     "gyro" => spec.essai.capteurs.biais_gyro = [0.0; 3],
                     "accel" => spec.essai.capteurs.biais_accel = [0.0; 3],
                     "both" => {
@@ -306,6 +345,8 @@ mod frame_tests {
             inner: Capture::default(),
             fixed: false,
             enabled: true,
+            frame_held: true,
+            frame: None,
             period_us: 1000,
             airborne: None,
             previous: None,
@@ -336,5 +377,11 @@ mod frame_tests {
         proxy.airborne = Some((21_000, [0.0; 3]));
         proxy.pas(&imu, Some(radio), None);
         assert_eq!(proxy.inner.0, first);
+
+        imu.temps_us = 22_000;
+        radio.age_us = 0;
+        proxy.airborne = Some((22_000, [0.0; 3]));
+        proxy.pas(&imu, Some(radio), None);
+        assert_eq!(proxy.inner.0, [1e-5, 0.0, 0.0]);
     }
 }
