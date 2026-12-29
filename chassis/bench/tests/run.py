@@ -23,7 +23,7 @@ _spec = importlib.util.spec_from_file_location('bench_run', BENCH / 'run.py')
 bench_run = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bench_run)
 from common import load_limits
-from cases import EXISTING, NEVER_FAIL, NOTES, PAIRS, PATCHED_PAIRS
+from cases import EXISTING, GRAND_PAIRS, NEVER_FAIL, NOTES, PAIRS, PATCHED_PAIRS, VERSION_PAIRS
 
 MAX_PROCS = 3
 
@@ -38,14 +38,15 @@ def patched_limits(dest, ident, value):
     return dest
 
 
-def run_one(name, params, out_dir, patch=None):
+def run_one(name, params, out_dir, patch=None, drone='petit-drone'):
     """Run one design in this process via bench_run.bench(jobs=1) and write summary.json."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    mod = 'base_grand' if drone == 'grand-drone' else 'base'
     adapter = out_dir / 'adapter.py'
     adapter.write_text(
         f'import sys\nsys.path.insert(0, {str(TESTS)!r})\n'
-        f'from base import adapter\nglobals().update(adapter(**{params!r}))\n'
+        f'from {mod} import adapter\nglobals().update(adapter(**{params!r}))\n'
     )
     limits_file = patched_limits(out_dir / 'limits.yaml', *patch) if patch else None
     r = bench_run.bench(adapter, out=out_dir / 'out', jobs=1, limits_file=limits_file, say=lambda s: None)
@@ -62,13 +63,14 @@ def run_one(name, params, out_dir, patch=None):
     return summary
 
 
-def worker_cmd(name, params, out_dir, patch=None):
-    payload = json.dumps(dict(name=name, params=params, out_dir=str(out_dir), patch=patch))
+def worker_cmd(name, params, out_dir, patch=None, drone='petit-drone'):
+    payload = json.dumps(dict(name=name, params=params, out_dir=str(out_dir), patch=patch, drone=drone))
     return [sys.executable, '-B', str(HERE), '--worker', payload]
 
 
 def check_coverage():
-    all_limits = set(load_limits())
+    all_limits_map = load_limits()
+    all_limits = set(all_limits_map)
     pair_ids = {p.limit for p in PAIRS}
     existing_ids = set(EXISTING)
     never_ids = set(NEVER_FAIL)
@@ -82,6 +84,14 @@ def check_coverage():
         errors.append(f'limits not covered: {sorted(missing)}')
     if unknown:
         errors.append(f'unknown limit ids: {sorted(unknown)}')
+    grand_ids = {p.limit for p in GRAND_PAIRS} | {l for p in GRAND_PAIRS for l in p.want}
+    diff_grand = {
+        ident for ident, item in all_limits_map.items()
+        if item['status'] != 'a_definir' and item['value']['grand-drone'] != item['value']['petit-drone']
+    }
+    missing_grand = diff_grand - grand_ids
+    if missing_grand:
+        errors.append(f'grand-drone differing limits missing GRAND_PAIRS: {sorted(missing_grand)}')
     return errors
 
 
@@ -102,7 +112,7 @@ def evaluate(kind, pair, summary):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('only', nargs='*', help='optional limit ids to run')
+    ap.add_argument('only', nargs='*', help='optional limit ids, drone names (grand-drone/petit-drone), or group (grand/version/patched) to run')
     ap.add_argument('--jobs', type=int, default=MAX_PROCS, help=f'max parallel processes (1..{MAX_PROCS})')
     ap.add_argument('--no-patched', action='store_true', help='skip patched limits.yaml tests')
     ap.add_argument('--worker', help=argparse.SUPPRESS)
@@ -110,7 +120,7 @@ def main():
 
     if args.worker:
         d = json.loads(args.worker)
-        run_one(d['name'], d['params'], d['out_dir'], d['patch'])
+        run_one(d['name'], d['params'], d['out_dir'], d['patch'], d.get('drone', 'petit-drone'))
         return 0
 
     cov_errors = check_coverage()
@@ -119,17 +129,26 @@ def main():
             print('FAIL  coverage:', e)
         return 1
 
+    def match(p, group):
+        if not args.only:
+            return True
+        return any(tok in (p.limit, p.drone, group, p.label) for tok in args.only)
+
     jobs = max(1, min(args.jobs, MAX_PROCS))
-    selected = [p for p in PAIRS if not args.only or p.limit in args.only]
-    patched = [] if args.no_patched else [p for p in PATCHED_PAIRS if not args.only or p.limit in args.only]
-    if args.only and not selected and not patched:
+    selected = [p for p in PAIRS if match(p, 'petit')]
+    grand = [p for p in GRAND_PAIRS if match(p, 'grand')]
+    versions = [p for p in VERSION_PAIRS if match(p, 'version')]
+    patched = [] if args.no_patched else [p for p in PATCHED_PAIRS if match(p, 'patched')]
+    if args.only and not (selected or grand or versions or patched):
         print('FAIL  no matching limit id:', args.only)
         return 1
 
     work = []
     seen = {}
-    for p in selected + patched:
-        tag = p.limit.replace('.', '_') + ('_patched' if p.patch_limit else '')
+    for p in selected + grand + versions + patched:
+        prefix = 'grand__' if p.drone == 'grand-drone' else ''
+        suffix = f'_{p.label}' if p.label else ''
+        tag = prefix + p.limit.replace('.', '_') + suffix + ('_patched' if p.patch_limit else '')
         seen[tag] = seen.get(tag, 0) + 1
         if seen[tag] > 1: tag = f'{tag}_{seen[tag]}'   # several pairs for one limit: unique output dir
         work.append((f'{tag}__bad', 'bad', p, p.bad))
@@ -143,7 +162,7 @@ def main():
         cpu_pool.put(cpus[-(1 + (i % len(cpus)))])
 
     start = time.time()
-    print(f'Running {len(work)} designs ({len(selected)} active pairs + {len(patched)} patched) with {jobs} process(es)...', flush=True)
+    print(f'Running {len(work)} designs ({len(selected)} petit + {len(grand)} grand + {len(versions)} version + {len(patched)} patched) with {jobs} process(es)...', flush=True)
     results = {}
 
     def launch(item):
@@ -153,7 +172,7 @@ def main():
         t0 = time.time()
         try:
             proc = subprocess.run(
-                worker_cmd(name, params, out_dir, pair.patch_limit),
+                worker_cmd(name, params, out_dir, pair.patch_limit, pair.drone),
                 preexec_fn=lambda c=cpu: os.sched_setaffinity(0, {c}),
                 capture_output=True, text=True,
             )
@@ -192,7 +211,7 @@ def main():
     total = len(results)
     all_ok = (passed == total) and never_ok
     print(f'\nSUMMARY: {passed}/{total} designs matched expected verdict in {time.time() - start:.0f} s '
-          f'({len(EXISTING)} existing + {len(PAIRS)} new pairs + {len(NEVER_FAIL)} never-fail = {len(load_limits())} limits)')
+          f'({len(EXISTING)} existing + {len(PAIRS)} petit + {len(GRAND_PAIRS)} grand + {len(VERSION_PAIRS)} version + {len(PATCHED_PAIRS)} patched + {len(NEVER_FAIL)} never-fail; {len(load_limits())} limits)')
     return 0 if all_ok else 1
 
 
