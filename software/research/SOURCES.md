@@ -864,7 +864,10 @@ Both were chosen on tuning flights (base 1390000) only. One paired run on new se
 cell) and no single flight more than 15 ms later. The old delay is printed, not judged. Existing tests, cycles, dangers and
 jumps as in round two. One failure refuses both kernels.
 
-**Round three result: accepted, the patch is in both kernels.** Every point passed on the single run
+**Withdrawn (issue 365): the patch is no longer in the kernels.** Its fault flights missed takeoffs where the extra
+integral loses a motor cut ([pull request 364](https://github.com/mtnqln/drone-quad/pull/364)). The gains below are given up.
+
+**Round three result: accepted then.** Every point passed on the single run
 ([verdict](integral-313-r3-judge.txt), [old](integral-313-r3-old.tsv), [new](integral-313-r3-new.tsv)). Simulation only.
 
 - Weak-motor error: grand 6.4 to 3.5°, petit 5.3 to 2.8° (43.4 to 51.6 % less in the eight cells).
@@ -1973,6 +1976,10 @@ trials cut as with the old one.
 contest copy. No candidate keeps its benefit without missing cuts. A new version must first pass
 these takeoff trials. Until then, nothing here allows a propeller test on the strength of the
 issue 313 result.
+
+**Applied (issue 365).** On 36,000 takeoffs with the seeds of this study and 36,000 with new ones (2900000), the new
+kernels give the same rows as the kernels before PR 317: no cut lost. Same on 12,000 hard flights (seeds 2910000) and
+8,000 throws (2920000). [`takeoff_cuts.rs`](../simu/tests/takeoff_cuts.rs) keeps twelve of the lost cuts.
 
 Not tested: hardware, takeoffs longer than 20 s, other plants than the two assumed ones, stops after
 a loss in flight. The candidates were tried once on the same seeds that showed the fault.

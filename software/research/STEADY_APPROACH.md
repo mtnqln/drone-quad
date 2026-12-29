@@ -1,5 +1,7 @@
 # Steady-load tracking study
 
+The kernels measured here had the extra integral of issue 313, removed since for safety (issue 365). Nothing was rerun.
+
 Part of #323.
 
 **With a ground start, perfect gyro calibration gains nothing (0.1% on

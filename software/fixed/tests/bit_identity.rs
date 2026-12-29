@@ -1,6 +1,8 @@
 //! Deterministic bit-identity regression tests for the integer kernel.
 //! Every bit of every output field, stop tick, and cut reason must remain
 //! unchanged across internal optimizations.
+//! Issue 365 changed the rate and loaded-flight values on purpose: they are those of the
+//! kernel before PR 317.
 
 use fixed::{Command, CutReason, Fault, Kernel, Level, Mode, Output, Sample, Settings};
 
@@ -132,7 +134,7 @@ fn run_rate_flight(hz: u32, soft_descent: bool) -> (u64, Mode, Option<CutReason>
                     throttle: if i == 0 { 0 } else { 900 },
                 }),
             ),
-            // 1..3s: maneuvers with yaw wrap & trim activation
+            // 1..3s: maneuvers with yaw wrap and a steady load
             1..=2 => (
                 [
                     rng.range(-250, 250) as i16,
@@ -390,7 +392,7 @@ fn run_restart_and_gravity_recovery() -> u64 {
     h.finish()
 }
 
-fn run_trim_flight(hz: u32) -> u64 {
+fn run_loaded_flight(hz: u32) -> u64 {
     let cfg = Settings {
         hz,
         ..Settings::default()
@@ -405,7 +407,7 @@ fn run_trim_flight(hz: u32) -> u64 {
         let (gyro, axes, throttle) = if i < u64::from(hz) * 2 {
             ([d, -d, -160], [-270, 270, 0], if i == 0 { 0 } else { 900 })
         } else if i < u64::from(hz) * 2 + u64::from(hz) / 5 {
-            // Sudden knock deactivates trim.
+            // Sudden knock.
             ([4000, -4000, d], [-270, 270, 0], 900)
         } else {
             // Low throttle unwind.
@@ -812,18 +814,18 @@ fn run_split_scenario(batch: usize) -> u64 {
 fn rate_flights_are_bit_identical() {
     type Expectation = (u32, bool, u64, Mode, Option<CutReason>, [u16; 4]);
     let expected: [Expectation; 12] = [
-        (400, true, 0xdaf71a2cddf687e3, Mode::Idle, None, [0; 4]),
-        (400, false, 0x7f58fd1d993ace2a, Mode::Idle, None, [0; 4]),
-        (500, true, 0xa7a7a50e4d445d60, Mode::Idle, None, [0; 4]),
-        (500, false, 0xc3da10e5188c9d1e, Mode::Idle, None, [0; 4]),
-        (1000, true, 0x400fb4168a621693, Mode::Idle, None, [0; 4]),
-        (1000, false, 0x3dea7eff8ad05b04, Mode::Idle, None, [0; 4]),
-        (2000, true, 0xf12872a3170911d8, Mode::Idle, None, [0; 4]),
-        (2000, false, 0x72b5f1bfb385eab4, Mode::Idle, None, [0; 4]),
-        (4000, true, 0xd7a446e27dec96a2, Mode::Idle, None, [0; 4]),
-        (4000, false, 0x9c304c40029419d9, Mode::Idle, None, [0; 4]),
-        (8000, true, 0xb28c6dd53f53b320, Mode::Idle, None, [0; 4]),
-        (8000, false, 0x0bce27bec7eb0473, Mode::Idle, None, [0; 4]),
+        (400, true, 0x374a57babdbefb96, Mode::Idle, None, [0; 4]),
+        (400, false, 0xfb2689ec58ec8160, Mode::Idle, None, [0; 4]),
+        (500, true, 0xd0c610d0c6033ee3, Mode::Idle, None, [0; 4]),
+        (500, false, 0xce95f3a5dff19dc0, Mode::Idle, None, [0; 4]),
+        (1000, true, 0xcb07be28b7ce881e, Mode::Idle, None, [0; 4]),
+        (1000, false, 0xe590a05c945113dc, Mode::Idle, None, [0; 4]),
+        (2000, true, 0x4624a20ed0d43931, Mode::Idle, None, [0; 4]),
+        (2000, false, 0x16c85a366c4e5c2e, Mode::Idle, None, [0; 4]),
+        (4000, true, 0x78727d033dc07ef8, Mode::Idle, None, [0; 4]),
+        (4000, false, 0x260e54ff319b2dc1, Mode::Idle, None, [0; 4]),
+        (8000, true, 0xa5424a068c4844cd, Mode::Idle, None, [0; 4]),
+        (8000, false, 0xf404a3ebd2a08502, Mode::Idle, None, [0; 4]),
     ];
     for (hz, soft, hash, mode, reason, motors) in expected {
         let got = run_rate_flight(hz, soft);
@@ -854,12 +856,12 @@ fn adversarial_and_recovery_are_bit_identical() {
     let rec = run_restart_and_gravity_recovery();
     assert_eq!(rec, 0x0d2e33fb662d0e0e, "restart_gravity got={rec:#018x}");
     for (hz, hash) in [
-        (500u32, 0x9c4ace4c303cb937u64),
-        (1000, 0xb9885cfd5d95a2ed),
-        (2000, 0x7367c39c930484c1),
+        (500u32, 0x01bbf533d72ff114u64),
+        (1000, 0xdf90184ed22b6046),
+        (2000, 0xdcebf77c9a4a16d5),
     ] {
-        let got = run_trim_flight(hz);
-        assert_eq!(got, hash, "trim hz={hz} got={got:#018x}");
+        let got = run_loaded_flight(hz);
+        assert_eq!(got, hash, "loaded hz={hz} got={got:#018x}");
     }
 }
 

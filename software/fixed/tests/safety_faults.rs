@@ -302,29 +302,22 @@ fn large_tilt_commands_stop_at_four_rad_per_second() {
 }
 
 #[test]
-fn only_below_eight_percent_releases_trim_after_a_loaded_start() {
-    for throttle in [159, 160, 161] {
+fn only_below_eight_percent_clears_the_integral() {
+    for throttle in [159, 160] {
         let mut b = Bench::armed(LEVEL);
-        let load = [-60, 60, 0];
-        // A load while spooling up inhibits trim until throttle drops.
         for _ in 0..40 {
-            expect(b.tick([0; 3], command(250, load)), None);
+            expect(b.tick([0; 3], command(250, [-60, 60, 0])), None);
         }
         expect(b.tick([0; 3], command(throttle, [0; 3])), None);
-        // Sustained three-axis load with uncommanded yaw. Within 300 ms
-        // boost must exceed the normal 0.8% integral authority per axis.
-        let mut out = b.tick([0, 0, -154], command(900, load));
-        for _ in 1..120 {
-            out = b.tick([0, 0, -154], command(900, load));
-        }
+        // No error left: only the stored pitch integral can split M1 and M2
+        // (roll carries the gyro dither).
+        let out = b.tick([0; 3], command(900, [0; 3]));
         expect(out, None);
-        // M1 and M4 have the same yaw. Their difference measures both axes.
-        let effort = f32::from(out.motors[0].abs_diff(out.motors[3])) / 8000.;
-        let proportional = 0.12 * 4.5 * 0.06;
         assert_eq!(
-            effort > proportional + 0.008 + 0.001,
+            out.motors[0] == out.motors[1],
             throttle < 160,
-            "{effort}"
+            "{:?}",
+            out.motors
         );
     }
 }
