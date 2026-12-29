@@ -11,6 +11,9 @@ mod control {
     }
 }
 #[allow(dead_code)]
+#[path = "../src/observer.rs"]
+mod observer;
+#[allow(dead_code)]
 #[path = "../src/power.rs"]
 mod power;
 #[allow(dead_code)]
@@ -1185,6 +1188,56 @@ mod limits {
             );
         }
     }
+
+    /// Unconfirmed takeoff: one tick at `first`, then `later`. Returns the cut tick.
+    fn takeoff(
+        d: &Drive,
+        angles: [i32; 3],
+        first: [i32; 3],
+        later: [i32; 3],
+    ) -> Option<(usize, CutReason)> {
+        let mut s = fresh(LEVEL);
+        assert_eq!(
+            check(&mut s, [0; 3], angles, first, LEVEL, d, DT, 300_000),
+            None
+        );
+        (1..=80).find_map(|i| {
+            check(&mut s, [0; 3], angles, later, LEVEL, d, DT, 300_000).map(|r| (i, r))
+        })
+    }
+
+    #[test]
+    fn spiral_speed_and_growth_cuts_are_exact() {
+        // speed = (x*x + y*y) / 1_000_000, rounded down. Each axis stays below
+        // the single-axis runaway rate and gain, so only the spiral can cut.
+        let d = drive([400_000, 400_000, 0], [0; 3]);
+        let run = |low: [i32; 2], high: [i32; 2]| {
+            takeoff(
+                &d,
+                [-200_000, -200_000, 0],
+                [-low[0], -low[1], 0],
+                [-high[0], -high[1], 0],
+            )
+        };
+        let cut = Some((55, CutReason::WildTakeoff));
+        // speed >= 4_840_000: 4_840_000 cuts, 4_839_999 does not.
+        let low = [500_000, 500_000];
+        assert_eq!(run(low, [1_600_000, 1_509_967]), cut);
+        assert_eq!(run(low, [1_600_010, 1_509_956]), None);
+        // speed - min >= 4_000_000: 5_000_000 - 1_000_000 cuts, one less does not.
+        let high = [1_600_000, 1_562_050];
+        assert_eq!(run([800_000, 600_000], high), cut);
+        assert_eq!(run([800_000, 600_001], high), None);
+    }
+
+    #[test]
+    fn takeoff_yaw_gain_limit_is_exact() {
+        // gain >= 800_000 over a minimum of 1 rad/s.
+        let d = drive([0, 0, 60_000], [0; 3]);
+        let run = |rate: i32| takeoff(&d, [0; 3], [0, 0, -1_000_000], [0, 0, -rate]);
+        assert_eq!(run(1_800_000), Some((60, CutReason::WildTakeoff)));
+        assert_eq!(run(1_799_999), None);
+    }
 }
 
 mod crate_limits {
@@ -1272,5 +1325,119 @@ mod crate_limits {
         // 1962 + 100 counts = 2062 -> 10_310_000 -> |force - 9_810_000| == 500_000 (not < 500_000).
         assert!(run_land(2062, 2_750_000, 6).is_some());
         assert_eq!(run_land(2061, 2_750_000, 6), None);
+    }
+
+    #[test]
+    fn filtered_arm_voltage_limit_is_exact() {
+        use super::power::Battery;
+        // The first reading seeds the filter, so it is the filtered voltage.
+        let can_arm = |mv: u16| {
+            let mut b = Battery::default();
+            b.step(Some(mv), 1000, true, 0);
+            b.can_arm(None)
+        };
+        assert!(can_arm(10_800));
+        assert!(!can_arm(10_799));
+    }
+
+    #[test]
+    fn descent_hard_timeout_and_support_edges_are_exact() {
+        use super::power::Descent;
+        let ground = [0, 0, 1962];
+        let base = 250_000;
+        // The motors stop at 10_000_000 us.
+        let at = |age| Descent::default().step(ground, 1_000, age, base);
+        assert!(at(9_999_999).is_some());
+        assert_eq!(at(10_000_000), None);
+
+        // Three 50 ms windows, one more, then a last one: 299_999 or 300_000 us.
+        let supported = |last_window| {
+            let mut d = Descent::default();
+            for i in 0..4 {
+                assert!(d
+                    .step(ground, 50_000, 3_000_000 + i * 50_000, base)
+                    .is_some());
+            }
+            d.step(ground, last_window, 3_200_000, base)
+        };
+        assert!(supported(99_999).is_some(), "299_999 us must not land");
+        assert_eq!(supported(100_000), None, "300_000 us must land");
+
+        // Support counts from age 2_600_000 and lands from age 3_000_000.
+        let first_counted = |first_age| {
+            let mut d = Descent::default();
+            d.step(ground, 50_000, first_age, base);
+            for _ in 0..4 {
+                d.step(ground, 50_000, 2_800_000, base);
+            }
+            d.step(ground, 50_000, 3_000_000, base)
+        };
+        assert!(first_counted(2_599_999).is_some());
+        assert_eq!(first_counted(2_600_000), None);
+        let landing_at = |age| {
+            let mut d = Descent::default();
+            for _ in 0..5 {
+                d.step(ground, 50_000, 2_700_000, base);
+            }
+            d.step(ground, 50_000, age, base)
+        };
+        assert!(landing_at(2_999_999).is_some());
+        assert_eq!(landing_at(3_000_000), None);
+    }
+
+    #[test]
+    fn start_tilt_exact_limit_arms_and_one_microradian_more_refuses() {
+        // small() is private: drive the estimated angle to exactly 400_000 or
+        // 400_001 urad while disarmed, then arm on the next tick. The pairs
+        // (side, z, gyro z) were searched: the estimate creeps towards the
+        // acceleration and the alternating yaw rate stops a gravity restart.
+        let try_arm = |axis: usize, want: i32, side: i16, z: i16, yaw: i16| -> Mode {
+            let mut k = Kernel::new(&Settings::default());
+            let mut accel = [0, 0, z];
+            accel[1 - axis] = side;
+            let sample = |t: u64, g: i16| Sample {
+                time_us: t,
+                imu_us: t,
+                gyro: [0, 0, g],
+                accel,
+                gyro_valid: true,
+                accel_valid: true,
+                battery_mv: Some(12_000),
+            };
+            let off = Command {
+                age_us: 0,
+                enabled: false,
+                axes: [0; 3],
+                throttle: 0,
+            };
+            for i in 0..6000u64 {
+                let t = (i + 1) * 1000;
+                let g = if (i / 2) % 2 == 0 { yaw } else { -yaw };
+                let o = k.step(&sample(t, g), Some(off));
+                if o.angles_urad.unwrap()[axis].abs() == want {
+                    let on = Command {
+                        enabled: true,
+                        ..off
+                    };
+                    return k.step(&sample(t + 1000, 0), Some(on)).mode;
+                }
+            }
+            panic!("axis {axis} never reached {want} urad");
+        };
+        // Roll (side = accel y) and pitch (side = accel x), both signs.
+        for axis in [0, 1] {
+            for sign in [1, -1] {
+                assert_eq!(
+                    try_arm(axis, 400_000, sign * 766, 1811, 40),
+                    Mode::Pilot,
+                    "axis {axis} sign {sign}"
+                );
+                assert_eq!(
+                    try_arm(axis, 400_001, sign * 765, 1808, 200),
+                    Mode::Idle,
+                    "axis {axis} sign {sign}"
+                );
+            }
+        }
     }
 }

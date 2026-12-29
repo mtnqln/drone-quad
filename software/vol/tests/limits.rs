@@ -969,6 +969,89 @@ mod limits {
         }
         assert_eq!(pitch_cut, Some((580, CutReason::Blocked)));
     }
+
+    #[test]
+    fn yaw_spin_99_percent_recheck_is_pinned() {
+        // Peak 8 rad/s, then exactly 99 % of it: still the same spin at 100 ms.
+        // One ulp lower restarts the timer, so the cut needs another 100 ms.
+        let run = |later: f32, ticks: usize| -> Option<usize> {
+            let mut s = fresh(9.81);
+            (1..=ticks).find(|&i| {
+                let yaw = if i == 1 { 8.0 } else { later };
+                tick(
+                    &mut s,
+                    [0.; 3],
+                    [0.; 3],
+                    [0., 0., yaw],
+                    LEVEL,
+                    motors(0., 0., 0.),
+                    0.5,
+                    1000,
+                ) == Some(CutReason::WildTakeoff)
+            })
+        };
+        let edge = 0.99_f32 * 8.0;
+        assert_eq!(run(edge, 120), Some(100));
+        assert_eq!(run(edge.next_down(), 199), None);
+        assert_eq!(run(edge.next_down(), 200), Some(200));
+    }
+
+    #[test]
+    fn descent_hard_timeout_and_support_edges_are_exact() {
+        use super::descent::Descent;
+        let ground = [0., 0., 9.81];
+        // LONGEST = 10_000_000 us.
+        let at = |age| Descent::default().step(ground, 1_000, age, 0.25);
+        assert!(at(9_999_999).is_some());
+        assert_eq!(at(10_000_000), None);
+
+        // Cut at 300_000 us of support: four 50 ms windows and one longer one.
+        let support = |last_window| {
+            let mut d = Descent::default();
+            for i in 0..4 {
+                assert!(d
+                    .step(ground, 50_000, 3_000_000 + i * 50_000, 0.25)
+                    .is_some());
+            }
+            assert!(d.step(ground, 50_000, 3_200_000, 0.25).is_some());
+            d.step(ground, last_window, 3_250_000, 0.25)
+        };
+        // 250_000 us so far; one more window of at least 50_000 us lands.
+        assert_eq!(support(50_000), None);
+        let just_short = |last_window| {
+            let mut d = Descent::default();
+            for i in 0..3 {
+                assert!(d
+                    .step(ground, 50_000, 3_000_000 + i * 50_000, 0.25)
+                    .is_some());
+            }
+            assert!(d.step(ground, 50_000, 3_150_000, 0.25).is_some());
+            d.step(ground, last_window, 3_200_000, 0.25)
+        };
+        assert!(just_short(99_999).is_some(), "299_999 us must not land");
+        assert_eq!(just_short(100_000), None, "300_000 us must land");
+
+        // Support counts from age 2_600_000 and lands from age 3_000_000.
+        let first_counted = |first_age| {
+            let mut d = Descent::default();
+            d.step(ground, 50_000, first_age, 0.25);
+            for _ in 0..4 {
+                d.step(ground, 50_000, 2_800_000, 0.25);
+            }
+            d.step(ground, 50_000, 3_000_000, 0.25)
+        };
+        assert!(first_counted(2_599_999).is_some());
+        assert_eq!(first_counted(2_600_000), None);
+        let landing_at = |age| {
+            let mut d = Descent::default();
+            for _ in 0..5 {
+                d.step(ground, 50_000, 2_700_000, 0.25);
+            }
+            d.step(ground, 50_000, age, 0.25)
+        };
+        assert!(landing_at(2_999_999).is_some());
+        assert_eq!(landing_at(3_000_000), None);
+    }
 }
 
 mod crate_limits {
@@ -1185,5 +1268,60 @@ mod crate_limits {
         }
         // Sixth window at 2_800k + 250k = 3_050_000 reaches 300_000 supported and cuts.
         assert_eq!(early.step([0., 0., 9.81], 50_000, 3_050_000, base), None);
+    }
+
+    #[test]
+    fn start_tilt_exact_limit_arms_and_one_ulp_more_refuses() {
+        // The estimate starts exactly at the profile angle. The side reading is
+        // gravity at 0.4 rad, so the estimate does not move. The vertical one is
+        // low: the norm is under 9.54 m/s², so a tilted kernel cannot restart
+        // from gravity and hide the refusal.
+        let try_arm = |axis: usize, want: f32| -> Mode {
+            let side = 9.81 * 0.4_f32.sin();
+            let accel = if axis == 0 {
+                [0., side, 8.5]
+            } else {
+                [-side, 0., 8.5]
+            };
+            let mut angles = [0.; 3];
+            angles[axis] = want;
+            let mut v: Vol<400> = Vol::initialiser(Profil {
+                gaz_descente: 0.25,
+                angles,
+                drag: 0.1,
+                frequence: 68.,
+                bande: None,
+            })
+            .unwrap();
+            let mut pas = |t: u64, enabled: bool| {
+                v.pas(
+                    Mesures {
+                        temps_us: t,
+                        imu_us: t,
+                        gyro: [0.; 3],
+                        accel,
+                        rpm: None,
+                        aide_demandee: false,
+                    },
+                    Some(Request {
+                        age_us: 0,
+                        enabled,
+                        axes: [0.; 3],
+                        throttle: 0.,
+                    }),
+                    None,
+                )
+            };
+            for i in 1..=10 {
+                let out = pas(i * 2500, false);
+                assert_eq!(out.angles[axis], want, "tick {i}");
+            }
+            pas(11 * 2500, true).mode
+        };
+        // START_TILT = 0.4 rad, on roll and on pitch.
+        for axis in [0, 1] {
+            assert_eq!(try_arm(axis, 0.4), Mode::Pilot, "axis {axis}");
+            assert_eq!(try_arm(axis, 0.4_f32.next_up()), Mode::Idle, "axis {axis}");
+        }
     }
 }
