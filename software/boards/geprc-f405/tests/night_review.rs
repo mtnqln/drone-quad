@@ -49,11 +49,10 @@ fn save_raw(memory: &Memory, tag: [u8; 4], tilt: u16) {
 /// drone) must recover to Confirmed and saved (arming Ok(())) in ONE save, not two.
 #[test]
 fn older_untagged_or_other_drone_two_saves_recovers_in_one_save() {
-    let other_tag = if cfg!(feature = "grand-drone") {
-        *b"PETT"
-    } else {
-        *b"GRND"
-    };
+    let mut other_tag = (firmware::profile::DRONE_TAG ^ 0x0101_0101).to_le_bytes();
+    if other_tag == [0xff; 4] {
+        other_tag[0] ^= 0x02;
+    }
     for (label, tag) in [
         ("older untagged image (2 saves)", [0xff; 4]),
         ("other drone (2 saves)", other_tag),
