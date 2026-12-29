@@ -997,6 +997,149 @@ mod limits {
     }
 
     #[test]
+    fn rp_peak2_smoothing_rate_and_hold_are_exact() {
+        // rp_peak2 decays by `dt * 100. * (rp_rate2 - rp_peak2)` when
+        // held == 0 or held >= 55_000, and stays frozen while 0 < held < 55_000.
+        // Tick 1 seeds opp_min = 1.0; tick 2 spikes to 4.0 (rp_peak2 = 16.0)
+        // with level angle so runaway does not start; tick 3 starts runaway
+        // (held == 0) and decays rp_peak2 once by 0.1 * (g^2 - 16.0).
+        // Exact f32 threshold: g^2 >= 0.9 * (16.0 + 0.1 * (g^2 - 16.0)).
+        let run = |rate: f32| -> (Option<CutReason>, Option<CutReason>) {
+            let mut s = fresh(9.81);
+            let m = motors(0.08, 0., 0.);
+            assert_eq!(
+                tick(
+                    &mut s,
+                    [0.; 3],
+                    [0.; 3],
+                    [-1.0, 0., 0.],
+                    LEVEL,
+                    m,
+                    0.5,
+                    1000
+                ),
+                None
+            );
+            assert_eq!(
+                tick(
+                    &mut s,
+                    [0.; 3],
+                    [0.; 3],
+                    [-4.0, 0., 0.],
+                    LEVEL,
+                    m,
+                    0.5,
+                    1000
+                ),
+                None
+            );
+            for i in 0..53 {
+                assert_eq!(
+                    tick(
+                        &mut s,
+                        [0.; 3],
+                        [-0.2, 0., 0.],
+                        [-rate, 0., 0.],
+                        LEVEL,
+                        m,
+                        0.5,
+                        1000
+                    ),
+                    None,
+                    "tick {i}"
+                );
+            }
+            // Advance runaway_us to 54_999 us (still < 55_000).
+            assert_eq!(
+                tick(
+                    &mut s,
+                    [0.; 3],
+                    [-0.2, 0., 0.],
+                    [-rate, 0., 0.],
+                    LEVEL,
+                    m,
+                    0.5,
+                    1999
+                ),
+                None
+            );
+            // Tick at held == 54_999 reaches runaway_us == 55_000 without decaying rp_peak2.
+            let at_55ms = tick(
+                &mut s,
+                [0.; 3],
+                [-0.2, 0., 0.],
+                [-rate, 0., 0.],
+                LEVEL,
+                m,
+                0.5,
+                1,
+            );
+            // Next tick sees held == 55_000 and decays rp_peak2 again.
+            let after_55ms = tick(
+                &mut s,
+                [0.; 3],
+                [-0.2, 0., 0.],
+                [-rate, 0., 0.],
+                LEVEL,
+                m,
+                0.5,
+                1000,
+            );
+            (at_55ms, after_55ms)
+        };
+        let threshold = (12.96_f32 / 0.91_f32).sqrt();
+        // Find the exact f32 boundary around threshold.
+        let mut hi = threshold;
+        while hi * hi < 0.9_f32 * (16.0_f32 + 0.001_f32 * 100.0_f32 * (hi * hi - 16.0_f32)) {
+            hi = hi.next_up();
+        }
+        let lo = hi.next_down();
+        assert_eq!(run(hi).0, Some(CutReason::WildTakeoff));
+        assert_eq!(run(lo), (None, Some(CutReason::WildTakeoff)));
+    }
+
+    #[test]
+    fn opposing_drive_sign_flip_resets_minimum_and_timer() {
+        // Flipping drive from negative (-1i8) to positive (1i8) must reset
+        // opp_min and runaway_us (kills 1i8 -> -1i8 and 1i8 -> 0i8; any
+        // distinct tag outside {0, -1}, such as 2i8, is equivalent).
+        let mut s = fresh(9.81);
+        for i in 1..=30 {
+            let g = if i == 1 { 1.0 } else { 3.0 };
+            assert_eq!(
+                tick(
+                    &mut s,
+                    [0.; 3],
+                    [0.2, 0., 0.],
+                    [g, 0., 0.],
+                    LEVEL,
+                    motors(-0.08, 0., 0.),
+                    0.5,
+                    1000,
+                ),
+                None,
+                "neg tick {i}"
+            );
+        }
+        for i in 1..=60 {
+            assert_eq!(
+                tick(
+                    &mut s,
+                    [0.; 3],
+                    [-0.2, 0., 0.],
+                    [-3.0, 0., 0.],
+                    LEVEL,
+                    motors(0.08, 0., 0.),
+                    0.5,
+                    1000,
+                ),
+                None,
+                "pos tick {i}"
+            );
+        }
+    }
+
+    #[test]
     fn descent_hard_timeout_and_support_edges_are_exact() {
         use super::descent::Descent;
         let ground = [0., 0., 9.81];
