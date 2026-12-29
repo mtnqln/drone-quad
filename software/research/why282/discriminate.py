@@ -21,11 +21,11 @@ def features(row):
     def numbers(key):
         return [float(v) for v in row[key].split("|")]
 
-    gx, gy, gz, ax, ay, az, cx, cy, cz, roll, pitch, _, *_, throttle = numbers("values")
+    gx, gy, gz, ax, ay, az, cx, cy, cz, roll, pitch, _, *_, throttle = numbers("obs_values")
     rx, ry, rz = numbers("obs_opposition")
     kx, ky, kz = numbers("obs_gain")
     dx, dy, dz = numbers("obs_drive")
-    return (*numbers("history"), math.hypot(gx, gy), abs(gz), az, math.hypot(ax, ay, az),
+    return (*numbers("obs_history"), math.hypot(gx, gy), abs(gz), az, math.hypot(ax, ay, az),
             max(abs(roll), abs(pitch)), math.hypot(cx, cy), abs(cz), throttle,
             float(row["obs_filtered_z"]), max(rx, ry), rz, max(kx, ky), kz,
             math.hypot(dx, dy), abs(dz), float(row["obs_healthy_us"])/1000,

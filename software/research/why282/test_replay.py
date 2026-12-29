@@ -45,3 +45,14 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(summary["healthy_keep_cut"], 1)
         holdout = [("f", {"scenario": "back"}, (2.,))]
         self.assertEqual(evaluate(healthy, holdout, rule)["fault_release"], 1)
+
+    def test_test9_uses_strict_twenty_ms_and_only_ground_baseline(self):
+        from summarize import audit
+        common = dict(ground="0", legacy="0", wrong="0", over="-1", ms="0",
+                      at_horizon_ms="0", guard="-1", stop="-1")
+        exact = dict(common, ms="20")
+        late = dict(common, ms="20.5")
+        air = dict(common, stop="1")
+        observed = audit([(common, exact), (common, late), (air, late)])
+        self.assertEqual(observed["flights_over_20ms"], 1)
+        self.assertEqual(observed["worst_extra_ms"], 20.5)

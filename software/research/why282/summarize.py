@@ -32,7 +32,7 @@ def audit(pairs):
         wrong_new_legacy=sum(air(b) and b["legacy"] == "1" for _, b in pairs),
         wrong_new_continuous=sum(wrong(b) for _, b in pairs),
         flights_over_20ms=sum(v > 20. for v in over),
-        worst_extra_ms=max(0., *over),
+        worst_extra_ms=max(0., max(over, default=0.)),
         tipped_base_ms=sum(float(a["ms"]) for a, _ in pairs),
         tipped_new_ms=sum(float(b["ms"]) for _, b in pairs),
         shortened=sum(float(b["ms"]) < float(a["ms"]) for a, b in pairs),
@@ -62,6 +62,7 @@ def historical():
                     raise ValueError(f"{key} {name}: {observed[name]} != {archive[key][name]}")
             verified["/".join(key)] = observed
     print(json.dumps({"historical": verified}, sort_keys=True), flush=True)
+    return verified
 
 
 def vec(r, name):
@@ -96,8 +97,17 @@ def attribution(residual):
         median_max_proof_ms=statistics.median(int(r["obs_max_proof_us"]) for r in residual)/1000,
         median_max_healthy_ms=statistics.median(int(r["obs_max_healthy_us"]) for r in residual)/1000,
         checked_open=len(open_rows),
+        median_yaw_only_ms=statistics.median(int(r["obs_yaw_only_us"]) for r in open_rows)/1000
+        if open_rows else None,
         gates=timers,
     )
+
+
+def percentiles(values):
+    if not values:
+        return None
+    values = sorted(values)
+    return [values[(len(values) - 1) * 99 // 100], values[-1]]
 
 
 def faults(pairs, load):
@@ -107,7 +117,16 @@ def faults(pairs, load):
         deltas = [float(b["relative_cut_ms"]) - float(a["relative_cut_ms"]) for a, b in group
                   if float(a["relative_cut_ms"]) >= 0 and float(b["relative_cut_ms"]) >= 0]
         backs = [round(float(b["on_back_ms"]) - float(a["on_back_ms"]), 3) for a, b in group]
+        if load == "wiring":
+            times = [[float(r["relative_cut_ms"]) if float(r["relative_cut_ms"]) >= 0 else 9999.
+                      for r in version] for version in zip(*group)]
+        else:
+            times = [[float(r["on_back_ms"]) for r in version if float(r["on_back_ms"]) > 0]
+                     for version in zip(*group)]
         stats[scenario] = dict(
+            p99_worst_ms=[percentiles(x) for x in times],
+            scored=[len(x) for x in times],
+            confirmed=[sum(r["confirmed"] == "1" for r in version) for version in zip(*group)],
             n=len(group),
             missing_base=sum(first_end(a) == math.inf for a, _ in group),
             missing_rule=sum(first_end(b) == math.inf for _, b in group),
@@ -159,8 +178,41 @@ def ablate(block):
     return result
 
 
+
+def export_conflicts(discrimination, examples):
+    indexed = {(key, r["seed"]): r for key, r in examples}
+    binary = BUILD / "rule-trace/target/release/takeoff"
+    with (BUILD / "conflicts.tsv").open("w", newline="") as file:
+        writer = csv.writer(file, delimiter="\t", lineterminator="\n")
+        writer.writerow(("pair", "drone", "kernel", "group", "seed", "cut_s", "cut_site",
+                         "offset_ticks", "sample", "filtered_z", "drive", "opposition", "gain",
+                         "timers_us", "proof_us", "healthy_us", "wait_us"))
+        for kernel, result in discrimination.items():
+            for kind, pair in result["nearest"].items():
+                if pair is None:
+                    continue
+                for role in ("healthy", "fault"):
+                    key, seed, cut, *_ = pair[role]
+                    drone, load, _ = key.split("/")
+                    int_flag = str(KERNELS.index(kernel))
+                    args = ["nice", binary, "why282", drone, load, "profile", int_flag, seed]
+                    if load == "wiring":
+                        _, _, first, count = next(b for b in FAULTS if b[:2] == (drone, load))
+                        args.append(str((int(seed) - first) // count))
+                    proc = run(args, capture_output=True, text=True)
+                    [replayed] = csv.DictReader(proc.stdout.splitlines())
+                    if replayed != indexed[(key, seed)]:
+                        raise ValueError(f"profile changed outcome for {key} {seed}")
+                    profile = list(csv.reader(proc.stderr.splitlines()))
+                    if not profile or profile[-1][0] != "0":
+                        raise ValueError(f"profile missing its first cut for {key} {seed}")
+                    for sample in profile:
+                        writer.writerow([f"{kernel}/{kind}", drone, kernel, load, seed,
+                                         cut, pair["site"], *sample])
+
+
 def summarize():
-    historical()
+    verification = historical()
     results = {}
     examples = []
     fault_examples = []
@@ -187,10 +239,10 @@ def summarize():
                 results[key] = faults(group, load)
     from discriminate import compare
     discrimination = compare(examples, fault_examples)
-    print(json.dumps({"fresh": results, "discrimination": discrimination}, sort_keys=True), flush=True)
+    export_conflicts(discrimination, examples + fault_examples)
     for block in FRESH:
         drone, load = block[:2]
         results[f"{drone}/{load}/ablations"] = ablate(block)
     (BUILD / "summary.json").write_text(json.dumps({
-        "flights": results, "discrimination": discrimination,
+        "historical": verification, "flights": results, "discrimination": discrimination,
     }, sort_keys=True, indent=2) + "\n")

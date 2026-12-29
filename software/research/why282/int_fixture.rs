@@ -85,3 +85,34 @@ fn roll_and_spiral_hold_at_55_ms() {
     assert_eq!(s.spiral, 55_000);
     assert_eq!(s.wait_rate2, 9_000_000);
 }
+
+#[test]
+fn inversion_tick_edges_and_powered_idle_cancel() {
+    let d = Drive {
+        axes: [0; 3],
+        motors: [0; 4],
+        error: [0; 3],
+    };
+    let do_step = |s: &mut Safety, throttle, z| {
+        s.check([0; 3], [0; 3], [2_000_000, 0, 0], z, &d, [500, throttle])
+    };
+    let mut s = roll(true);
+    s.arm(-200_000);
+    for _ in 0..199 {
+        assert_eq!(do_step(&mut s, 500_000, 2000), None);
+    }
+    assert_eq!(s.inverted, 99_500);
+    assert_eq!(do_step(&mut s, 500_000, 2000), Some(CutReason::UpsideDown));
+
+    let mut s = roll(true);
+    s.arm(-1800);
+    s.inverted = 79_000;
+    assert_eq!(do_step(&mut s, 500_000, -1800), None);
+    assert_eq!(do_step(&mut s, 500_000, -1800), Some(CutReason::UpsideDown));
+
+    let mut s = roll(true);
+    s.wait_rate2 = 4_000_000;
+    assert_eq!(do_step(&mut s, 50_000, 2000), None);
+    assert_eq!(s.wait_rate2, 0);
+    assert!(s.proven);
+}

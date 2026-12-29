@@ -64,3 +64,50 @@ cut, such as a separate detector that cuts earlier on ground crashes.
 This proof depends on an unchanged pre-cut plant and command sequence
 and the existing commanded-time metric. The executable prefix tests
 include guards, strict cut boundaries, and a finite follow-up.
+
+## Reproduction
+
+Run from the repository root with the preinstalled toolchain and offline
+Cargo cache. Each disposable archive uses a separate build target under
+the ignored `why282/build/` directory. Two variants can run concurrently,
+with four simulation workers per variant.
+
+```sh
+python3 -B -m unittest discover -s software/research/why282
+python3 -B software/research/why282/replay.py --native-tests
+python3 -B software/research/why282/replay.py --historical
+python3 -B software/research/why282/replay.py --fresh
+python3 -B software/research/why282/replay.py --summarize
+```
+
+The staged shadow notes the first requested safety cut and continues the
+healthy plant to score recovery. The fault and back rigs apply their cuts.
+Propeller-loss cases use the healthy plant with a propeller removed on
+tick `6000 + seed % 2000` and motor index `tick % 4`. Fault comparisons
+use post-injection propeller-loss cuts, all wiring safety cuts and back
+safety cuts with true tilt above 120° at the alarm. This selection uses
+simulator truth only to assign labels. It limits the comparison to
+observed alarms. Missed cuts are counted separately.
+
+For the sensor comparison, each arithmetic kernel fits a strict
+one-feature threshold on even seeds. Both threshold directions are
+tried, with the most permissive boundary that still retains all
+discovery fault cuts. The threshold with the most discovery healthy
+releases wins. Odd seeds score healthy and fault releases. Proof and
+confirmation alone are separate controls. For each kind of fault, the
+nearest held-out pair shares a drone, arithmetic kernel and return site.
+The distance is Euclidean after discovery standard deviation scaling,
+with a floor of one in each feature's units. Nearness shows overlap in
+the measured features. It cannot certify equality of full sensor histories.
+
+The closest pairs can be replayed as `build/conflicts.tsv`. An offset
+tick is 0.5 ms, with 0 the first cut. Each packed sample contains
+gyro XYZ in rad/s, acceleration XYZ in m/s², three pilot axes,
+estimated Euler angles in radians, four normalized motor commands and
+throttle. The comparison uses the preceding 40 ticks for motor history,
+so a real cut's masked motor output cannot influence it. The cut
+tick contributes only contemporaneous sensor and safety-state features.
+Raw IMU inputs are bounded at ±31.9 rad/s and ±157 m/s². Internal
+opposition, gain and drive come from the native arithmetic. The healthy
+plant uses shadow recovery for labels and the lost-propeller rig is
+diagnostic only.

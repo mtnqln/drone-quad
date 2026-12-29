@@ -14,7 +14,10 @@ use simu::{
     params::ParamsDrone,
     params_generes::TOUS,
 };
-use std::io::{BufRead, Write};
+use std::{
+    cell::Cell,
+    io::{BufRead, Write},
+};
 
 const HEADER: &str = concat!(
     "seed,int,scenario,reason,stop,ground,legacy,wrong,contact,over,ms,at_horizon_ms,guard,",
@@ -23,9 +26,13 @@ const HEADER: &str = concat!(
     "obs_inversion_flags,obs_alarms,obs_wait_source,obs_wait_us,obs_wait_reference2,",
     "obs_rate2,obs_filtered_z,obs_drive,obs_opposition,obs_gain,obs_timers,obs_checked_us,",
     "obs_failed_us,obs_longest_us,obs_eligible_us,obs_max_proof_us,obs_max_healthy_us,",
-    "obs_below_k_us,obs_wait_starts,obs_wait_drops,obs_repeated"
+    "obs_below_k_us,obs_wait_starts,obs_wait_drops,obs_repeated,obs_yaw_only_us,obs_values,obs_history"
 );
 const WINDOW: usize = 40;
+
+thread_local! {
+    static PROFILE: Cell<bool> = const { Cell::new(false) };
+}
 
 fn packed<T: std::fmt::Display>(values: impl IntoIterator<Item = T>) -> String {
     values
@@ -72,6 +79,8 @@ struct Observation {
     trace: probe::Trace,
     values: [f64; 17],
     history: [f64; 6],
+    observed: [f64; 17],
+    observed_history: [f64; 6],
     phase: &'static str,
     knock_s: f64,
     tilt: f64,
@@ -83,6 +92,8 @@ struct Series {
     ticks: u64,
     first: Option<Observation>,
     ring: [[f64; 6]; WINDOW],
+    observed_ring: [[f64; 6]; WINDOW],
+    profile: Option<Box<[([f64; 17], probe::Frame); WINDOW]>>,
 }
 
 impl Series {
@@ -92,6 +103,10 @@ impl Series {
             ticks: 0,
             first: None,
             ring: [[0.; 6]; WINDOW],
+            observed_ring: [[0.; 6]; WINDOW],
+            profile: PROFILE
+                .get()
+                .then(|| Box::new([([0.; 17], probe::Frame::default()); WINDOW])),
         }
     }
 
@@ -101,32 +116,39 @@ impl Series {
         }
         self.fingerprint = (self.fingerprint ^ u64::from(off)).wrapping_mul(1099511628211);
         if self.first.is_none() {
-            let [gx, gy, gz, _, _, az, _, _, _, roll, pitch, _, m0, m1, m2, m3, _] = values;
-            let roll_drive = (-m0 - m1 + m2 + m3) * 0.25;
-            let pitch_drive = (m0 - m1 + m2 - m3) * 0.25;
+            let mut observed = values;
+            for x in &mut observed[..3] {
+                *x = x.clamp(-31.9, 31.9);
+            }
+            for x in &mut observed[3..6] {
+                *x = x.clamp(-157., 157.);
+            }
+            let n = (self.ticks as usize).min(WINDOW);
             if cut {
-                let mut history = [0.; 6];
-                let n = (self.ticks as usize).min(WINDOW);
-                for sample in &self.ring[..n] {
-                    for (mean, v) in history.iter_mut().zip(sample) {
-                        *mean += v / n as f64;
-                    }
-                }
+                let t = probe::snapshot();
                 self.first = Some(Observation {
-                    trace: probe::snapshot(),
+                    trace: t,
                     values,
-                    history,
+                    history: mean(&self.ring[..n]),
+                    observed,
+                    observed_history: mean(&self.observed_ring[..n]),
                     ..Observation::default()
                 });
+                if let Some(history) = &self.profile {
+                    let k = self.ticks as usize;
+                    for i in k - n..k {
+                        let (sample, frame) = history[i % WINDOW];
+                        print_profile(i as i64 - k as i64, sample, frame);
+                    }
+                    print_profile(0, observed, t.frame);
+                }
             } else {
-                self.ring[self.ticks as usize % WINDOW] = [
-                    gx.hypot(gy),
-                    gz.abs(),
-                    az,
-                    roll.abs().max(pitch.abs()),
-                    -(gx * roll_drive + gy * pitch_drive),
-                    m0.max(m1).max(m2).max(m3),
-                ];
+                let i = self.ticks as usize % WINDOW;
+                self.ring[i] = window_values(values);
+                self.observed_ring[i] = window_values(observed);
+                if let Some(history) = &mut self.profile {
+                    history[i] = (observed, probe::snapshot().frame);
+                }
             }
         }
         self.ticks += 1;
@@ -135,7 +157,7 @@ impl Series {
     fn end(&self, weakest: f64) -> String {
         let o = self.first.unwrap_or_default();
         format!(
-            "{},{},{weakest},{},{},{},{},{},{}",
+            "{},{},{weakest},{},{},{},{},{},{},{},{},{}",
             o.phase,
             o.knock_s,
             o.tilt,
@@ -143,9 +165,51 @@ impl Series {
             packed(o.values),
             packed(o.history),
             write_trace(o.trace),
-            o.trace.repeated
+            o.trace.repeated,
+            o.trace.yaw_only_us,
+            packed(o.observed),
+            packed(o.observed_history),
         )
     }
+}
+
+fn window_values(values: [f64; 17]) -> [f64; 6] {
+    let [gx, gy, gz, _, _, az, _, _, _, roll, pitch, _, m0, m1, m2, m3, _] = values;
+    let roll_drive = (-m0 - m1 + m2 + m3) * 0.25;
+    let pitch_drive = (m0 - m1 + m2 - m3) * 0.25;
+    [
+        gx.hypot(gy),
+        gz.abs(),
+        az,
+        roll.abs().max(pitch.abs()),
+        -(gx * roll_drive + gy * pitch_drive),
+        m0.max(m1).max(m2).max(m3),
+    ]
+}
+
+fn mean(window: &[[f64; 6]]) -> [f64; 6] {
+    let mut history = [0.; 6];
+    for sample in window {
+        for (sum, v) in history.iter_mut().zip(sample) {
+            *sum += v / window.len() as f64;
+        }
+    }
+    history
+}
+
+fn print_profile(offset: i64, sample: [f64; 17], frame: probe::Frame) {
+    eprintln!(
+        "{offset},{},{},{},{},{},{},{},{},{}",
+        packed(sample),
+        frame.filtered_z,
+        packed(frame.drive),
+        packed(frame.opposition),
+        packed(frame.gain),
+        packed(frame.timers),
+        frame.proof_us,
+        frame.healthy_us,
+        frame.wait_us,
+    );
 }
 
 fn healthy(
@@ -335,6 +399,18 @@ pub fn run(args: &[String]) {
     let mut change = audit_load(&[String::new(), String::new(), String::new(), load.clone()]);
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     writeln!(out, "{HEADER}").unwrap();
+    if args[2] == "profile" {
+        PROFILE.set(true);
+        let int = args[3] == "1";
+        let seed = args[4].parse().unwrap();
+        let row = match load.as_str() {
+            "wiring" => fault(drone, seed, int, Some(args[5].parse().unwrap())),
+            "back" => fault(drone, seed, int, None),
+            _ => healthy(drone, int, load, seed, &change),
+        };
+        writeln!(out, "{row}").unwrap();
+        return;
+    }
     if args[2] == "selected" {
         for setting in &args[3..] {
             let (key, value) = setting.split_once('=').unwrap();
@@ -372,5 +448,29 @@ pub fn run(args: &[String]) {
         for row in all {
             writeln!(out, "{row}").unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_cut_and_pre_cut_history_survive_later_alarms() {
+        let mut series = Series::new();
+        let mut values = [0.; 17];
+        values[0] = 3.;
+        probe::reset(None);
+        series.observe(values, false, [0.; 5], false);
+        probe::mark("no_proof");
+        values[0] = 6.;
+        series.observe(values, false, [0.; 5], true);
+        probe::mark("inversion");
+        values[0] = 9.;
+        series.observe(values, false, [0.; 5], true);
+        let first = series.first.unwrap();
+        assert_eq!(first.trace.frame.site, "no_proof");
+        assert_eq!(first.history[0], 3.);
+        assert_eq!(first.values[0], 6.);
     }
 }

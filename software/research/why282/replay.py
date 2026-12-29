@@ -234,7 +234,9 @@ def main():
         return
     if args.native_tests:
         cargo(prepare("rule-native"), "test", "--offline", "--release",
-              "-p", "controle", "-p", "fixed", "fourth_rule")
+              "-p", "controle", "-p", "fixed", "--lib", "fourth_rule")
+        cargo(BUILD / "rule-native/software", "test", "--offline", "--release",
+              "-p", "research", "--features", "shadow", "--bin", "takeoff")
         return
     from summarize import historical, summarize
     if args.historical:

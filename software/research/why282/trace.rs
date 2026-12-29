@@ -32,6 +32,8 @@ pub struct Trace {
     pub longest_us: [u32; GATES],
     streak_us: [u32; GATES],
     pub eligible_us: u32,
+    pub yaw_only_us: u32,
+    checked_previous: bool,
     pub max_proof_us: u32,
     pub max_healthy_us: u32,
     pub wait_below_k_us: u32,
@@ -62,6 +64,10 @@ pub fn snapshot() -> Trace {
 pub fn begin(confirmed: bool, healthy_us: u32, proven: bool, proof_us: u32) {
     TRACE.with(|trace| {
         let mut t = trace.borrow_mut();
+        if !t.checked_previous {
+            t.streak_us.fill(0);
+        }
+        t.checked_previous = false;
         t.frame = Frame {
             confirmed,
             healthy_us,
@@ -103,6 +109,19 @@ pub fn gates(dt: u32, failed: [bool; GATES]) {
     TRACE.with(|trace| {
         let mut t = trace.borrow_mut();
         t.checked_us += dt;
+        t.checked_previous = true;
+        let yaw = [3, 4, 5, 8];
+        if failed
+            .iter()
+            .enumerate()
+            .any(|(i, &f)| f && yaw.contains(&i))
+            && !failed
+                .iter()
+                .enumerate()
+                .any(|(i, &f)| f && !yaw.contains(&i))
+        {
+            t.yaw_only_us += dt;
+        }
         if !failed.iter().any(|&fail| fail) {
             t.eligible_us += dt;
         }
