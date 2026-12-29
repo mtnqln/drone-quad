@@ -534,7 +534,10 @@ pub fn evaluate_rule(
     ci_2k: &[PairedCi; 2],
     cycles_8k: Option<f64>,
 ) -> Verdict {
-    let drone_names = ["grand-drone", "petit-drone"];
+    let drone_names = [
+        simu::params_generes::TOUS[0].nom,
+        simu::params_generes::TOUS[1].nom,
+    ];
     let mut reasons = Vec::new();
 
     // Rule 1: 95% CI upper bound <= -5.0% on both drones at 2 kHz, and point S <= Classic.

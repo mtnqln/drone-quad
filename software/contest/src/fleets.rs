@@ -167,11 +167,17 @@ pub struct FlightSpec {
 }
 
 fn drone_id(drone: &ParamsDrone) -> u64 {
-    if drone.nom == "grand-drone" {
-        1
-    } else {
-        2
+    if let Some(pos) = simu::params_generes::TOUS
+        .iter()
+        .position(|d| d.nom == drone.nom)
+    {
+        return pos as u64 + 1;
     }
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in drone.nom.bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x1000_0000_01b3);
+    }
+    h.max(1)
 }
 
 fn flight_seed(drone: &ParamsDrone, base: u64, tag: u64, idx: u64) -> u64 {
@@ -179,11 +185,7 @@ fn flight_seed(drone: &ParamsDrone, base: u64, tag: u64, idx: u64) -> u64 {
 }
 
 fn battery_limits_for(drone: &ParamsDrone) -> BatteryLimits {
-    if drone.nom == "grand-drone" {
-        BatteryLimits::GRAND_DRONE
-    } else {
-        BatteryLimits::PETIT_DRONE
-    }
+    drone.batterie
 }
 
 /// Sample the base randomized environment shared by all flight groups and attacks.
@@ -380,11 +382,10 @@ impl FlightSpec {
             Group::LowBat => {
                 // Start just above each drone's arm_min_v so the battery monitor allows arming at
                 // t = 0 and then sags through Warning and Limited under load during the flight.
-                let min_charge = if drone.nom == "grand-drone" {
-                    0.79
-                } else {
-                    0.75
-                };
+                let min_charge =
+                    (((f64::from(drone.batterie.arm_min_v) - 6.0) / 6.6 + 0.02) * 100.0).round()
+                        / 100.0;
+                let min_charge = min_charge.clamp(0.0, 0.84);
                 let charge = a.entre(min_charge, 0.85);
                 let mut power = Power::weak(charge);
                 power.curve = essai.power.map_or(0.5, |p| p.curve);
