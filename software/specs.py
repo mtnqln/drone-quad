@@ -33,6 +33,18 @@ def _statut_conservateur(*statuts: str) -> str:
 
 
 @dataclass(frozen=True)
+class LimitesBatterie:
+    """Per-drone low-battery voltage and throttle ceiling assumptions (not verified on hardware)."""
+
+    valid_min_v: float
+    valid_max_v: float
+    arm_min_v: float
+    warn_v: float
+    limit_v: float
+    throttle_floor: float
+
+
+@dataclass(frozen=True)
 class ModeleSpecs:
     """Paramètres consolidés du drone en unités SI, avec traçabilité."""
 
@@ -40,6 +52,8 @@ class ModeleSpecs:
     rotation_stationnaire_hz: tuple[float, float]
     frequences_rejeu_hz: tuple[float, ...]
     essai_rpm_hz: float
+    fraction_descente: float
+    batterie: LimitesBatterie
 
     # Géométrie (chassis.yaml)
     empattement_m: float
@@ -133,22 +147,27 @@ def drone_cli() -> str:
     return parser.parse_args().drone
 
 
-def _profil(drone: str) -> dict:
-    return yaml.safe_load((Path(__file__).parent / drone / "profil.yaml").read_text())
+def _profil(drone: str, racine: Path | None = None) -> dict:
+    if racine is not None:
+        local = racine / "software" / drone / "profil.yaml"
+        if local.is_file():
+            return yaml.safe_load(local.read_text(encoding="utf-8"))
+    return yaml.safe_load((Path(__file__).parent / drone / "profil.yaml").read_text(encoding="utf-8"))
 
 
 def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None) -> ModeleSpecs:
     """Accepte aussi l'ancien appel charger_specs(Path(...))."""
     if isinstance(drone, Path):
         racine, drone = drone, DRONES[0]
-    if drone not in DRONES:
-        raise ValueError(f"Drone inconnu : {drone}")
     base = Path(racine) if racine is not None else RACINE_PROJET
-    prefixe = "" if drone == DRONES[0] else f"{drone}/"
+    drones = find_drones(base) if racine is not None else DRONES
+    if drone not in drones:
+        raise ValueError(f"Drone inconnu : {drone}")
+    prefixe = "" if drone == drones[0] else f"{drone}/"
     ch = _charger_yaml(base, prefixe + "chassis")
     el = _charger_yaml(base, prefixe + "electronique")
     sw = _charger_yaml(base, prefixe + "software")
-    profil = _profil(drone)
+    profil = _profil(drone, racine)
     # Délais communs du contrôleur V1 tant que le profil ne les spécialise pas.
     commun = _charger_yaml(base, "software") if prefixe else sw
     radio = sw["vol"].get("timeout_failsafe_radio", commun["vol"]["timeout_failsafe_radio"])
@@ -161,7 +180,7 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
     corps = profil
     echelle = 1.0
     if profil.get("corps_a_echelle"):
-        corps = _profil(DRONES[0])
+        corps = _profil(drones[0], racine)
         reference = _charger_yaml(base, "chassis")["geometrie"]["empattement"]["valeur"]
         echelle = ch["geometrie"]["empattement"]["valeur"] / reference
     garde_au_sol_m = float(ch["geometrie"]["garde_au_sol"]["valeur"]) * 1e-3
@@ -214,6 +233,23 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
         frequences = (plage[0], premier_mode_hz, essai, plage[1], haut)
     timeout_failsafe_radio_s = float(radio["valeur"])
     timeout_superviseur_ia_s = float(ia["valeur"])
+    fraction_descente = float(profil["fraction_descente"])
+    if not 0.0 < fraction_descente < 1.0:
+        raise ValueError(f"Invalid fraction_descente: {fraction_descente}")
+    bat = profil["batterie"]
+    batterie = LimitesBatterie(
+        valid_min_v=float(bat["valid_min_v"]),
+        valid_max_v=float(bat["valid_max_v"]),
+        arm_min_v=float(bat["arm_min_v"]),
+        warn_v=float(bat["warn_v"]),
+        limit_v=float(bat["limit_v"]),
+        throttle_floor=float(bat["throttle_floor"]),
+    )
+    if not (
+        0.0 < batterie.valid_min_v < batterie.limit_v < batterie.warn_v < batterie.arm_min_v < batterie.valid_max_v
+        and 0.2 < batterie.throttle_floor < 1.0
+    ):
+        raise ValueError(f"Invalid battery limits for {drone}: {batterie}")
     capteurs_vol = tuple(str(c) for c in sw["vol"]["capteurs"]["valeur"])
     ia_fonctions = sw["ia"]["fonctions"]["valeur"] or []
     ia_active_v1 = len(ia_fonctions) > 0
@@ -273,6 +309,8 @@ def charger_specs(drone: str | Path = "grand-drone", racine: Path | None = None)
     return ModeleSpecs(
         drone=drone, rotation_stationnaire_hz=(bas, haut),
         frequences_rejeu_hz=frequences, essai_rpm_hz=essai,
+        fraction_descente=fraction_descente,
+        batterie=batterie,
         empattement_m=empattement_m,
         rayon_moteur_m=rayon_moteur_m,
         distance_moteurs_voisins_m=distance_voisins_m,

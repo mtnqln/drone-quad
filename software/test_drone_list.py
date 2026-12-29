@@ -89,6 +89,78 @@ class DroneListFromFolders(unittest.TestCase):
             texte,
         )
 
+    def test_per_drone_descent_and_battery_loaded_from_profile(self):
+        grand = specs.charger_specs("grand-drone")
+        petit = specs.charger_specs("petit-drone")
+        self.assertEqual(grand.fraction_descente, 0.746)
+        self.assertEqual(petit.fraction_descente, 0.744)
+        self.assertEqual(
+            (
+                grand.batterie.valid_min_v,
+                grand.batterie.valid_max_v,
+                grand.batterie.arm_min_v,
+                grand.batterie.warn_v,
+                grand.batterie.limit_v,
+                grand.batterie.throttle_floor,
+            ),
+            (5.0, 14.0, 11.1, 10.65, 10.20, 0.85),
+        )
+        self.assertEqual(
+            (
+                petit.batterie.valid_min_v,
+                petit.batterie.valid_max_v,
+                petit.batterie.arm_min_v,
+                petit.batterie.warn_v,
+                petit.batterie.limit_v,
+                petit.batterie.throttle_floor,
+            ),
+            (5.0, 14.0, 10.8, 10.50, 9.90, 0.85),
+        )
+
+    def test_fake_third_drone_loaded_from_temp_root(self):
+        import shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(RACINE / "partage" / "interfaces", root / "partage" / "interfaces")
+            shutil.copytree(
+                RACINE / "partage" / "interfaces" / "petit-drone",
+                root / "partage" / "interfaces" / "gamma-drone",
+            )
+            shutil.copytree(RACINE / "software" / "grand-drone", root / "software" / "grand-drone")
+            shutil.copytree(RACINE / "software" / "petit-drone", root / "software" / "petit-drone")
+            gamma_dir = root / "software" / "gamma-drone"
+            gamma_dir.mkdir(parents=True)
+            (gamma_dir / "profil.yaml").write_text(
+                "rayon_corps_m: 0.05\n"
+                "hauteur_corps_m: 0.03\n"
+                "position_esc_sur_bras: 0.25\n"
+                "facteurs_essai: [0.85, 0.95, 1, 1.05, 1.15]\n"
+                "fraction_descente: 0.730\n"
+                "batterie:\n"
+                "  valid_min_v: 5.0\n"
+                "  valid_max_v: 14.0\n"
+                "  arm_min_v: 10.9\n"
+                "  warn_v: 10.55\n"
+                "  limit_v: 10.05\n"
+                "  throttle_floor: 0.84\n",
+                encoding="utf-8",
+            )
+            gamma = specs.charger_specs("gamma-drone", racine=root)
+            self.assertEqual(gamma.drone, "gamma-drone")
+            self.assertEqual(gamma.fraction_descente, 0.730)
+            self.assertEqual(gamma.batterie.arm_min_v, 10.9)
+            self.assertEqual(gamma.batterie.throttle_floor, 0.84)
+            texte = generer_params.generer(racine=root)
+            self.assertIn("pub const GAMMA_DRONE: ParamsDrone = ParamsDrone {", texte)
+            self.assertIn("fraction_descente: 0.73,", texte)
+            self.assertIn("arm_min_v: 10.9,", texte)
+            self.assertIn(
+                "pub const TOUS: [&ParamsDrone; 3] = "
+                "[&GRAND_DRONE, &GAMMA_DRONE, &PETIT_DRONE];",
+                texte,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
