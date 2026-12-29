@@ -174,6 +174,22 @@ impl View {
         rows
     }
 
+    /// Formatted stick description for accessible labels and "Details":
+    /// `0` = left (throttle, yaw), `1` = right (pitch, roll).
+    pub fn stick_caption(&self, index: usize) -> Option<String> {
+        let s = self.values.sticks.unwrap_or_default();
+        let pair = |a: &str, x: Option<String>, b: &str, y: Option<String>| {
+            Some(format!("{a} {} · {b} {}", x?, y?))
+        };
+        match index {
+            0 => {
+                let throttle = number(s.throttle.map(|t| t * 100.0), 0, "%");
+                pair("throttle", throttle, "yaw", percent(s.yaw))
+            }
+            _ => pair("pitch", percent(s.pitch), "roll", percent(s.roll)),
+        }
+    }
+
     pub fn link_rows(&self) -> Vec<Row> {
         let v = &self.values;
         let s = v.sticks.unwrap_or_default();
@@ -185,22 +201,12 @@ impl View {
                 age.unwrap_or("unknown".into())
             )
         });
-        let pair = |a: &str, x: Option<String>, b: &str, y: Option<String>| {
-            Some(format!("{a} {} · {b} {}", x?, y?))
-        };
-        let throttle = number(s.throttle.map(|t| t * 100.0), 0, "%");
         let on = |x: Option<bool>| x.map(|x| if x { "ON" } else { "OFF" }.into());
         let mut rows = vec![
             row("Radio link", self.link().map(Into::into)),
             row("Signal", signal),
-            row(
-                "Left stick",
-                pair("throttle", throttle, "yaw", percent(s.yaw)),
-            ),
-            row(
-                "Right stick",
-                pair("pitch", percent(s.pitch), "roll", percent(s.roll)),
-            ),
+            row("Left stick", self.stick_caption(0)),
+            row("Right stick", self.stick_caption(1)),
             row("Arm switch", on(s.arm_switch)),
             row("Assist switch", on(s.assist_switch)),
         ];

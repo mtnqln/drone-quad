@@ -13,7 +13,7 @@ The user can give this role to codex, Gemini or Claude at any time: "you are the
 
 **While you work:** write each start, result and decision in `STATE.md`, in one line. Update `ORCHESTRATOR_MEMORY.md` after each merge. A user decision goes there the same day, never only in your own memory.
 
-**When you leave or run out of quota:** commit the unfinished work on its branch, update both files, say it on the channel.
+**When you leave or run out of quota:** commit and push the unfinished work on its branch, update both files, say it on the channel.
 
 **Rights you need:** network, `gh`, `.git`, and the right to start the other tools. codex blocks this by default: the user starts it with the access they accept. A codex orchestrator has not been tested yet.
 
@@ -39,15 +39,15 @@ Split the work, hand it out, review, test, merge, then report in a few clear lin
 ## Keep the issues up to date
 The [issues](https://github.com/mtnqln/drone-quad/issues) are the task list. Cut every future task into issues that an unknown agent can do alone: goal, folders, steps, end condition, what blocks it. Each agent takes its own lease with `outils/tache.py`, see [`AGENTS.md`](AGENTS.md). After each merge, unblock the issues that were waiting for it.
 
-**Each time you come back:** `python3 outils/tache.py list`. Review and merge the `READY` pull requests, and look at expired leases. To send one back, comment the reasons and run `gh pr ready N --undo`. An agent that picks it up takes the issue without `--branch`, then reads that comment.
+**Each time you come back:** `python3 outils/tache.py list`. Review and merge the `READY` pull requests, and look at expired leases. To send one back, comment the reasons and run `gh pr ready N --undo`. An agent that picks up an expired lease takes the issue without `--branch`, then reads that comment. After a `release`, `take` needs `--branch`: pass the branch of the pull request.
 
 ## One issue, one agent, one pull request
 The order is in the [roadmap](https://github.com/mtnqln/drone-quad/issues/82). Each issue gives the goal, the only folders to write in, the steps, the end condition and what blocks it. The label says who can take it: `agent: helper` (DeepSeek, Mistral), `agent: medium` (Gemini), `agent: strong` (codex, Claude).
 
 1. **Choose** `ready` issues that do not share a folder, as many as the quotas allow.
-2. **Launch** one agent per issue, with its own name, worktree and branch. Its first command is `python3 outils/tache.py take N --agent NAME --branch PART/TOPIC`, its last one marks its finished pull request ready (`gh pr ready`). For an agent without GitHub access, you do both. On this computer, also lock its folders.
+2. **Launch** one agent per issue, with its own name, worktree and branch. Its first command is `python3 outils/tache.py take N --agent NAME --branch PART/TOPIC`, its last one marks its finished pull request ready (`gh pr ready N`). For an agent without GitHub access, you take the lease, renew it, open its pull request and mark it ready. On this computer, also lock its folders.
 3. **Launch** with the same brief for everyone, filled in with `gh issue view N`:
-   > You own issue N, copied below. Your worktree is PATH: read and write only there. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Run the checks of the issue and `python3 -B outils/spec.py check`. Invent nothing: if you are not sure, write *not verified*. Commit after each step. Push once, open your own draft pull request with `Closes #N`, wait for the checks and correct what fails. No tool signature in it. Never merge. Too big or blocked? Stop and say how to split it. Final answer to the orchestrator: pull request number, what is done, checks run with results, doubts, 15 lines at most.
+   > You own issue N, copied below. Your worktree is PATH: read and write only there. Your first command is `python3 outils/tache.py take N --agent NAME --branch PART/TOPIC` (leave `--branch` out to continue an expired lease, so that its branch is kept); use the lease name it prints in the next `tache.py` commands. No access to GitHub? The one who started you takes the lease and opens the pull request. Read AGENTS.md. Cut the task into small steps, tests first. Write only in the folders of the issue. **You have two free helpers, DeepSeek Flash and Mistral Flash: burn their tokens, not yours. Give them every easy part** (copy of the helper section), then check their work. In your final answer, say what you gave them, or why nothing. Before each commit run `python3 -B outils/spec.py check`; also run the checks of the issue. Invent nothing: if you are not sure, write *not verified*. Commit after each step and push unfinished work early, at least before you stop, so the next agent can continue your branch. Open your own draft pull request with `Closes #N` (or `Part of #N` if work remains), wait for the checks and correct what fails. Mark the finished pull request ready with `gh pr ready N`. No session ID or tool signature in it. Never merge. Too big or blocked? Release the lease with `python3 outils/tache.py release N --agent LEASE_NAME "why"`, label the issue `blocked` or `needs human` if it applies, and say how to split it. Final answer to the orchestrator: pull request number, what is done, checks run with results, doubts, 15 lines at most.
 4. **Review and test** the pull request of the agent. Something wrong? Send it back to its author with exact points. Then merge after CI. DeepSeek and Mistral do not push: you, or the strong agent that uses them, open their pull request.
 5. **Unblock** what was waiting: replace `blocked` with `ready` when every blocker is closed. Update the roadmap, then take the next issue.
 
@@ -185,7 +185,7 @@ Launch them in the background. With these options codex reaches GitHub and write
 - **Other agents running:** the channel (`outils/canal.py`) is the reference. To warn another Claude session on this computer, `SendMessage` is faster. Do not modify its files, send it corrections.
 
 ## Talk to the user
-In French, short and concrete: what is done, what is running, what they must decide. Separate what you verified from what an agent claims. Documents for humans follow the same rule.
+In French, short and concrete: what is done, what is running, what they must decide. Separate what you verified from what an agent claims. Messages to the user are the exception to the English rule of `AGENTS.md`, because the user speaks French. Documents stay in English, except the main `README.md`.
 
 ## Where to find the rest
 The state changes fast, so it is not copied here: `python3 outils/canal.py etat`, `gh pr list`, `gh issue list`, `python3 outils/spec.py check` and the `STATUT.md` of each part.

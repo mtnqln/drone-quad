@@ -62,6 +62,29 @@ struct Job {
     since: Instant,
 }
 
+pub fn status_note(snapshot: &Snapshot) -> Option<Note> {
+    let error = guide::error_text(snapshot);
+    let failed = snapshot.phase == Phase::SaveFailed;
+    let note = |level, text: String| {
+        Some(Note {
+            level,
+            text,
+            local: false,
+        })
+    };
+    match (error, &snapshot.message) {
+        (Some(text), _) if failed => note(Level::Stop, text),
+        (Some(text), _) => note(Level::Warning, text),
+        (None, Some(text)) if snapshot.saved => note(Level::Good, text.clone()),
+        (None, Some(text)) => note(Level::Info, text.clone()),
+        (None, None) if snapshot.ok && snapshot.saved => note(
+            Level::Good,
+            "Saved. The board reports these settings as confirmed and saved.".into(),
+        ),
+        (None, None) => None,
+    }
+}
+
 fn value(setting: &SettingState) -> &str {
     setting.value.as_deref().unwrap_or_default()
 }
@@ -178,7 +201,9 @@ impl Editor {
             self.note = None;
         } else if !snapshot.values_known {
             self.screen = Screen::Unknown;
-            let text = error.unwrap_or_else(|| "The board values are unknown.".into());
+            let text = error
+                .or_else(|| snapshot.message.clone())
+                .unwrap_or_else(|| "The board values are unknown.".into());
             self.note = note(Level::Stop, text);
             if guide::may_read_again(&snapshot) && !self.read_again {
                 self.read_again = true;
@@ -187,13 +212,7 @@ impl Editor {
         } else {
             self.read_again = false;
             let failed = snapshot.phase == Phase::SaveFailed;
-            self.note = match (error, &snapshot.message) {
-                (Some(text), _) if failed => note(Level::Stop, text),
-                (Some(text), _) => note(Level::Warning, text),
-                (None, Some(text)) if snapshot.saved => note(Level::Good, text.clone()),
-                (None, Some(text)) => note(Level::Info, text.clone()),
-                (None, None) => None,
-            };
+            self.note = status_note(&snapshot);
             // After a refused change, the person corrects what was typed.
             if snapshot.ok || !is_write || failed {
                 self.fill(&snapshot);
