@@ -28,6 +28,7 @@ pub const DELIMITER: u8 = 0x00;
 pub const RX_QUEUE_CAP: usize = 4;
 
 const KIND_ASSIST: u8 = 1;
+const KIND_REMOVE: u8 = 2;
 
 /// Encodes `input` (`1..=MAX_RAW` bytes) using COBS plus a trailing [`DELIMITER`] into `out`.
 ///
@@ -135,6 +136,10 @@ impl StagedFrame {
     const fn kind(&self) -> u8 {
         self.buf[3]
     }
+
+    const fn is_remove(&self) -> bool {
+        self.kind() == KIND_REMOVE && self.len == 13
+    }
 }
 
 /// Generic, bounded, `no_std` serial transport wrapping [`Port`].
@@ -224,6 +229,12 @@ impl SerialLink {
     ///
     /// The arrival timestamp of the first byte of each wire frame is preserved so a frame
     /// staged before [`SerialLink::step`] cannot receive a fresh TTL.
+    ///
+    /// **Time ordering rule:** Callers must pass timestamps such that a frame's arrival time
+    /// satisfies `arrival_us <= step_t` (with standard `u64` wrapping). If `arrival_us` is
+    /// ahead of `step_t`, `step_t.wrapping_sub(arrival_us)` exceeds the validity limit and the
+    /// frame fails closed as expired ([`LinkStats::rx_expired`]).
+    ///
     /// Empty delimiters (`0x00` with no preceding bytes) are silently ignored so senders may
     /// prepend a `0x00` sync byte before a frame.
     pub fn push_rx(&mut self, t: u64, bytes: &[u8]) {
@@ -291,7 +302,15 @@ impl SerialLink {
             }
         }
         if self.q_len == RX_QUEUE_CAP {
-            self.q_head = (self.q_head + 1) % RX_QUEUE_CAP;
+            // Never evict a valid waiting remove frame when a non-remove frame can be dropped instead.
+            let drop_offset = (0..self.q_len)
+                .find(|&i| !self.queue[(self.q_head + i) % RX_QUEUE_CAP].is_remove())
+                .unwrap_or(0);
+            for i in drop_offset..self.q_len - 1 {
+                let dst = (self.q_head + i) % RX_QUEUE_CAP;
+                let src = (self.q_head + i + 1) % RX_QUEUE_CAP;
+                self.queue[dst] = self.queue[src];
+            }
             self.q_len -= 1;
             self.stats.rx_replaced = self.stats.rx_replaced.saturating_add(1);
         }
@@ -314,6 +333,9 @@ impl SerialLink {
     }
 
     /// Runs one control-loop tick at time `t` (µs).
+    ///
+    /// Requires `t >= arrival_us` (with `u64` wrapping) for every frame staged via
+    /// [`SerialLink::push_rx`]; a frame timestamped ahead of `t` fails closed as expired.
     ///
     /// Feeds up to [`crate::BUDGET`] bytes of the active decoded frame into [`Port::pas`] and
     /// returns the active assistance [`Request`], if any. Never arms or commands motors.
