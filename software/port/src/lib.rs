@@ -1,6 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 mod commandes;
+pub mod transport;
 use commandes::{Action, Lecture};
 use controle::{
     guard::{Mode, Request},
