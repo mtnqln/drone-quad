@@ -1,13 +1,44 @@
 """Run identical authority assertions on isolated copies of old, I or a new patch."""
 import argparse
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 SOFTWARE = HERE.parents[2]
 OUT = SOFTWARE / 'build/steady323/round4/adversarial'
 CRATES = ('vol', 'fixed', 'port', 'simu', 'm3', 'contest')
+# The copied packages have the same Cargo names as the live workspace.
+TARGET = Path(os.environ.get('CARGO_TARGET_DIR', SOFTWARE / 'target')).resolve() / 'steady323-round4'
+CARGO_TEST = ['nice', 'rustup', 'run', '1.98.1', 'cargo', 'test', '--offline',
+              '--no-fail-fast', '--target-dir', TARGET]
+LIB_TESTS = ['-p', 'controle', '-p', 'fixed', '-p', 'contest', '--lib']
+MUTATIONS = {
+    'skip-response': ('self.support_us >= 60_000 && self.response_us != 0',
+                      'self.support_us >= 60_000', 2, 'restrained_constant_bias'),
+    'skip-decay': ('self.support_us.saturating_sub(2 * us)',
+                   'self.support_us', 1, 'separated_excursions_expire'),
+    'skip-z-threshold': (('z_support >= 10.', 'z_support >= 2000'),
+                         'true', 1, 'restrained_alternating_vibration'),
+    'skip-alignment': ('if eligible && aligned {', 'if eligible {', 1,
+                       'a_pivot_with_rotation_reversals_is_still_supported'),
+    'always-fresh': ('} else if fresh {', '} else if true {', 1,
+                     'a_held_timestamp_adds_no_evidence'),
+    'drop-held-time': ('let us = (us + core::mem::take(&mut self.held_us).min(2500)).min(5000);',
+                       'self.held_us = 0;', 1,
+                       'held_ticks_are_credited_once_on_the_next_sample'),
+    'double-count-held-time': (
+        'self.held_us = self.held_us.saturating_add(us);',
+        'self.held_us = self.held_us.saturating_add(us);\n'
+        '                self.support_us = self.support_us.saturating_add(us).min(65_000);',
+        1, 'held_ticks_are_credited_once_on_the_next_sample',
+    ),
+    'never-expire-hold': ('if self.held_us > 2500 {', 'if false {', 1,
+                          'a_long_hold_clears_qualified_evidence'),
+}
 HOOKS = {
     'vol/src/cascade.rs': ('Cascade', """
         let _ = self.step([0.; 3], [0.025, 0.], [r.rate, 0., 0.],
@@ -30,9 +61,7 @@ HOOKS = {
 }
 
 
-def work_copy(version):
-    dest = OUT / version
-    dest.mkdir(parents=True, exist_ok=True)
+def work_copy(version, dest):
     for ps in CRATES:
         for folder in ('src', 'tests'):
             src = SOFTWARE / ps / folder
@@ -53,7 +82,6 @@ def work_copy(version):
             ['patch', '--batch', '--fuzz=0', '-p2', '-i', patch],
             check=True, cwd=dest,
         )
-    return dest
 
 
 def install_gate_tests(work, version):
@@ -141,27 +169,62 @@ impl Fast {
 
 
 def run(version):
-    work = work_copy(version)
-    install_gate_tests(work, version)
-    install_route_tests(work)
-    cmd = ['nice', 'rustup', 'run', '1.98.1', 'cargo', 'test', '--offline',
-           '--no-fail-fast']
     log = OUT / f'{version}.log'
-    with log.open('w') as stream:
+    with TemporaryDirectory(prefix=f'{version}-', dir=OUT) as directory, log.open('w') as stream:
+        work = Path(directory)
+        work_copy(version, work)
+        install_gate_tests(work, version)
+        install_route_tests(work)
         units = subprocess.run(
-            cmd + ['-p', 'controle', '-p', 'fixed', '-p', 'contest', '--lib',
-                   'round4'],
+            CARGO_TEST + LIB_TESTS + ['round4'],
             cwd=work, stdout=stream, stderr=subprocess.STDOUT,
         ).returncode
         parity = subprocess.run(
-            cmd + ['-p', 'contest', '--test', 'round4_routes'],
+            CARGO_TEST + ['-p', 'contest', '--test', 'round4_routes'],
             cwd=work, stdout=stream, stderr=subprocess.STDOUT,
         ).returncode
+        print(log)
         return units or parity
+
+
+def prove_mutations():
+    for name, (original, replacement, count, test) in MUTATIONS.items():
+        log = OUT / f'K-{name}.log'
+        with TemporaryDirectory(prefix=f'K-{name}-', dir=OUT) as directory:
+            work = Path(directory)
+            work_copy('K', work)
+            for path in HOOKS:
+                source = work / path
+                before = original
+                if isinstance(original, tuple):
+                    float_source, fixed_source = original
+                    before = fixed_source if path.startswith('fixed/') else float_source
+                contents = source.read_text()
+                if contents.count(before) != count:
+                    raise ValueError(f'{name}: unexpected match count in {path}')
+                source.write_text(contents.replace(before, replacement))
+            install_gate_tests(work, 'K')
+            with log.open('w') as stream:
+                proc = subprocess.run(
+                    CARGO_TEST + LIB_TESTS + [f'round4::{test}'],
+                    cwd=work, stdout=stream, stderr=subprocess.STDOUT,
+                )
+        report = log.read_text()
+        failures = re.findall(rf'^test \w+::round4::{test} \.\.\. FAILED$', report, re.MULTILINE)
+        if proc.returncode != 101 or len(failures) != len(HOOKS):
+            raise SystemExit(f'{name}: expected {test} to fail in all three controllers. See {log}')
+        print(f'{name}: {test} failed in all three controllers ({log})', flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('version', choices=('old', 'I', 'J', 'K'))
+    parser.add_argument('--mutations', action='store_true', help='prove the K test assertions')
     sys_args = parser.parse_args()
-    raise SystemExit(run(sys_args.version))
+    if sys_args.mutations and sys_args.version != 'K':
+        parser.error('--mutations requires K')
+    OUT.mkdir(parents=True, exist_ok=True)
+    status = run(sys_args.version)
+    if status == 0 and sys_args.mutations:
+        prove_mutations()
+    raise SystemExit(status)

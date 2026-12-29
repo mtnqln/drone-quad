@@ -48,15 +48,21 @@ fn restrained<C: Gate>(waveform: impl Fn(u32) -> Reading) {
 
 #[test]
 fn separated_excursions_expire() {
-    restrained::<UnderTest>(|at| Reading {
-        z: if at % 80_000 < 4_000 { 10.01 } else { 9.81 },
-        ..LEVEL
+    restrained::<UnderTest>(|at| {
+        // Confirm a response in the first burst. Later pulses would cross
+        // 60 ms while that response is still valid if evidence did not decay.
+        let r = lift(at.min(40_000));
+        if at < 40_000 || at % 20_000 < 8_000 {
+            r
+        } else {
+            Reading { z: 9.81, ..r }
+        }
     });
 }
 
 #[test]
 fn restrained_constant_bias() {
-    restrained::<UnderTest>(|_| Reading { z: 11., ..LEVEL });
+    restrained::<UnderTest>(|at| Reading { z: 11., ..lift(at) });
 }
 
 #[test]
@@ -71,29 +77,43 @@ fn biased_pivot_without_thrust_response() {
 
 #[test]
 fn restrained_alternating_vibration() {
-    restrained::<UnderTest>(|at| Reading {
-        z: if at % 2000 < 1000 { 11. } else { 8.62 },
-        ..LEVEL
+    restrained::<UnderTest>(|at| {
+        // The slow drift can meet the response check if the controller also
+        // counts the low half of each vibration cycle as vertical evidence.
+        let r = lift(at.min(130_000));
+        let vibration = if at % 2000 < 1000 { 1.2 } else { -1.2 };
+        Reading {
+            z: r.z + vibration,
+            ..r
+        }
     });
 }
 
 #[test]
 fn a_held_timestamp_adds_no_evidence() {
-    restrained::<UnderTest>(|at| Reading {
-        z: 11.,
-        rate: 0.08,
-        fresh: at == 0,
-        ..LEVEL
-    });
+    for dt in [500, 1000] {
+        let mut controller = UnderTest::loaded();
+        // The fresh prefix confirms a response but falls short of 60 ms.
+        // Replaying the last reading as fresh would complete qualification.
+        series(
+            &mut controller,
+            dt,
+            150_000,
+            |at| Reading {
+                fresh: at < 45_000,
+                ..lift(at.min(45_000 - dt))
+            },
+            ordinary,
+        );
+    }
 }
 
 #[test]
 fn a_pivot_with_rotation_reversals_is_still_supported() {
     for sign in [-1., 1.] {
         restrained::<UnderTest>(|at| Reading {
-            z: if at % 80_000 < 12_000 { 10.7 } else { 9.81 },
-            rate: if at % 80_000 < 40_000 { sign } else { -sign } * 0.12,
-            ..LEVEL
+            rate: if at % 40_000 < 20_000 { sign } else { -sign } * 0.08,
+            ..lift(at.min(130_000))
         });
     }
 }
@@ -139,6 +159,61 @@ fn distinct_1khz_samples_can_qualify_at_2khz() {
         last > 0.009,
         "ordinary 1 kHz stream cannot qualify: {last:.6}"
     );
+}
+
+#[test]
+fn held_ticks_are_credited_once_on_the_next_sample() {
+    let mut controller = UnderTest::loaded();
+    series(
+        &mut controller,
+        500,
+        60_500,
+        |at| Reading {
+            fresh: at % 1000 == 0,
+            ..lift(at / 1000 * 1000)
+        },
+        |at, effort| {
+            if at < 60_000 {
+                ordinary(at, effort);
+            } else {
+                assert!(
+                    effort > ORDINARY,
+                    "fresh update lost held elapsed time: {effort:.6}"
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn a_long_hold_clears_qualified_evidence() {
+    for dt in [500, 1000] {
+        let (mut controller, _) = flying::<UnderTest>(dt);
+        let held = Reading {
+            fresh: false,
+            ..lift(450_000 - dt)
+        };
+        for elapsed in (dt..=2500).step_by(dt as usize) {
+            assert!(controller.tick(held, dt) > ORDINARY);
+            assert!(controller.has_extra(), "evidence cleared at {elapsed} us");
+        }
+        controller.tick(held, dt);
+        assert!(!controller.has_extra(), "expired hold retained evidence");
+        series(
+            &mut controller,
+            dt,
+            55_000,
+            |_| Reading {
+                fresh: true,
+                ..held
+            },
+            |at, effort| {
+                if at >= 35_000 {
+                    ordinary(at, effort);
+                }
+            },
+        );
+    }
 }
 
 #[test]
