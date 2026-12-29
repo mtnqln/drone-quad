@@ -1977,6 +1977,10 @@ contest copy. No candidate keeps its benefit without missing cuts. A new version
 these takeoff trials. Until then, nothing here allows a propeller test on the strength of the
 issue 313 result.
 
+**Applied (issue 365).** On 36,000 takeoffs with the seeds of this study and 36,000 with new ones (2900000), the new
+kernels give the same rows as the kernels before PR 317: no cut lost. Same on 12,000 hard flights (seeds 2910000) and
+8,000 throws (2920000). [`takeoff_cuts.rs`](../simu/tests/takeoff_cuts.rs) keeps twelve of the lost cuts.
+
 Not tested: hardware, takeoffs longer than 20 s, other plants than the two assumed ones, stops after
 a loss in flight. The candidates were tried once on the same seeds that showed the fault.
 
