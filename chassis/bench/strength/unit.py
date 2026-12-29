@@ -1,6 +1,7 @@
 """Unit and defect-regression tests for the strength bench: python3 chassis/bench/strength/unit.py"""
 import json, math, os, subprocess, sys, tempfile, types, unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 BENCH = HERE.parent
@@ -121,9 +122,8 @@ class StrengthDefects(unittest.TestCase):
     def test_clamping_contact_area_exact(self):
         """Defect 2: clamping contact area must match exact CAD geometry within 1% for round holes, slots, M2, and oversized holes."""
         got = {name: (f, detail) for name, f, detail, _ in ts.clamping(self.M, self.R)}
-        # Exact areas in mm2 and forces in N
-        frame_t = self.R.limit('assembly.frame_screw_torque')
-        motor_t = self.R.limit('assembly.motor_screw_torque')
+        # Exact areas in mm2 and forces in N. Torques are written here, not read from limits.yaml: a changed limit must show.
+        frame_t, motor_t = 0.19, 0.12      # N.m, petit-drone
         expected = [
             ('clamping, hole 3.4', math.pi * (2.75**2 - 1.7**2), frame_t * 1000 / (0.2 * 3)),
             ('clamping, hole 3.5', math.pi * (2.75**2 - 1.75**2), motor_t * 1000 / (0.2 * 3)),
@@ -137,6 +137,20 @@ class StrengthDefects(unittest.TestCase):
             self.assertLess(rel_err, 0.01, f'{key}: got SF={sf_got:.3f} vs exact {sf_ex:.3f} ({rel_err*100:.1f}% err, {got[key][1]})')
         # Oversized hole (hole 6.0 > head 5.5): zero contact area, SF must be 0
         self.assertAlmostEqual(got['clamping, oversized 6.0'][0], 0.0, places=3)
+
+    def test_screw_torque_limits_pinned(self):
+        """Every screw torque of limits.yaml, per drone and motor version. A change must be made here too."""
+        got = {}
+        for drone, version in (('grand-drone', ''), ('grand-drone', '28xx'), ('petit-drone', ''),
+                               ('petit-drone', '25xx'), ('petit-drone', '20xx')):
+            with mock.patch.dict(os.environ, BENCH_VERSION=version):
+                R = Report(drone)
+            got[drone, version] = (R.limit('assembly.frame_screw_torque'), R.limit('assembly.motor_screw_torque'))
+        self.assertEqual(got, {
+            ('grand-drone', ''): (0.25, 0.12), ('grand-drone', '28xx'): (0.25, 0.12),
+            ('petit-drone', ''): (0.19, 0.12), ('petit-drone', '25xx'): (0.19, 0.12),
+            ('petit-drone', '20xx'): (0.19, 0.05),
+        })
 
     def test_declared_torque_over_limit_rejected(self):
         """Declared torque above the limit must yield SF=0; negative or NaN torque must not pass."""

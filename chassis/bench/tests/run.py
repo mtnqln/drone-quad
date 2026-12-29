@@ -92,6 +92,11 @@ def check_coverage():
     missing_grand = diff_grand - grand_ids
     if missing_grand:
         errors.append(f'grand-drone differing limits missing GRAND_PAIRS: {sorted(missing_grand)}')
+    overrides = {(ident, key) for ident, item in all_limits_map.items() for key in item.get('versions', {})}
+    proven = {(p.limit, f"{p.drone}/{p.bad.get('version')}") for p in VERSION_PAIRS
+              if p.bad.get('version') == p.good.get('version')}
+    if overrides - proven:
+        errors.append(f'motor-version overrides missing VERSION_PAIRS: {sorted(overrides - proven)}')
     return errors
 
 

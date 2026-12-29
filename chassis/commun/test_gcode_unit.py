@@ -22,9 +22,11 @@ import test_gcode
 from common import Report
 
 
-def _header(nozzle=0.4, hotend='M104 S210', bed='M140 S60'):
+def _header(nozzle=0.4, hotend='M104 S210', bed='M140 S60', layer=0.2, first=0.2):
     return [
         f'; nozzle_diameter = {nozzle}',
+        f'; layer_height = {layer}',
+        f'; first_layer_height = {first}',
         hotend,
         bed,
         'M83',
@@ -137,6 +139,37 @@ class GcodeChecks(unittest.TestCase):
         good = _header() + _square_layer(0.2) + _square_layer(0.4)
         rows_good = self._run_controle(good, colonnes=[])
         self.assertNotIn('print.no_floating_islands', self._failed_limits(rows_good), rows_good)
+
+    def _islands(self, *zs, **header):
+        lines = _header(**header)
+        for z in zs:
+            lines += _square_layer(z)
+        return 'print.no_floating_islands' in self._failed_limits(self._run_controle(lines, colonnes=[]))
+
+    def test_one_missing_layer_rejected(self):
+        self.assertTrue(self._islands(0.2, 0.4, 0.8))
+        self.assertFalse(self._islands(0.2, 0.4, 0.6, 0.8))
+
+    def test_missing_first_layer_rejected(self):
+        self.assertTrue(self._islands(0.4, 0.6))
+        self.assertFalse(self._islands(0.2, 0.4))
+
+    def test_gap_follows_the_layer_height_of_the_gcode(self):
+        thick = dict(layer=0.28, first=0.2)
+        self.assertFalse(self._islands(0.2, 0.48, 0.76, **thick))
+        self.assertTrue(self._islands(0.2, 0.48, 1.04, **thick))
+        self.assertTrue(self._islands(0.1, 0.3, layer=0.1, first=0.1))
+        self.assertFalse(self._islands(0.3, 0.5, first=0.3))
+
+    def test_layer_of_short_segments_is_a_layer(self):
+        # A small round pin is printed with segments under 0.5 mm: its layers are printed layers.
+        def dot(z, x):
+            return [f'G0 X{x:.1f} Y50.0 Z{z:.1f} F6000'] + [
+                f'G1 X{x + 0.4 * (i % 2 == 0):.1f} Y50.0 E0.02 F1800' for i in range(6)]
+        good = _header() + _square_layer(0.2) + dot(0.4, 50.0) + _square_layer(0.6)
+        self.assertEqual(self._failed_limits(self._run_controle(good, colonnes=[])), set())
+        bad = _header() + _square_layer(0.2) + _square_layer(0.4) + dot(0.4, 100.0)
+        self.assertIn('print.no_floating_islands', self._failed_limits(self._run_controle(bad, colonnes=[])))
 
     def test_off_bed_gcode_move_rejected(self):
         bad_neg = _header() + ['G0 X-1.0 Y50.0 Z0.2 F6000'] + _square_layer(0.2)
