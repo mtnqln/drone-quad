@@ -276,3 +276,65 @@ mod tests {
         assert_eq!(requested_tilt(-0.6, -0.3, 0.0), (-0.65, true));
     }
 }
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Capture([f64; 3]);
+
+    impl Controleur for Capture {
+        fn pas(&mut self, _: &SimMesures, radio: Option<Consigne>, _: Option<Consigne>) -> Sortie {
+            if let Some(cmd) = radio {
+                self.0 = cmd.axes;
+            }
+            Sortie {
+                moteurs: [0.0; 4],
+                angles: [1e-5, 0.0, 0.0],
+                mode: Mode::Pilote,
+                aide_suivie: false,
+                regime_suivi: false,
+            }
+        }
+    }
+
+    #[test]
+    fn held_radio_frame_keeps_its_axes_even_when_the_estimate_changes() {
+        let mut stats = Intervention::default();
+        let mut proxy = TruthProxy {
+            inner: Capture::default(),
+            fixed: false,
+            enabled: true,
+            period_us: 1000,
+            airborne: None,
+            previous: None,
+            stats: &mut stats,
+        };
+        let mut imu = SimMesures {
+            temps_us: 20_000,
+            imu_us: 20_000,
+            gyro: [0.0; 3],
+            accel: [0.0, 0.0, 9.81],
+            regime: None,
+            aide_demandee: false,
+        };
+        let mut radio = Consigne {
+            age_us: 0,
+            active: true,
+            axes: [0.0; 3],
+            gaz: 0.3,
+        };
+        proxy.airborne = Some((20_000, [0.0; 3]));
+        proxy.previous = Some((19_000, [0.01; 3], [0.0; 3]));
+        proxy.pas(&imu, Some(radio), None);
+        let first = proxy.inner.0;
+        assert_eq!(first, [0.01, 0.01, 0.0]);
+
+        imu.temps_us = 21_000;
+        radio.age_us = 1000;
+        proxy.airborne = Some((21_000, [0.0; 3]));
+        proxy.pas(&imu, Some(radio), None);
+        assert_eq!(proxy.inner.0, first);
+    }
+}
