@@ -702,6 +702,18 @@ change the constants for the others). Build with
 `cargo build --offline --release -p research --features shadow --bin takeoff`,
 then `takeoff audit` on the tuning seeds and `compare_takeoff.py`.
 
+
+#### Residual cuts after the fourth rule (issue 282)
+
+The diagnostic replay reproduces all eight fourth-rule tuning cells.
+On fresh seeds from 2500000 at 2 kHz, the continuous wrong-cut count
+falls from 3,864 to 1,919. Roll and pitch were proven in every residual. Yaw spin (1,740) and yaw runaway (100)
+bypass the roll/pitch wait. Removing the angular knocks removes 1,878
+wrong labels on the paired replays. A pure delay cannot reduce
+commanded powered ground time over 60° under test 7. The report gives
+the discrete-time proof, load interventions and sensor holdout.
+[Diagnostic report and reproduction](why282/README.md)
+
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
 | Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |
