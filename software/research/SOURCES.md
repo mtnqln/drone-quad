@@ -622,6 +622,51 @@ airborne window. A fourth rule remains open because a safe distinction
 between rolling and recovery is unverified.
 [Report and reproduction](crash282/README.md) · [Per-case table](crash282/attribution.csv)
 
+#### Fourth rule of issue 282
+
+**Fixed before any flight of this study.** Simulation only. The baseline is
+the kernels of `origin/main` (commit `dd4931c`). Late ground cuts of study
+three came from new detectors. This rule adds no detector and keeps the
+takeoff check as it is. It only delays two cuts, for a short time.
+
+- **Proof of roll and pitch.** A second healthy time, with the conditions of
+  the takeoff check without the two yaw ones (yaw rate and drive, yaw
+  runaway timer), same rise, fall and 1.5 s. Once reached it stays until
+  disarm. It does not end the takeoff check.
+- **WildTakeoff on roll, pitch or spiral, proof reached, check open.** The
+  first tick that would cut records the roll and pitch rate. The cut comes
+  once `W` has passed, at the first tick where the rate is at least `K` times
+  the recorded one. The wait is dropped if the rate falls under 1.8 rad/s.
+  Without the proof the cut is immediate, as today.
+- **UpsideDown, proof reached or check ended.** After the 80 ms, cut if the
+  raw vertical acceleration is below -3.5 m/s2 or the estimated roll or
+  pitch is at least 1.25 rad. Else cut `U` later.
+
+**Tuning** (seeds 2400000 to 2449999 only): `W` in 10, 15, 20 ms, `K` in
+0.9, 1.0, `U` in 10, 15, 20 ms. Nothing else moves. Hard grand and petit
+start at 2400000 and 2410000, gentle at 2420000 and 2422000, faults at
+2424000, backs at 2434000.
+
+**Final flights,** run once, after the values are committed: hard 10,000 per
+drone from 2450000 and 2460000, gentle 2,000 per drone from 2470000 and
+2472000, faults 2000 per line from 2474000, backs 3000 per drone from
+2510000, loss 300 per line from 2516000. Last seed 2518999.
+
+**Acceptance.** The six tests of study two and the two of study three, above,
+unchanged, for each drone and kernel. Any failure refuses the rule. Test 7
+(powered ground time over 60 degrees must fall) is kept although a rule that
+only delays cuts is unlikely to pass it: it is not loosened. Two tests are
+added, per flight and not per percentile:
+
+9. On each paired flight that the baseline did not cut in the air, powered
+   ground time over 60 degrees rises by at most 20 ms.
+10. On each paired wiring-fault takeoff and each paired throw on its back,
+    the cut (or the powered time on its back) comes at most 20 ms later, and
+    no cut disappears.
+
+If tuning shows no value that can pass tests 1, 9 and 10, the final seeds are
+not flown and the rule is refused.
+
 ### Final Locked Results of the First Study (P3 lines replaced, Seeds `3000..3120`, `n = 120` Paired Flights per Case, Run Once)
 
 | Drone | Case | Tilt err (deg, 95% CI) | Gyro RMS (95% CI) | Motor `du_rms` (95% CI) | Impact (m/s, 95% CI) | Crashes | Stops | Gyro rail / Peak yaw | Det / False trig |
