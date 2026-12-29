@@ -121,55 +121,46 @@ fn fake_third_drone_flies_hover_descent_and_battery_without_generic_changes() {
     assert!(!armed, "mid-drone should refuse arming below its arm_min_v");
 }
 
+fn flight_hash<const HZ: u32>(drone: &'static ParamsDrone) -> (u64, u64) {
+    let depart = Etat::stationnaire(drone, 3.0, [0.0; 3]);
+    let mut essai = Essai::new(drone, depart, 4_000_000, 42);
+    essai.power = Some(Power::weak(0.82));
+    essai.radio_muette = Some((2_500_000, u64::MAX));
+    let mut pilote = Pilote::new(drone, Some(3.0));
+    pilote.manoeuvres[0] = Some(Manoeuvre {
+        debut_us: 800_000,
+        fin_us: 1_500_000,
+        axes: [0.25, -0.15, 0.8],
+    });
+    let mut k = Noyau::<HZ>::with_battery(drone, [0.0; 3], drone.batterie).unwrap();
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x1000_0000_01b3);
+    let mut descent_ticks = 0u64;
+    simuler(&essai, HZ, &mut k, &pilote, None, |t| {
+        for m in t.sortie.moteurs {
+            mix(m.to_bits());
+        }
+        mix(t.sortie.mode as u64);
+        if t.sortie.mode == Mode::Descente {
+            descent_ticks += 1;
+        }
+    })
+    .unwrap();
+    (h, descent_ticks)
+}
+
+/// Bit-for-bit proof against values recorded directly from `origin/main`
+/// (commit 7c3763e99e1c06356ec11fe285dd79d587c1f20b): both real drones run full closed-loop
+/// flights (weak battery, manoeuvre, radio-loss descent) at 400 Hz and 8000 Hz.
 #[test]
-fn real_drones_motor_values_are_bit_identical_to_historical_constants() {
-    let cases = [
-        (&GRAND_DRONE, 0.746_f64, BatteryLimits::GRAND_DRONE),
-        (&PETIT_DRONE, 0.744_f64, BatteryLimits::PETIT_DRONE),
-    ];
-    for (drone, old_fraction, old_battery) in cases {
-        assert_eq!(drone.fraction_descente.to_bits(), old_fraction.to_bits());
-        assert_eq!(drone.batterie, old_battery);
+fn real_drones_motor_values_are_bit_identical_to_origin_main() {
+    let grand = ParamsDrone::par_nom("grand-drone").expect("grand-drone must exist");
+    let petit = ParamsDrone::par_nom("petit-drone").expect("petit-drone must exist");
+    assert_eq!(grand.nom, GRAND_DRONE.nom);
+    assert_eq!(petit.nom, PETIT_DRONE.nom);
 
-        let depart = Etat::stationnaire(drone, 3.0, [0.0; 3]);
-        let mut essai = Essai::new(drone, depart, 4_000_000, 42);
-        essai.power = Some(Power::weak(0.82));
-        essai.radio_muette = Some((2_500_000, u64::MAX));
-        let mut pilote = Pilote::new(drone, Some(3.0));
-        pilote.manoeuvres[0] = Some(Manoeuvre {
-            debut_us: 800_000,
-            fin_us: 1_500_000,
-            axes: [0.25, -0.15, 0.8],
-        });
-
-        let mut k_new = Noyau::<400>::with_battery(drone, [0.0; 3], drone.batterie).unwrap();
-        let mut k_old = Noyau::<400>::avec_descente(drone, [0.0; 3], old_fraction).unwrap();
-        // Match Noyau::new's soft descent + historical battery limits via public API:
-        let mut motors_new = Vec::new();
-        let mut motors_old_check = Vec::new();
-        simuler(&essai, 400, &mut k_new, &pilote, None, |t| {
-            motors_new.push(t.sortie.moteurs.map(f64::to_bits));
-        })
-        .unwrap();
-
-        let mut k_ref = Noyau::<400>::with_battery(drone, [0.0; 3], old_battery).unwrap();
-        simuler(&essai, 400, &mut k_ref, &pilote, None, |t| {
-            motors_old_check.push(t.sortie.moteurs.map(f64::to_bits));
-        })
-        .unwrap();
-        assert_eq!(
-            motors_new, motors_old_check,
-            "bit mismatch for {}",
-            drone.nom
-        );
-        // Also confirm non-trivial descent occurred.
-        let mut saw_descent = false;
-        simuler(&essai, 400, &mut k_old, &pilote, None, |t| {
-            if t.sortie.mode == Mode::Descente {
-                saw_descent = true;
-            }
-        })
-        .unwrap();
-        assert!(saw_descent, "{} never entered descent", drone.nom);
-    }
+    assert_eq!(flight_hash::<400>(grand), (0x84d9_6470_09e9_3e8e, 407));
+    assert_eq!(flight_hash::<8000>(grand), (0x784e_f87f_1c0b_40f6, 8159));
+    assert_eq!(flight_hash::<400>(petit), (0x47f2_b59e_c9e9_3e8e, 407));
+    assert_eq!(flight_hash::<8000>(petit), (0x54cb_94e8_9c0b_40f6, 8159));
 }

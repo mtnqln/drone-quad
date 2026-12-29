@@ -521,9 +521,9 @@ pub struct Verdict {
 }
 
 /// Evaluate all 5 pre-registered acceptance rules from README.md section 4.
-/// Array index `0` = `grand-drone`, `1` = `petit-drone`.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_rule(
+    drone_names: [&str; 2],
     cand_2k: &[DroneGroupResults; 2],
     base_2k: &[DroneGroupResults; 2],
     classic_2k: Option<&[DroneGroupResults; 2]>,
@@ -534,10 +534,6 @@ pub fn evaluate_rule(
     ci_2k: &[PairedCi; 2],
     cycles_8k: Option<f64>,
 ) -> Verdict {
-    let drone_names = [
-        simu::params_generes::TOUS[0].nom,
-        simu::params_generes::TOUS[1].nom,
-    ];
     let mut reasons = Vec::new();
 
     // Rule 1: 95% CI upper bound <= -5.0% on both drones at 2 kHz, and point S <= Classic.

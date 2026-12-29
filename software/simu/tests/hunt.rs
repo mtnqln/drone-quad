@@ -5,6 +5,7 @@ use simu::{
     controleur::{Consigne, Controleur, Mesures, Mode, Noyau, Sortie},
     faults::{run_fault, FaultTrial, PlantFault},
     modele::Etat,
+    params::ParamsDrone,
     params_generes::TOUS,
     pilote::Pilote,
 };
@@ -33,7 +34,7 @@ fn frame(kernel: &mut Noyau<400>, tick: u64, stamp: u64, active: bool, gaz: f64)
 
 #[test]
 fn held_frame_can_stop_but_cannot_restart() {
-    let mut k = Noyau::new(TOUS[0], [0.; 3]).unwrap();
+    let mut k = Noyau::new(ParamsDrone::par_nom("grand-drone").unwrap(), [0.; 3]).unwrap();
     assert_eq!(frame(&mut k, 0, 0, true, 0.02), Mode::Pilote);
     // The driver can report switch-off with a broken stick on the last good frame.
     assert_eq!(frame(&mut k, 1, 0, false, 0.02), Mode::Repos);
@@ -43,7 +44,7 @@ fn held_frame_can_stop_but_cannot_restart() {
 
 #[test]
 fn held_frame_cannot_raise_throttle() {
-    let mut k = Noyau::new(TOUS[0], [0.; 3]).unwrap();
+    let mut k = Noyau::new(ParamsDrone::par_nom("grand-drone").unwrap(), [0.; 3]).unwrap();
     frame(&mut k, 0, 0, true, 0.02);
     frame(&mut k, 1, 1, true, 0.3);
     assert_eq!(frame(&mut k, 2, 1, true, 0.3), Mode::Pilote);
@@ -91,7 +92,8 @@ fn a_level_spin_in_flight_is_not_cut() {
             motor: 0,
             at_us: 2_000_000,
         };
-        let r = run_fault(&FaultTrial::in_flight(TOUS[1], fault, 604), hz).unwrap();
+        let petit = ParamsDrone::par_nom("petit-drone").unwrap();
+        let r = run_fault(&FaultTrial::in_flight(petit, fault, 604), hz).unwrap();
         assert_eq!(r.final_mode, Mode::Pilote, "{hz}: {r:?}");
         assert!(r.end.cos_inclinaison() > 0.9);
     }

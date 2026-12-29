@@ -167,17 +167,21 @@ pub struct FlightSpec {
 }
 
 fn drone_id(drone: &ParamsDrone) -> u64 {
-    if let Some(pos) = simu::params_generes::TOUS
-        .iter()
-        .position(|d| d.nom == drone.nom)
-    {
-        return pos as u64 + 1;
+    match drone.nom {
+        "grand-drone" => 1,
+        "petit-drone" => 2,
+        other => {
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            for b in other.bytes() {
+                h = (h ^ u64::from(b)).wrapping_mul(0x1000_0000_01b3);
+            }
+            if h <= 2 {
+                h ^ 0x5a5a_a5a5_5a5a_a5a5
+            } else {
+                h
+            }
+        }
     }
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for b in drone.nom.bytes() {
-        h = (h ^ u64::from(b)).wrapping_mul(0x1000_0000_01b3);
-    }
-    h.max(1)
 }
 
 fn flight_seed(drone: &ParamsDrone, base: u64, tag: u64, idx: u64) -> u64 {

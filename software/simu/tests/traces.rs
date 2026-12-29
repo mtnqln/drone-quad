@@ -5,7 +5,6 @@ use simu::{
     diagnostic::{analyser, Statut},
     modele::{quaternion, Dynamique, Etat, ParamsPhysique},
     params::ParamsDrone,
-    params_generes::TOUS,
     scenarios::physiques,
 };
 use std::{collections::BTreeMap, f64::consts::TAU};
@@ -314,9 +313,9 @@ fn rejouer(p: &'static ParamsDrone) {
 
 #[test]
 fn grand_drone() {
-    rejouer(TOUS[0]);
+    rejouer(ParamsDrone::par_nom("grand-drone").unwrap());
 }
 #[test]
 fn petit_drone() {
-    rejouer(TOUS[1]);
+    rejouer(ParamsDrone::par_nom("petit-drone").unwrap());
 }
