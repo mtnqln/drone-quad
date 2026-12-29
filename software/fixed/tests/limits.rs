@@ -1238,6 +1238,113 @@ mod limits {
         assert_eq!(run(1_800_000), Some((60, CutReason::WildTakeoff)));
         assert_eq!(run(1_799_999), None);
     }
+
+    #[test]
+    fn takeoff_yaw_rate_limit_is_exact() {
+        // r[2] >= 1_200_000 with gain >= 800_000 and r[2] * 2 >= 3 * min.
+        let d = drive([0, 0, 60_000], [0; 3]);
+        let run = |rate: i32| takeoff(&d, [0; 3], [0, 0, -200_000], [0, 0, -rate]);
+        assert_eq!(run(1_200_000), Some((60, CutReason::WildTakeoff)));
+        assert_eq!(run(1_199_999), None);
+    }
+
+    #[test]
+    fn takeoff_peak_smoothing_rate_and_hold_are_exact() {
+        // Peak decays by scale_10k(speed - peak, dt) when held == 0 or held >= 55_000,
+        // and stays frozen while 0 < held < 55_000.
+        // Setup: tick 1 seeds min = 1.0 rad/s; tick 2 spikes to 4.0 rad/s (peak = 16_000_000)
+        // with level angle so runaway does not start; tick 3 starts runaway (held == 0)
+        // and decays peak once by (speed - 16_000_000) / 10.
+        // At g = 3_773_826: speed = 14_241_762, peak = 15_824_177, speed*10 >= peak*9 (cuts at 55 ms).
+        // At g = 3_773_825: speed = 14_241_755, peak = 15_824_176, speed*10 < peak*9 (holds at 54_999 us,
+        // then decays once held == 55_000 and cuts on the next tick).
+        let run = |rate: i32| -> (Option<CutReason>, Option<CutReason>) {
+            let mut s = fresh(LEVEL);
+            let d = drive([80_000, 0, 0], [0; 3]);
+            assert_eq!(
+                check(
+                    &mut s,
+                    [0; 3],
+                    [0; 3],
+                    [-1_000_000, 0, 0],
+                    LEVEL,
+                    &d,
+                    DT,
+                    THROTTLE
+                ),
+                None
+            );
+            assert_eq!(
+                check(
+                    &mut s,
+                    [0; 3],
+                    [0; 3],
+                    [-4_000_000, 0, 0],
+                    LEVEL,
+                    &d,
+                    DT,
+                    THROTTLE
+                ),
+                None
+            );
+            // 53 ticks of 1000 us -> runaway = 53_000 us (peak decays on tick 1 only).
+            for i in 0..53 {
+                assert_eq!(
+                    check(
+                        &mut s,
+                        [0; 3],
+                        [-200_000, 0, 0],
+                        [-rate, 0, 0],
+                        LEVEL,
+                        &d,
+                        DT,
+                        THROTTLE
+                    ),
+                    None,
+                    "tick {i}"
+                );
+            }
+            // Advance runaway to 54_999 us (held < 55_000).
+            assert_eq!(
+                check(
+                    &mut s,
+                    [0; 3],
+                    [-200_000, 0, 0],
+                    [-rate, 0, 0],
+                    LEVEL,
+                    &d,
+                    1999,
+                    THROTTLE
+                ),
+                None
+            );
+            // Tick at held == 54_999 us reaches runaway == 55_000 us without decaying peak.
+            let at_55ms = check(
+                &mut s,
+                [0; 3],
+                [-200_000, 0, 0],
+                [-rate, 0, 0],
+                LEVEL,
+                &d,
+                1,
+                THROTTLE,
+            );
+            // Next tick sees held == 55_000 us and decays peak again.
+            let after_55ms = check(
+                &mut s,
+                [0; 3],
+                [-200_000, 0, 0],
+                [-rate, 0, 0],
+                LEVEL,
+                &d,
+                DT,
+                THROTTLE,
+            );
+            (at_55ms, after_55ms)
+        };
+        assert_eq!(run(3_773_826).0, Some(CutReason::WildTakeoff));
+        assert_eq!(run(3_773_825), (None, Some(CutReason::WildTakeoff)));
+    }
 }
 
 mod crate_limits {
@@ -1383,6 +1490,33 @@ mod crate_limits {
         };
         assert!(landing_at(2_999_999).is_some());
         assert_eq!(landing_at(3_000_000), None);
+    }
+
+    #[test]
+    fn descent_exact_50ms_window_truncates_sum_by_ten() {
+        use super::power::Descent;
+        // In Descent::adjust, the elapsed == 50_000 fast path uses `s / 10`
+        // (truncating toward zero), matching `s * 5000 / 50_000`.
+        // Two Newton steps from 9_810_000 give:
+        //   z = 7_350_011 -> force = 7_356_222 -> change = 17_888
+        //   z = 7_350_012 -> force = 7_356_223 -> change = 17_887
+        // With delta = 115: sum_z = 73_500_115 -> s / 10 = 7_350_011 (17_888),
+        //   whereas (s + 5) / 10 = 7_350_012 (17_887).
+        // With delta = 124: sum_z = 73_500_124 -> s / 10 = 7_350_012 (17_887),
+        //   whereas (s - 5) / 10 = 7_350_011 (17_888).
+        let base = 250_000;
+        let run_window = |delta: u32| -> i32 {
+            let mut d = Descent::default();
+            assert_eq!(d.step([0, 0, 1470], 50_000, 0, base), Some(base));
+            for _ in 0..47 {
+                let _ = d.step([0, 0, 1470], 1000, 300_000, base);
+            }
+            let _ = d.step([0, 0, 1469], 1000, 300_000, base);
+            let _ = d.step([0, 0, 1470], 1000 - delta, 300_000, base);
+            d.step([0, 0, 1471], 1000 + delta, 300_000, base).unwrap()
+        };
+        assert_eq!(run_window(115), base + 17_888);
+        assert_eq!(run_window(124), base + 17_887);
     }
 
     #[test]
