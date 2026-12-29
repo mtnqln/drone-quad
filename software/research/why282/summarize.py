@@ -31,6 +31,8 @@ def audit(pairs):
         wrong_base_continuous=sum(wrong(a) for a, _ in pairs),
         wrong_new_legacy=sum(air(b) and b["legacy"] == "1" for _, b in pairs),
         wrong_new_continuous=sum(wrong(b) for _, b in pairs),
+        labels_removed=sum(wrong(a) and not wrong(b) for a, b in pairs),
+        labels_introduced=sum(not wrong(a) and wrong(b) for a, b in pairs),
         flights_over_20ms=sum(v > 20. for v in over),
         worst_extra_ms=max(0., max(over, default=0.)),
         tipped_base_ms=sum(float(a["ms"]) for a, _ in pairs),
@@ -39,6 +41,8 @@ def audit(pairs):
         shortened_at_16=sum(float(b["at_horizon_ms"]) < float(a["at_horizon_ms"]) for a, b in pairs),
         equal=sum(float(b["ms"]) == float(a["ms"]) for a, b in pairs),
         earlier=sum(first_end(b) < first_end(a) for a, b in pairs),
+        at_16_ms=[sum(float(r["at_horizon_ms"]) for r in version) for version in zip(*pairs)],
+        longer=sum(float(b["ms"]) > float(a["ms"]) for a, b in pairs),
     )
 
 
@@ -143,21 +147,21 @@ def faults(pairs, load):
 
 def select(block):
     drone, load = block[:2]
-    base = rows(file_for("rule-trace", drone, load, block[2]))
+    base = rows(file_for("rule", drone, load, block[2]))
     sample = [r for r in base if int(r["seed"]) % 100 == 0]
     selected = [r for r in base if wrong(r) or int(r["seed"]) % 100 == 0]
     requests = "".join(f'{r["int"]},{r["seed"]}\n' for r in selected)
     return sample, selected, requests
 
 
-def ablate(block):
+def ablate(block, *, rerun):
     drone, load = block[:2]
     sample, selected, requests = select(block)
-    binary = BUILD / "rule-trace/target/release/takeoff"
+    binary = BUILD / "rule/target/release/takeoff"
     result = {}
     for name, changes in ABLATIONS.items():
         path = BUILD / f"ablate-{drone}-{load}-{name}.csv"
-        if not path.exists():
+        if rerun or not path.exists():
             temp = path.with_suffix(".partial")
             with temp.open("w") as file:
                 run(["nice", binary, "why282", drone, load, "selected", *changes],
@@ -211,7 +215,7 @@ def export_conflicts(discrimination, examples):
                                          cut, pair["site"], *sample])
 
 
-def summarize():
+def summarize(*, rerun_ablation=False):
     verification = historical()
     results = {}
     examples = []
@@ -242,7 +246,7 @@ def summarize():
     export_conflicts(discrimination, examples + fault_examples)
     for block in FRESH:
         drone, load = block[:2]
-        results[f"{drone}/{load}/ablations"] = ablate(block)
+        results[f"{drone}/{load}/ablations"] = ablate(block, rerun=rerun_ablation)
     (BUILD / "summary.json").write_text(json.dumps({
         "historical": verification, "flights": results, "discrimination": discrimination,
     }, sort_keys=True, indent=2) + "\n")

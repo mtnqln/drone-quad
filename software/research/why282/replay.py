@@ -59,7 +59,6 @@ def run(args, cwd=ROOT, **kwargs):
 
 def cargo(software, *args):
     env = os.environ.copy()
-    env.setdefault("RUSTUP_HOME", "/home/mtnqln/projects/drone/drone-quad/build/rust/rustup")
     env["CARGO_HOME"] = str(ROOT / "software/build/cargo")
     env["CARGO_TARGET_DIR"] = str(software.parent / "target")
     env["CARGO_BUILD_JOBS"] = "4"
@@ -245,7 +244,7 @@ def main():
     elif args.fresh:
         historical()
         campaign(FRESH + FAULTS, args.skip_build)
-        summarize()
+        summarize(rerun_ablation=True)
     else:
         summarize()
 

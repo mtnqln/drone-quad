@@ -37,12 +37,23 @@ predictors. Split by seed parity, even for discovery and odd for
 evaluation. A missed fault remains a failure of any proposed
 discriminator. A diagnostic result leaves every acceptance test in force.
 
+## Historical check
+
+All eight archived `w20k1` cells reproduced exactly for both recovery
+definitions, total powered ground time, and test 9 counts and worst
+delays. Traced versus untraced results matched on all 20,000 flights per
+version. Of 751 residual continuous wrong cuts, 669 returned from yaw
+spin and 54 from yaw runaway. These paths bypass the roll/pitch wait.
+The remaining returns were inversion (15), corner blockage (8) and the
+expired wait with a rate back at or above its reference (5).
+
 ## Test 7
 
 The [takeoff evaluator](../src/takeoff.rs) counts one tick if a motor
 command is positive, the body touches the ground above 60 degrees, and
-neither a safety cut nor an off output has occurred. The rule must reduce
-the sum of this measure. Let $b$ be the baseline's first terminating
+neither a safety cut nor an off output has occurred. Test 7 requires a
+strict reduction for each positive drone/kernel total across hard and
+gentle flights and requires a zero total to stay zero. Let $b$ be the baseline's first terminating
 tick for powered time and $d$ the delayed version's. A pure delay
 executes the original decisions and outputs until it suppresses a
 baseline cut. Both versions therefore have the same eligible tick
@@ -67,8 +78,10 @@ include guards, strict cut boundaries, and a finite follow-up.
 
 ## Reproduction
 
-Run from the repository root with the preinstalled toolchain and offline
-Cargo cache. Each disposable archive uses a separate build target under
+Run from the repository root with the preinstalled Rust 1.98.1 toolchain
+and offline Cargo cache. Set `RUSTUP_HOME` to the toolchain directory
+if it is installed outside rustup’s default. Each disposable archive
+uses a separate build target under
 the ignored `why282/build/` directory. Two variants can run concurrently,
 with four simulation workers per variant.
 
@@ -111,3 +124,13 @@ Raw IMU inputs are bounded at ±31.9 rad/s and ±157 m/s². Internal
 opposition, gain and drive come from the native arithmetic. The healthy
 plant uses shadow recovery for labels and the lost-propeller rig is
 diagnostic only.
+
+## Decision for the owner
+
+Keep the existing test 7 if the next rule must reduce powered time on
+the ground. That requires an independently justified earlier cut path.
+I recommend preserving that requirement. If the owner wants to study
+a delay-only rule, they must explicitly choose a different objective,
+such as no increase in total ground time. That change would still leave the per-flight limits in tests 9 and
+10, the original wiring deadlines, and both recovery counts in force.
+A change to the acceptance language does not make the fourth rule pass.
