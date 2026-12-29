@@ -447,3 +447,89 @@ fn line_error_while_idle_does_not_discard_next_good_frame() {
     assert_eq!(req.throttle, 0.5);
     assert_eq!(link.port().derniere(), Some(1));
 }
+
+#[test]
+fn remove_followed_by_four_frames_before_draining_is_not_evicted() {
+    // Issue #355 (1): with a full receive queue (RX_QUEUE_CAP = 4), a remove followed by
+    // 4 frames before draining must never be evicted.
+    let mut link = SerialLink::new();
+    link.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let req = step_until_drained(&mut link, 0, 125, 6);
+    assert!(req.is_some(), "initial assist active");
+
+    // Queue remove(2) followed by 4 capabilities frames (3..=6) before draining.
+    link.push_rx(1000, &wire_frame(2, 2, 100, &[]));
+    for seq in 3..=6u32 {
+        link.push_rx(1000, &wire_frame(3, seq, 100, &[]));
+    }
+
+    let req = step_until_drained(&mut link, 1000, 125, 20);
+    assert!(
+        req.is_none(),
+        "remove must not be evicted when followed by 4 capabilities frames"
+    );
+    assert_eq!(link.port().derniere(), Some(6));
+    assert!(link.port_mut().reponse().is_some());
+}
+
+#[test]
+fn remove_preserved_when_queue_already_has_frames_and_mixed_burst() {
+    // Issue #355 (1): remove survives even when preceded and followed by other frames.
+    let mut link = SerialLink::new();
+    link.push_rx(0, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    assert!(step_until_drained(&mut link, 0, 125, 6).is_some());
+
+    // Queue cap(2), remove(3), cap(4), cap(5), cap(6), cap(7) before draining.
+    link.push_rx(1000, &wire_frame(3, 2, 100, &[]));
+    link.push_rx(1000, &wire_frame(2, 3, 100, &[]));
+    for seq in 4..=7u32 {
+        link.push_rx(1000, &wire_frame(3, seq, 100, &[]));
+    }
+
+    let req = step_until_drained(&mut link, 1000, 125, 24);
+    assert!(req.is_none(), "remove must survive mixed overflow burst");
+    assert_eq!(link.port().derniere(), Some(7));
+}
+
+#[test]
+fn time_ordering_rule_rejects_future_and_old_frames_handles_wrap() {
+    // Issue #355 (2): callers must pass arrival_us <= step_t (with u64 wrapping).
+    // A push_rx time slightly after step_t fails closed as expired (never accepted).
+    let mut link = SerialLink::new();
+    link.push_rx(1005, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let req = step_until_drained(&mut link, 1000, 125, 8);
+    assert!(
+        req.is_none(),
+        "frame with arrival_us > step_t must fail closed as expired"
+    );
+    assert_eq!(link.stats().rx_expired, 1);
+    assert_eq!(link.port().derniere(), None);
+
+    // Equal timestamps (arrival_us == step_t) are accepted.
+    let mut link_eq = SerialLink::new();
+    link_eq.push_rx(1000, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let req = step_until_drained(&mut link_eq, 1000, 125, 8);
+    assert!(req.is_some(), "equal timestamps must be accepted");
+
+    // u64 wraparound within TTL is accepted.
+    let mut link_wrap = SerialLink::new();
+    let t_start = u64::MAX - 50;
+    link_wrap.push_rx(t_start, &wire_frame(1, 1, 100, &ASSIST_DATA));
+    let mut req = None;
+    let mut t = 50u64;
+    for _ in 0..8 {
+        req = link_wrap.step(t);
+        t += 125;
+    }
+    assert!(req.is_some(), "u64 wraparound within TTL must be accepted");
+
+    // u64 wraparound past TTL limit is rejected.
+    let mut link_wrap_old = SerialLink::new();
+    link_wrap_old.push_rx(t_start, &wire_frame(1, 1, 200, &ASSIST_DATA));
+    let req = step_until_drained(&mut link_wrap_old, 200_000, 125, 8);
+    assert!(
+        req.is_none(),
+        "u64 wraparound past TTL limit must be rejected"
+    );
+    assert_eq!(link_wrap_old.stats().rx_expired, 1);
+}

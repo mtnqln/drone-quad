@@ -7,7 +7,8 @@ The human chooses the physical link in [issue #29](https://github.com/mtnqln/dro
 
 Official Arduino sources:
 - [Arduino UNO Q hardware page](https://docs.arduino.cc/hardware/uno-q/)
-- [Arduino UNO Q User Manual / Datasheet (SKU ABX00162 / ABX00173, modified 23/12/2026)](https://docs.arduino.cc/resources/datasheets/ABX00162-datasheet.pdf)
+- [Arduino UNO Q Datasheet (SKU ABX00162 / ABX00173, modified 23/12/2026)](https://docs.arduino.cc/resources/datasheets/ABX00162-datasheet.pdf)
+- [Arduino UNO Q User Manual](https://docs.arduino.cc/tutorials/uno-q/user-manual/)
 
 The UNO Q has **two separate processors and two different logic-voltage domains** (§2.2.1 p. 7, §6 p. 16):
 - **MPU (Linux side):** Qualcomm Dragonwing QRB2210 (Debian Linux). All MPU I/O operates at **1.8 V**.
@@ -18,7 +19,7 @@ The UNO Q has **two separate processors and two different logic-voltage domains*
 | `JDIGITAL` (`JDIGITAL1`) | `D0` (`PB7`, `USART1_RX`), `D1` (`PB6`, `USART1_TX`), `GND` | STM32U585 **MCU** | **3.3 V** | **No** (via MCU + Arduino Bridge RPC, §7 p. 17) | Standard UNO UART pins (§9.6 p. 28). |
 | `JCTL` (`JCTL1`, 10-pin) | Pin 4 `SOC_SE4_TX`, Pin 6 `SOC_SE4_RX`, Pins 1/7 `GND`, Pin 9 `+1V8 OUT` | QRB2210 **MPU** (Linux) | **1.8 V** | Yes (system console TTY) | **Do not repurpose for user I/O** (§9 p. 22: *"SE4 UART is the system console (shell UART). It is separate from application UARTs and should not be repurposed for user I/O."*). |
 | `JMISC` (`JMISC1`, 60-pin bottom header) | `SOC_GPIO_0_SE0`..`3_SE0` (pins 37, 39, 41, 43), `SOC_GPIO_86_SE0` (45), `SOC_GPIO_82_SE0` (47), `GND` (44, 58) | QRB2210 **MPU** (Linux) | **1.8 V** (mixed header: MCU pins on same header are 3.3 V) | **Not verified** (no UART function or TX/RX mapping in datasheet; Linux device tree **not verified**) | §9.1 p. 24: *"SoC GPIO lines on JMISC are interface-dedicated (not maker GPIO)."* Datasheet does not document a UART function or TX/RX pinout for `SE0`. Any direct 1.8 V MPU connection requires a carrier/breakout and a **1.8 V ↔ 3.3 V level shifter**. |
-| `USB-C` (`JUSB1`) | USB 3.1 Host / OTG | QRB2210 **MPU** (Linux) | USB 5 V (power sink; datasheet advises a powered USB-C dongle/hub for USB peripherals) | **Yes** (USB host; `/dev/ttyUSB*` / `/dev/ttyACM*` adapter kernel drivers are not in the datasheet — **not verified**) | §2.2.2 p. 7, §3.1 p. 10, §10 p. 30; external 5 V / 3 A powered USB-C dongle/hub advised for peripherals (Apple USB-C dongles incompatible). |
+| `USB-C` (`JUSB1`) | USB 3.1 Host / OTG | QRB2210 **MPU** (Linux) | USB 5 V (power sink; User Manual advises a powered USB-C dongle/hub for USB peripherals) | **Yes** (USB host; `/dev/ttyUSB*` / `/dev/ttyACM*` adapter kernel drivers are not in the datasheet — **not verified**) | Datasheet §2.2.2 p. 7, §3.1 p. 10, §10 p. 30; external 5 V / 3 A powered USB-C dongle/hub advised for peripherals, Apple USB-C dongles incompatible ([User Manual](https://docs.arduino.cc/tutorials/uno-q/user-manual/)). |
 
 **Voltage safety warning:** Never connect a 3.3 V (or 5 V) flight-board UART directly to any **1.8 V MPU pin** (`JCTL` or `JMISC` SoC pins). Use a 1.8 V ↔ 3.3 V level shifter for any direct MPU pin connection (§7 p. 17).
 
@@ -27,7 +28,7 @@ The UNO Q has **two separate processors and two different logic-voltage domains*
 All three options below carry the exact same COBS-framed `software/port` byte stream. The human chooses the physical link in #29:
 
 1. **Option A (Candidate starting option — USB-C host + powered USB-C dongle + 3.3 V USB-UART adapter):**
-   - Official Arduino documentation advises a **powered USB-C dongle/hub** (external 5 V / 3 A power delivery; Apple USB-C dongles are documented as incompatible) when attaching USB peripherals to `JUSB1`, because `JUSB1` acts as a 5 V power sink (§3.1 p. 10, §10 p. 30). Powering via `VIN` (7–24 V) or `5V_SYS` (5 V / 3 A) is also documented (§3.1 p. 10), but USB host VBUS capability for a direct unpowered adapter is **not verified**.
+   - The [Arduino UNO Q User Manual](https://docs.arduino.cc/tutorials/uno-q/user-manual/) advises a **powered USB-C dongle/hub** (external power delivery; Apple USB-C dongles are documented as incompatible) when attaching USB peripherals to `JUSB1`. The datasheet documents that `JUSB1` acts as a 5 V / 3 A power sink (§3.1 p. 10, §10 p. 30). Powering via `VIN` (7–24 V) or `5V_SYS` (5 V / 3 A) is also documented (§3.1 p. 10), but USB host VBUS capability for a direct unpowered adapter is **not verified**.
    - Attach a 3.3 V USB-to-UART adapter to the powered USB-C hub and wire `TX → RX`, `RX → TX`, `GND ↔ GND` (3.3 V logic) to a free 3.3 V UART on the flight board.
    - Avoids 1.8 V level shifting, avoids a `JMISC` carrier board, and avoids custom MCU Bridge firmware. However, USB-to-UART kernel driver availability (`/dev/ttyUSB*` or `/dev/ttyACM*`) in the UNO Q Debian image is **not in the datasheet (not verified)** and must be checked on hardware before choosing this option.
    - *Note:* Do **not** use USB-to-USB into the GEPRC F405's USB OTG FS port for flight: F405 USB disconnects while armed (`software/boards/geprc-f405/README.md`).
