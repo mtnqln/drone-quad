@@ -21,35 +21,6 @@ fn no_extra_on_ground_or_after_imbalanced_spool_up() {
 }
 
 #[test]
-fn trim_survives_a_knock_then_clears_smoothly_at_low_throttle() {
-    let mut pid = Cascade::default();
-    for _ in 0..2000 {
-        load(&mut pid, -0.15, 0.45);
-    }
-    let before = load(&mut pid, -0.15, 0.45);
-    assert!(before < -0.02, "no extra {before}");
-    // A yaw impulse closes the gate without adding a roll derivative.
-    let after = load(&mut pid, 3.5, 0.45);
-    assert!((after - before).abs() < 0.002);
-    let mut prior = [0.; 4];
-    for i in 0..30 {
-        let t = if i == 0 { 0.45 } else { 0.079 };
-        let m = pid.step([0.; 3], [0.; 2], [0.; 3], t, 0.001).unwrap();
-        let delta = m.map(|v| v - t);
-        if i > 0 {
-            for j in 0..4 {
-                assert!(
-                    (delta[j] - prior[j]).abs() <= 0.010001,
-                    "{prior:?} -> {delta:?}"
-                );
-            }
-        }
-        prior = delta;
-    }
-    assert_eq!(prior, [0.; 4]);
-}
-
-#[test]
 fn throttle_sweep_preserves_motor_continuity() {
     let mut pid = Cascade::default();
     let mut step = |t| {

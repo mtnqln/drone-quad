@@ -49,8 +49,6 @@ impl Filter {
 #[derive(Default)]
 pub(crate) struct Controller {
     integral: [i32; 3],
-    inhibited: bool,
-    trim: bool,
     previous: Option<[i32; 2]>,
 }
 
@@ -109,54 +107,15 @@ impl Controller {
     pub fn step(&mut self, rates: [i32; 3], gyro: [i32; 3], throttle: i32, dt: u32) -> Drive {
         // |gyro| <= 127.02 rad/s. Corrected rate <= 4.8 rad/s.
         // Rate error < 133e6. Effort < 16.1e6 on roll/pitch, < 34e6 yaw.
-        // A load already present at low thrust may be a trapped corner.
-        let [x, y, z] = self.integral;
-        if throttle < 80_000 {
-            self.inhibited = false;
-        } else if throttle < 220_000 && x.abs().max(y.abs()) >= 8_000 {
-            self.inhibited = true;
-        }
-        // Same gate and slew as vol. Integral units are 25 times effort
-        // on roll and pitch. The largest boosted increment fits i32.
-        let calm = throttle >= 220_000 && !self.inhibited;
-        self.trim = calm
-            && (self.trim
-                || (z.abs() >= 25_000
-                    && rates[2] == 0
-                    && gyro[2].abs() >= 80_000
-                    && x.abs().min(y.abs()) >= 25_000))
-            && gyro.iter().all(|v| v.abs() < 1_500_000);
-        let error = core::array::from_fn(|i| rates[i] - gyro[i]);
         let mut next = [0; 3];
-        if throttle >= 80_000 {
-            next = error.map(|e| integrate(e, dt));
-            next[2] = (z + next[2]).clamp(-200_000, 200_000);
-            if self.trim || x.abs().max(y.abs()) > 200_000 {
-                let cap = if self.trim {
-                    (200_000 + (throttle - 220_000) * 25 * 3 / 8).min(850_000)
-                } else {
-                    200_000
-                };
-                for (i, old) in [x, y].into_iter().enumerate() {
-                    let step = if self.trim { next[i] * 25 / 2 } else { next[i] };
-                    next[i] = (old + step)
-                        .max(-cap)
-                        .min(cap)
-                        .max(old - 25000)
-                        .min(old + 25000);
-                }
-            } else {
-                next[0] = (x + next[0]).clamp(-200_000, 200_000);
-                next[1] = (y + next[1]).clamp(-200_000, 200_000);
-            }
-        } else {
-            // Reserve room for yaw to reset. No growth at low throttle.
-            let limit = (120_000 - z.abs() * 5 / 8).max(0);
-            next[0] = x - x.max(-limit).min(limit);
-            next[1] = y - y.max(-limit).min(limit);
-        }
+        let mut error = [0; 3];
         let effort = core::array::from_fn(|i| {
-            let e = error[i];
+            let rate = rates[i];
+            let e = rate - gyro[i];
+            error[i] = e;
+            if throttle >= 80_000 {
+                next[i] = (self.integral[i] + integrate(e, dt)).clamp(-200_000, 200_000);
+            }
             if i == 2 {
                 e / 4 + next[i] / 20
             } else {
@@ -167,15 +126,11 @@ impl Controller {
         });
         self.previous = Some([gyro[0], gyro[1]]);
         let (axes, motors, limited) = mix(throttle, effort);
-        if !limited {
-            self.integral = next;
-        } else {
-            for (old, new) in self.integral.iter_mut().zip(next) {
-                if new.abs() < old.abs() {
-                    *old = new;
-                } else if old.signum() != new.signum() {
-                    *old = 0;
-                }
+        for (old, new) in self.integral.iter_mut().zip(next) {
+            if !limited || new.abs() < old.abs() {
+                *old = new;
+            } else if old.signum() != new.signum() {
+                *old = 0;
             }
         }
         Drive {
@@ -292,51 +247,6 @@ mod tests {
                 rand(16100001),
                 rand(350001) + 150000,
             );
-        }
-    }
-}
-
-#[cfg(test)]
-mod trim_tests {
-    use super::*;
-    #[test]
-    fn corner_load_knock_and_low_throttle() {
-        for dt in [500, 1000] {
-            let mut c = Controller::default();
-            let load = [-270_000, 270_000, 0];
-            for _ in 0..2_000_000 / dt {
-                c.step(load, [0, 0, -150_000], 450_000, dt);
-            }
-            let old = c.integral;
-            assert!(old[0] < -500_000 && old[1] > 500_000);
-            c.step(load, [4_000_000, -4_000_000, 0], 450_000, dt);
-            assert!(!c.trim);
-            for (prev, now) in old[..2].iter().zip(c.integral) {
-                assert!((*prev - now).abs() <= 25_000);
-            }
-            for _ in 0..10 {
-                let old = c.integral;
-                c.step([0; 3], [0; 3], 79_000, dt);
-                let delta =
-                    |i: usize, divisor: i32| (c.integral[i] / divisor - old[i] / divisor).abs();
-                assert!(delta(0, 25) + delta(1, 25) + delta(2, 20) <= 10_000);
-            }
-            assert_eq!(c.integral, [0; 3]);
-        }
-    }
-
-    #[test]
-    fn throttle_sweep_preserves_motor_continuity() {
-        let mut c = Controller::default();
-        let mut step = |t| c.step([900_000, -675_000, 0], [0; 3], t, 1000).motors;
-        for _ in 0..1499 {
-            step(850_000);
-        }
-        let mut old = step(850_000);
-        for i in 1..=770 {
-            let next = step(850_000 - i * 1000);
-            assert!(next.into_iter().zip(old).all(|(m, p)| m.abs_diff(p) <= 10));
-            old = next;
         }
     }
 }

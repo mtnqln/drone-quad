@@ -16,6 +16,9 @@ All is simulation. This rule was copied here before any round-3 flight and must 
 
 ## Round 3 result (issue 316)
 
+**Our kernel here had the extra integral of issue 313, since removed for safety (issue 365).** Its angle errors under a
+steady load are higher now; this comparison was not rerun.
+
 **In our simulator, with Betaflight `2026.12.2` and these settings, a well tuned Betaflight has a clearly better score than our kernel on both drones.** Simulation only, 1 kHz, 168 new flights per drone and controller, no simulator timeout. Lower is better.
 
 | | Large, ours | Large, Betaflight tuned | Small, ours | Small, Betaflight tuned |

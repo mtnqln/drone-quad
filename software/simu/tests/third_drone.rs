@@ -152,6 +152,7 @@ fn flight_hash<const HZ: u32>(drone: &'static ParamsDrone) -> (u64, u64) {
 /// Bit-for-bit proof against values recorded directly from `origin/main`
 /// (commit 7c3763e99e1c06356ec11fe285dd79d587c1f20b): both real drones run full closed-loop
 /// flights (weak battery, manoeuvre, radio-loss descent) at 400 Hz and 8000 Hz.
+/// The grand-drone values come from the kernel before PR 317, restored by issue 365.
 #[test]
 fn real_drones_motor_values_are_bit_identical_to_origin_main() {
     let grand = ParamsDrone::par_nom("grand-drone").expect("grand-drone must exist");
@@ -159,8 +160,8 @@ fn real_drones_motor_values_are_bit_identical_to_origin_main() {
     assert_eq!(grand.nom, GRAND_DRONE.nom);
     assert_eq!(petit.nom, PETIT_DRONE.nom);
 
-    assert_eq!(flight_hash::<400>(grand), (0x84d9_6470_09e9_3e8e, 407));
-    assert_eq!(flight_hash::<8000>(grand), (0x784e_f87f_1c0b_40f6, 8159));
+    assert_eq!(flight_hash::<400>(grand), (0x180b_122e_c9e9_3e8e, 407));
+    assert_eq!(flight_hash::<8000>(grand), (0xf66c_54fa_bc0b_40f6, 8159));
     assert_eq!(flight_hash::<400>(petit), (0x47f2_b59e_c9e9_3e8e, 407));
     assert_eq!(flight_hash::<8000>(petit), (0x54cb_94e8_9c0b_40f6, 8159));
 }
