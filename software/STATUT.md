@@ -1,5 +1,7 @@
 # Software status
 
+**Steady-load approach (issue 323)** — [Simulation study](research/STEADY_APPROACH.md). Ideal IMU offset removal on fresh seeds reduced mean gust and real-descent angle RMS 20.0% on grand and 17.8% on petit. A frame-held true-attitude proxy reduced it 33.4% and 35.8% on a separate holdout. The historical 30% weak-motor criterion still binds, and safe reachability with the installed IMU is not verified. Next, decide the historical weak-motor and overshoot gates and measure stationary gyro offsets.
+
 **Steady load, round 3 (issue 323)** — [Simulation only](research/SOURCES.md#round-3-result-for-issue-323). Candidate I reduced gust and descent error 17.80% on grand and 15.54% on petit, matched all 21,493 stops and peaked at 25,044 Crossfire cycles. Both regressions passed. The unchanged #313 judge refused eight weak-motor gains and six relative overshoots. Both kernels and contest stay unchanged. Next, the orchestrator and user should decide how the two historical limits apply to #323 before another study.
 
 **Steady load, round 2 (issue 323)** — [Simulation only](research/SOURCES.md#round-2-result--refused). Allowing trim on one loaded axis with a check for reduced support at low thrust lowered mean gust and descent error 20.16% on grand and 16.51% on petit. Refused. Sixteen rotated-board stops came 2–10 ms later, two existing tests failed and the Crossfire replay reached 25,888 cycles. Both kernels and contest stay unchanged. Next, distinguish free flight from ground restraint at high throttle and check stored trim after radio loss.
