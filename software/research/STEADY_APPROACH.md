@@ -62,6 +62,133 @@ with 95% intervals:
 [Airborne cells](steady323/approach/start-air-cells.tsv) ·
 [Airborne scores](steady323/approach/start-air-primary.tsv)
 
+## Radio trim after a ground start
+
+The simulated trim algorithm uses delayed drift to make discrete roll
+and pitch trim clicks through the assumed radio map. It starts either at
+neutral trim in the scored flight or with trim learned on a separate calm
+practice flight. Practice keeps the lateral sticks centred and uses trim
+clicks alone, while the altitude pilot controls throttle. It does not
+hold horizontal station. The adversarial review reported median drift of
+1.4–1.9 m, with cases reaching 20 m; drift is absent from the archive and
+was not rechecked here. This models a free-drifting trim
+experiment and provides no estimate of what a human pilot would learn
+while holding station.
+[Protocol and pilot assumptions](steady323/trim/README.md) ·
+[Adversarial review](https://github.com/mtnqln/drone-quad/pull/361#issuecomment-8197217034)
+
+The arms with perfect accelerometer correction learn their own trim.
+Scoring uses the original demand even when trim shifts the stick centres.
+**Live trim disabled** applies throughout every `descent_real` flight.
+The live arms start at neutral trim, so B equals live T and A equals live
+AT for every descent pair. Frozen practice trim remains active through
+descent and stick steps.
+
+Seed base 2600000 supplied 200 indices in each of seven groups for both
+drones, both kernels and both loop rates. All 11,200 original-pilot
+results matched the untouched evaluator field for field. The campaign
+archived 168,000 rows and checked 2,798 distinct mixed scored-flight
+seeds, with two cross-drone collisions. The scored-flight and independent
+practice seeds were disjoint from the smoke run and 8,840 earlier approach
+seeds.
+[Paired archive](steady323/trim/paired.tsv.xz)
+
+The score is mean gust and real-descent roll/pitch RMS in degrees,
+with equal weight for the eight cells on each drone. B is untrimmed,
+A has perfect accelerometer offset removal, T uses radio trim, and AT
+has both interventions. The last columns give `100 × (B−T)/(B−A)`
+and `100 × (T−AT)/T`, with 95% percentile intervals from 2,000 paired
+resamples by index. The untrimmed calibration gain was 15.2% on grand
+and 20.6% on petit in this campaign. A negative recovery means trim
+increased error. Recovery can exceed 100% because the pilot trims the
+net drift and can also compensate for ordinary aircraft imbalance. The
+ratio describes the total tracking change, without apportioning it to
+each source of drift. The combined live-trim score averages gusts with
+descents where the trim intervention has zero effect. The seed-sensitivity
+summary therefore also reports gusts alone, using a gust-only calibration
+denominator.
+[Primary scores](steady323/trim/primary.tsv)
+
+| Drone | Trim timing and clicks | B | A | T | AT | Calibration gain recovered | Calibration gain after trim |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Grand | In flight, slow/fine | 1.435° | 1.217° | 1.433° | 1.215° | 0.9% [0.7, 1.2] | 15.2% [12.1, 18.1] |
+| Grand | In flight, nominal | 1.435° | 1.217° | 1.416° | 1.225° | 8.6% [4.8, 13.1] | 13.5% [10.5, 16.4] |
+| Grand | In flight, fast/coarse | 1.435° | 1.217° | 1.469° | 1.348° | −15.5% [−30.1, −2.9] | 8.2% [5.5, 10.7] |
+| Grand | After practice, slow/fine | 1.435° | 1.217° | 1.055° | 0.935° | 174.0% [147.6, 214.0] | 11.4% [8.5, 14.1] |
+| Grand | After practice, nominal | 1.435° | 1.217° | 1.113° | 1.079° | 147.5% [124.5, 178.1] | 3.0% [0.8, 5.1] |
+| Grand | After practice, fast/coarse | 1.435° | 1.217° | 1.387° | 1.294° | 21.9% [−4.6, 46.0] | 6.7% [2.9, 10.6] |
+| Petit | In flight, slow/fine | 1.483° | 1.178° | 1.483° | 1.177° | 0.2% [0.1, 0.4] | 20.6% [17.8, 23.2] |
+| Petit | In flight, nominal | 1.483° | 1.178° | 1.487° | 1.198° | −1.3% [−4.3, 1.6] | 19.5% [16.7, 22.0] |
+| Petit | In flight, fast/coarse | 1.483° | 1.178° | 1.590° | 1.357° | −34.9% [−47.0, −24.2] | 14.7% [12.1, 17.1] |
+| Petit | After practice, slow/fine | 1.483° | 1.178° | 1.074° | 0.876° | 133.8% [117.2, 156.3] | 18.4% [15.4, 21.5] |
+| Petit | After practice, nominal | 1.483° | 1.178° | 1.004° | 0.903° | 156.9% [137.9, 182.5] | 10.0% [7.2, 12.9] |
+| Petit | After practice, fast/coarse | 1.483° | 1.178° | 1.153° | 1.008° | 108.1% [92.5, 127.3] | 12.5% [9.2, 15.9] |
+
+- **Clicks and saturation.** Across the seven groups, nominal live trim
+  averaged 4.92 clicks on grand and 4.97 on petit with the sampled offsets.
+  The nominal practice pilot averaged 18.14 and 17.52 clicks, finishing
+  at the travel limit in 2,696/5,600 and 1,920/5,600 practices respectively.
+  The fast/coarse live pilot hit the limit in 3,823/5,600 and 3,901/5,600
+  flights. No practice raised an evaluator safety flag.
+  [Trim counts](steady323/trim/trim.tsv)
+- **Second seed cohort.** A rerun at seed base 2700000 with the same
+  model gave these frozen-practice results, in the order slow/fine,
+  nominal, fast/coarse. Grand recovered 160%, 160% and 31% of the
+  calibration gain, with 13.6%, 1.1% and 7.5% left after trim. Petit
+  recovered 144%, 169% and 117%, with 16.7%, 9.9% and 10.7% left. Petit
+  nominal therefore missed the 10% threshold here and passed it by 0.04
+  point in the original cohort. The adversarial review reported wider
+  recovery ratios on other fresh seeds (213% and 167% for frozen nominal,
+  −106% for grand fast), not rechecked here. Treat the recovery ratio as
+  unstable.
+  [Both cohorts, with gust-only scores](steady323/trim/seed-sensitivity.tsv)
+- **#323 screening on the original seed cohort.** After frozen practice
+  trim, grand's additional calibration gain passed the 10% primary
+  threshold with slow/fine clicks (11.4%) and missed it with nominal
+  (3.0%) and fast/coarse clicks (6.7%). Petit passed the primary threshold
+  with all three profiles (18.4%, 10.04% and 12.5%); the nominal interval
+  spans the threshold. On the other measured gates, grand failed one
+  descent angle cell after nominal practice and two angle cells after
+  fast/coarse practice. Petit failed one step halfway cell after
+  fast/coarse practice. Ideal calibration met all measured #323 gates on
+  both drones with neutral trim and after slow/fine practice. With
+  nominal live trim its additional gain was 13.5% on grand and 19.5% on
+  petit. Comparing frozen trim alone with B, slow/fine met the measured
+  gates and the other profiles missed angle or step gates.
+  [Screening failures](steady323/trim/screen.tsv)
+- **#313 screening and worst cases.** All eight weak-motor cells missed
+  the historical 30% gain requirement in every comparison. Frozen
+  nominal and fast/coarse retrimming added at most 36.0 ms and 34.0 ms
+  to an individual flight's halfway metric, above the 15 ms limit.
+  Frozen trim alone increased a step cell's mean overshoot by up to
+  4.31 percentage points, and the 5% relative #313 limit also bound.
+  The largest single-flight regression across the comparisons was
+  3.73° to 6.31° on grand fixed 2 kHz weak motor, index 176, B to
+  fast/coarse AT after practice. For the residual calibration comparison
+  alone it was 1.21° to 3.63° on grand vol 2 kHz real descent, index 94,
+  fast/coarse after practice.
+  [Cell scores and worst paired examples](steady323/trim/cells.tsv)
+- **Safety flags.** The baseline had 18 impacted flights, each marked
+  crashed and fell. Every comparison added zero crashes, falls, stops,
+  impacts or shakes. One baseline impact cleared with fast/coarse live
+  AT on grand vol 2 kHz weak motor, index 178. There were zero kernel
+  stops, shakes or no-score flights in the entire scored campaign.
+  Dedicated fault timing, restraints, stability margins, Crossfire
+  timing and real arming with saved trim are **not verified** here.
+  [Cell safety counts](steady323/trim/cells.tsv)
+
+**Decision.** This study shows that frozen trim from an idealised drift
+experiment can outperform perfect accelerometer offset removal on both
+simulated drones, with slow/fine and nominal clicks in both cohorts. It
+does not show that a human pilot would reach that trim. It leaves the priority of a calibration feature
+open. The residual gain depends on the drone, the trim profile and the
+seed cohort. Petit passed the primary threshold after every practice
+profile in the original cohort and missed it with nominal clicks in the
+second. Grand passed only with slow/fine clicks in both. Real offset repeatability, temperature drift, transmitter behaviour
+and pilot station keeping would need measurement to inform that choice.
+Sensor correction changes the inputs to attitude and safety checks and
+requires dedicated validation on both drones.
+
 ## Measurements
 
 The baseline is `b1dcbe4`. Both drones, both real kernels and both loop
