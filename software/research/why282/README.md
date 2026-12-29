@@ -36,3 +36,31 @@ contact, injected fault, future recovery and RPM are unavailable as
 predictors. Split by seed parity, even for discovery and odd for
 evaluation. A missed fault remains a failure of any proposed
 discriminator. A diagnostic result leaves every acceptance test in force.
+
+## Test 7
+
+The [takeoff evaluator](../src/takeoff.rs) counts one tick if a motor
+command is positive, the body touches the ground above 60 degrees, and
+neither a safety cut nor an off output has occurred. The rule must reduce
+the sum of this measure. Let $b$ be the baseline's first terminating
+tick for powered time and $d$ the delayed version's. A pure delay
+executes the original decisions and outputs until it suppresses a
+baseline cut. Both versions therefore have the same eligible tick
+indicators $I_k$ for $k < b$, and $d \ge b$. Here termination
+includes the first guard off output and any run or follow-up horizon.
+If a guard or horizon ends the baseline before any suppressed cut, the
+two histories and termination decisions still agree. If the baseline
+cuts first, any guard or horizon in the delayed run can cap its extra
+time only from $b$ onward. A guard on the cut tick gives an empty
+extension. Recovery and collision checks after the baseline cut cannot
+subtract from its already counted ticks.
+
+Thus the paired difference is
+$$T_d - T_b = \Delta t \sum_{b \le k < d} I_k \ge 0.$$
+The same argument applies when the fixed 16 s horizon is used for both
+runs. Summing flights preserves the inequality. A zero baseline can at
+best stay zero. A strict reduction requires a change before a baseline
+cut, such as a separate detector that cuts earlier on ground crashes.
+This proof depends on an unchanged pre-cut plant and command sequence
+and the existing commanded-time metric. The executable prefix tests
+include guards, strict cut boundaries, and a finite follow-up.
