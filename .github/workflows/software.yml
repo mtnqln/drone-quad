@@ -42,6 +42,13 @@ jobs:
           # The simulator flights are about three times faster when optimised.
           CARGO_PROFILE_TEST_OPT_LEVEL: "2"
         run: cargo test --offline --locked --manifest-path software/Cargo.toml --workspace
+      # The measurement rig only builds with the "shadow" feature, which the workspace steps leave off.
+      - name: Research measurement tests (shadow feature)
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "2"
+        run: |
+          cargo clippy --offline --locked --manifest-path software/research/Cargo.toml --features shadow --all-targets -- -D warnings
+          cargo test --offline --locked --manifest-path software/research/Cargo.toml --features shadow
       - name: Firmware tests and images, both drones
         run: ./software/drone firmware
       - name: Firmware clippy
